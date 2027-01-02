@@ -13,7 +13,7 @@ test('kinds from the map: palms, conifers and leafy trees by genus, species or l
 
 test('by region: palms at Venice Beach and in Dubai, none in Oslo or New York; conifers in Vancouver and Oslo', () => {
   assert.ok(treeMix(33.99, -118.47).palm >= 0.4); assert.ok(treeMix(25.2, 55.2).palm >= 0.5); assert.ok(treeMix(-8.7, 115.1).palm >= 0.4);
-  for (const [a, b] of [[59.9, 10.8], [40.7, -74], [51.5, -0.1], [49.3, -123]]) assert.equal(treeMix(a, b).palm, 0);
+  for (const [a, b] of [[59.9, 10.8], [40.7, -74], [51.5, -0.1], [49.3, -123], [-44.7, 169.1], [-45, 168.7], [40.4, -3.7], [45.5, 9.2]]) assert.equal(treeMix(a, b).palm, 0, `no palm stands the frosts at ${a}, ${b}`); for (const [a, b] of [[41.4, 2.2], [-33.45, -70.65], [43.3, 5.4], [-36.9, 174.8], [22.3, 114.2], [39.5, -0.4], [38.7, -9.1]]) assert.ok(treeMix(a, b).palm >= 0.05, `palms at ${a}, ${b}`);
   assert.ok(treeMix(49.3, -123).pine >= 0.4 && treeMix(59.9, 10.8).pine >= 0.4 && treeMix(40.7, -74).pine < 0.1);
   // over many trees the shares come out as given; the map's own word always wins; wide crowns are leafy
   const mix = { palm: 0.4, pine: 0.2 }, n = { palm: 0, pine: 0, broad: 0 };
@@ -44,7 +44,7 @@ const build = (trees, geo = {}, world = {}) => {
 test('drawing: each kind its own crowns, trunks shared, crowns sit on top of leaning trunks, none in the river', () => {
   const trees = []; for (let i = 0; i < 300; i++) trees.push({ x: Math.cos(i) * (20 + i * 0.6), z: Math.sin(i) * (20 + i * 0.6), r: 2.2 });
   const c = build(trees, { treeMix: { palm: 0.5, pine: 0.2 } }), kids = c.L.children, crowns = kids.filter((o) => o.name === 'crowns'), trunks = kids.filter((o) => o.name === 'trunks');
-  assert.equal(crowns.reduce((s, o) => s + o.count, 0), 300); assert.equal(trunks.reduce((s, o) => s + o.count, 0), 300); assert.ok(trunks.length <= 2, `${trunks.length} draws of trunks: one near, one far`);
+  assert.equal(crowns.reduce((s, o) => s + o.count, 0), 300); assert.equal(trunks.reduce((s, o) => s + o.count, 0), 300); assert.ok(trunks.length <= 4, `${trunks.length} draws of trunks: forked ones and poles, near and far`);
   assert.ok(kids.length <= 47, `${kids.length} draws`);
   const palms = crowns.filter((o) => o.material.userData.foliage.palm).reduce((s, o) => s + o.count, 0); assert.ok(palms > 110 && palms < 190, `${palms} palms`);
   const m = new THREE.Matrix4(), v = new THREE.Vector3(), tops = [], crown = [];

@@ -107,6 +107,23 @@ test('update check: if any file fails to come back, nothing is swapped (no half-
   assert.equal(await text(W2.handle(get(SCOPE + 'src/main.js'))), 'm1', 'old main.js kept with the old a.js');
 });
 
+test('the packed game: a page that names a pack brings the whole pack with it, and the modules it was made of are let go; with one file missing nothing changes', async () => {
+  const page = (n) => `<html><meta name="kl-pack" content="${n}"><script type="module" src="pack/main-${n}.js">`, files = { [SCOPE + 'index.html']: { body: '<html>v1', etag: 'i1' }, [SCOPE + 'src/main.js']: { body: 'm1', etag: 'm1' }, [SCOPE + 'src/gone.js']: { body: 'g', etag: 'g' }, [SCOPE + 'style.css']: { body: 'c', etag: 'c' } };
+  const S = fakeServer(files), C = fakeCaches(), W = createWorker({ caches: C, fetch: S.fetch, scope: SCOPE, now: () => 0, wait: async () => {} }), kept = async () => [...C.stores.get(APP).m.keys()].map((k) => k.slice(SCOPE.length)).sort();
+  for (const p of ['', 'src/main.js', 'src/gone.js', 'style.css']) await W.handle(get(SCOPE + p));
+  const put = (n, names) => { files[SCOPE + 'index.html'] = { body: page(n), etag: 'i' + n }; files[SCOPE + 'pack/list.json'] = { body: JSON.stringify(names.map((f) => 'pack/' + f)) }; };
+  put('a', ['main-a.js', 'later.js']); files[SCOPE + 'pack/main-a.js'] = { body: 'pa', etag: 'pa' };
+  let r = await W.check([], { force: true }); assert.equal(r.failed, true); assert.deepEqual(r.why, [SCOPE + 'pack/later.js missing']); assert.equal(await text(W.handle(get(SCOPE))), '<html>v1', 'half a pack is no pack');
+  files[SCOPE + 'pack/later.js'] = { body: 'l1', etag: 'l1' }; delete files[SCOPE + 'src/gone.js'];
+  r = await W.check([], { force: true }); assert.deepEqual(r.changed, [SCOPE + 'index.html']); assert.deepEqual(await kept(), ['index.html', 'pack/later.js', 'pack/main-a.js', 'style.css']);
+  S.fetch.offline = true; assert.equal(await text(W.handle(get(SCOPE))), page('a')); assert.equal(await text(W.handle(get(SCOPE + 'pack/later.js'))), 'l1', 'a part that was never asked for is there with no network'); S.fetch.offline = false;
+  // the next release: the old main stays on the server for pages that are still open, not in the snapshot
+  put('b', ['main-b.js', 'later.js']); files[SCOPE + 'pack/main-b.js'] = { body: 'pb', etag: 'pb' }; await W.check([], { force: true }); assert.deepEqual(await kept(), ['index.html', 'pack/later.js', 'pack/main-b.js', 'style.css']);
+  const n = S.log.length; await W.check([], { force: true }); assert.equal(S.log.length - n, 5, 'a check with nothing new asks for what there is, and for the list');
+  // what an older worker, which knew of no packs, left: the new page alone
+  C.stores.get(APP).m.delete(SCOPE + 'pack/main-b.js'); C.stores.get(APP).m.delete(SCOPE + 'pack/later.js'); r = await W.check([], { force: true }); assert.deepEqual(r.changed, []); assert.deepEqual(await kept(), ['index.html', 'pack/later.js', 'pack/main-b.js', 'style.css']);
+});
+
 test('files without an ETag are compared by their bytes', async () => {
   const files = { [SCOPE + 'data/places/coleman.json']: { body: '{"v":1}' } };
   const S = fakeServer(files), W = createWorker({ caches: fakeCaches(), fetch: S.fetch, scope: SCOPE, now: () => 0 });

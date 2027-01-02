@@ -4,6 +4,8 @@
 // comes from here; tests/controls.accuracy.test.js renders all of them in phone mode and fails on
 // any keyboard key name, and scans the sources for key hints written anywhere else.
 
+import { keyed, keyName, capOf } from './keymap.js';
+
 // on-screen name of each key's control on a phone
 export const TOUCH_NAME = {
   W: 'stick up', S: 'stick down', A: 'stick left', D: 'stick right',
@@ -23,7 +25,7 @@ export function inputParts(input, touch = false) {
   const out = []; let at = 0; const text = String(input);
   for (const m of text.matchAll(TOKENS)) {
     if (m.index > at) out.push({ cap: false, text: text.slice(at, m.index) });
-    out.push({ cap: true, text: touch ? touchInput(m[0]) : m[0] }); at = m.index + m[0].length;
+    out.push({ cap: true, text: touch ? touchInput(m[0]) : capOf(m[0]) }); at = m.index + m[0].length;
   }
   if (at < text.length) out.push({ cap: false, text: text.slice(at) });
   return out;
@@ -37,10 +39,13 @@ export const KEY_ROWS = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← 
   ['E', 'Step off your board and walk (W walk, F run, Space hop, climb out of pools); E again to ride'],
 ];
 
+// (without what only a keyboard has, for a gamepad: the arrows)
+export const padRow = (t) => t.replace(/ \/ [↑↓←→ ]+/, '').replace(/^A D/, 'A or D').replace(' (stick to a corner on a phone)', '');
+
 // ...and on a phone.
 export const TOUCH_ROWS = [
   ['Left stick up', 'Push'], ['Left stick down', 'Brake'], ['Left stick left / right', 'Steer on the ground, spin in the air, balance on rails'],
-  ['OLLIE', 'Hold to crouch, let go to ollie'], ['OLLIE on a rail', 'Hop: you come down back on it. To get off, lean the stick hard to one side as you let go'], ['FLIP', 'Flip trick (the stick picks which)'], ['SHOVE', 'Shove-it or Tre flip family (stick left + SHOVE is the Tre Flip)'],
+  ['OLLIE', 'Hold to crouch, let go to ollie'], ['Flick off OLLIE', 'Each way is a trick: up and left a kickflip, up and right a heelflip, sideways a shove-it. Hold still and they show. Pull your thumb back to one side first for the big ones, or push it up first for a nollie'], ['OLLIE on a rail', 'Hop: you come down back on it. To get off, lean the stick hard to one side as you let go'], ['FLIP', 'Flip trick (the stick picks which)'], ['SHOVE', 'Shove-it or Tre flip family (stick left + SHOVE is the Tre Flip)'],
   ['Stick to a corner + FLIP / SHOVE / SPECIAL', 'Big flips'], ['SPECIAL', 'Special flip, or a lip trick at the coping (stick to a corner for a handplant)'], ['OLLIE, then GRAB', 'Boneless: jump off your front foot. Stick up for a No Comply, stick down for a Fastplant'], ['Stick to a side, OLLIE, then GRAB', 'Hippie jump: you go up, the board rolls on under you. Straight at a bar, you go over it and the board under'], ['GRAB', 'Hold in the air to grab; hold on the ground for a manual'],
   ['SLIDE', 'Powerslide: one per tap, needs speed, once per combo'], ['Roll your thumb from SLIDE onto HAND', 'Bertslide: a hand on the ground, and the board swings round it for as long as you hold on'], ['DOWN in a tuck (the SPECIAL button)', 'Coffin: hold it to go down a hill flat on your back'], ['Stick up in a bowl', 'Pump: hold it on the way down a wall for speed'],
   ['SPECIAL by a curb', 'Slappy: grind any curb without an ollie'], ['OLLIE at a wall', 'Wallplant: ollie straight at it and tap OLLIE again as you get there'], ['Ollie onto a hydrant', 'Natas spin, on trash cans too: steer to stay up, OLLIE to pop off the way the arrow points'],
@@ -61,7 +66,7 @@ const M = {
   replay: (c) => c.touch ? 'More, then Replay to skip or Cam to change the shot' : 'Z or Esc to skip · C to change the shot · E to edit',
   help: (c) => c.touch ? 'Every trick is a trick button plus the way you hold the stick as you tap it: FLIP alone is a kickflip, stick down + FLIP a hardflip, stick left + SHOVE a 360 flip. Tap the same trick again mid-air for a double. Hold the stick a way as you land on a rail to pick the grind, and tap GRAB or SPECIAL with the stick any way while grinding to switch. Land roughly lined up with your roll, forwards or fakie; a crooked landing skids into a slide save, and only a fully sideways one bails. Tap SLIDE to powerslide. Tap WALK to step off your board and walk (RUN to run, HOP to hop; you can climb out of pools and up ledges), RIDE to ride from there. Keep tricking within 1.6 s of landing (manuals pause the clock) to grow the multiplier.'
     : 'Every trick is a trick key plus the direction you hold as you press it: J alone is a kickflip, S + J a hardflip, A + L a 360 flip. Press the same input again mid-air for a double. Hold a direction as you land on a rail to pick the grind, and press K or I with a direction while grinding to switch. Land roughly lined up with your roll, forwards or fakie; a crooked landing skids into a slide save, and only a fully sideways one bails. Press F to powerslide. Press E to step off your board and walk (W walk, F run, Space hop; you can climb out of pools and up ledges), E again to ride from there. Keep tricking within 1.6 s of landing (manuals pause the clock) to grow the multiplier.',
-  moves: (c) => `Hold the ${c.touch ? 'stick that way, then tap the button' : 'direction, then press the key'}. Points are the base value before spins, height, hold time and the combo multiplier.`,
+  moves: (c) => `Hold the ${c.touch ? 'stick that way, then tap the button' : 'direction, then press the key'}. Points are the base value before spins, height, hold time and the combo multiplier. ${c.touch ? 'Tap' : 'Click'} the arrow beside a trick to see it done.`,
   locker: (c) => c.touch ? 'Flick for the next wall · drag to spin your skater · tap gear to try it on' : 'WASD walk · drag to look · click gear to wear it · PgUp/PgDn next wall',
   photo: (c) => c.touch ? 'Drag to orbit · pinch to zoom' : 'Drag to orbit · scroll to zoom',
   parksHere: (c, n) => `${n} skatepark${n > 1 ? 's' : ''} in view. ${c.touch ? 'Tap' : 'Click'} one to skate it.`,
@@ -73,11 +78,16 @@ const M = {
   firstRide: (c) => c.touch
     ? 'Left stick steers and pushes. Hold <b>OLLIE</b> and let go to jump, then tap <b>FLIP</b> or hold <b>GRAB</b> in the air.'
     : '<kbd>W</kbd> push, <kbd>A</kbd> <kbd>D</kbd> steer. Hold <kbd>Space</kbd> and let go to jump, then <kbd>J</kbd> to flip or hold <kbd>K</kbd> to grab.',
+  flickTip: () => 'Hold OLLIE still a moment: each way you flick your thumb off it is a trick',
   walkHint: (c) => c.touch ? 'On foot: stick to walk, RUN to run, HOP to hop, RIDE to get back on' : 'On foot: W to walk, F to run, Space to hop, E to ride again',
   buildTip: (c) => c.touch ? 'Stick moves it, or tap the ground. Drag to look round.' : 'W A S D moves it, or click the ground. J L turn, I U another piece, Space puts it down, K picks one up, O copies it, Z undoes, Esc skates.',
   skitch: (c) => c.touch ? 'Hold GRAB behind a car to hang on to the bumper' : 'Hold K behind a car to hang on to the bumper',
   hillTip: (c) => c.touch ? 'Hold the stick forward to tuck, and DOWN to lie on your back. If the board shakes, hold SLIDE' : 'Hold W to tuck, and I to lie down. If the board shakes, hold F to slide',
   wobble: (c) => c.touch ? 'Speed wobble! Tuck, or hold SLIDE' : 'Speed wobble! Tuck, or hold F',
+  // after a fall: what to do about it (fall.js says which). s: seconds; side: 1 right or back, -1 left or forward
+  fallTurn: (c, s) => `Start the turn ${tenths(s)} s sooner, or pop higher`, fallStop: (c, s) => `Let go of the turn ${tenths(s)} s sooner`, fallStraight: () => 'Point the board where you roll before you land',
+  fallHigh: (c, s) => `Hold ${c.touch ? 'OLLIE' : 'Space'} longer: it takes ${tenths(s)} s more air`, fallFlip: (c, s) => `${c.touch ? 'Tap FLIP' : 'Flip'} ${tenths(s)} s sooner, right after the pop`,
+  fallGrind: (c, side) => `The needle went ${side > 0 ? 'right: steer left' : 'left: steer right'}`, fallManual: (c, side) => (side > 0 ? `You tipped back: ${c.touch ? 'push the stick up' : 'tap W'}` : `You tipped forward: ${c.touch ? 'pull the stick down' : 'tap S'}`), fallWobble: (c) => `Tuck, or hold ${c.touch ? 'SLIDE' : 'F'} as soon as it shakes`,
   flatTip: (c) => c.touch ? 'Hold POSE, with the stick, for a trick. PIVOT and SWAP too' : 'Still holding K: I with a direction for a trick, L pivots, J swaps ends',
   pumpBlurb: (c) => c.touch ? 'push the stick up on the way down' : 'hold W on the way down',
   // story mode (story/chapter*.js)
@@ -105,15 +115,18 @@ const M = {
   storyBrow: (c) => c.touch ? 'Hold the stick forward and stay off OLLIE: the hill does it' : 'Hold W and stay off Space: the hill does it',
   storySpin: (c) => c.touch ? 'Ollie, then hold the stick to one side' : 'Ollie, then hold A or D',
 };
-export function msg(id, ctx = {}, ...a) { return M[id] ? M[id]({ touch: !!ctx.touch, app: !!ctx.app }, ...a) : ''; }
+const tenths = (s) => Math.max(0.1, Math.ceil(s * 10 - 1e-6) / 10).toFixed(1);
+export function msg(id, ctx = {}, ...a) { const t = M[id] ? M[id]({ touch: !!ctx.touch, app: !!ctx.app }, ...a) : ''; return ctx.touch ? t : keyed(t); }
 export const MESSAGES = Object.keys(M);
 
 // The page's own lines and titles, said for the device: data-say="id" gets that message, and on a phone a title loses
 // the key it names ("Get off your board and walk (E)").
-export const titled = (title, ctx = {}) => ctx.touch ? String(title).replace(/ \((?:[A-Z]|Space|Shift|Esc)\)$/, '') : title;
+export const titled = (title, ctx = {}) => ctx.touch ? String(title).replace(/ \((?:[A-Z]|Space|Shift|Esc)\)$/, '') : String(title).replace(/\(([A-Z]|Space)\)$/, (_, k) => `(${keyName(k)})`);
 export function dress(doc, ctx = {}) {
   for (const e of doc.querySelectorAll('[data-say]')) e.innerHTML = msg(e.dataset.say, ctx);   // (our own constant words)
-  if (ctx.touch) for (const e of doc.querySelectorAll('[title]')) e.title = titled(e.title, ctx);
+  // (the page's own words are kept: the keys in them can change)
+  for (const e of doc.querySelectorAll('[title]')) { const t = e.dataset.title || e.title, n = titled(t, ctx); if (n !== e.title) { e.dataset.title = t; e.title = n; } }
+  for (const e of doc.querySelectorAll('#tools kbd')) { e.dataset.key ||= e.textContent; e.textContent = keyName(e.dataset.key); }
 }
 
 /** Meters in a text of ours as feet, for somebody who rides in miles per hour: "An 80 m channel" -> "A 260 ft channel" */
@@ -129,6 +142,6 @@ export const said = (text) => (UNITS.feet ? inFeet(text) : text);
 // park blurbs are written for the keyboard; said for a phone where they name a key, and in feet where you ride in miles
 export function blurbFor(text, ctx = {}) {
   text = said(text);
-  if (!ctx.touch) return text;
+  if (!ctx.touch) return keyed(text);
   return String(text).replace(/hold W on the way down/g, msg('pumpBlurb', ctx));
 }

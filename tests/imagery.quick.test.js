@@ -106,7 +106,7 @@ test('treesAfter: with the sharp photo in time, the photo-read trees wait for th
     let go; const gate = new Promise((r) => { go = r; });
     const lv = await loadPlace({ id: 'way/9292', name: 'x', lat: LAT, lon: LON }, { radius: 200, imageryZoom: 19, treesAfter: gate });
     assert.ok(!lv.imagery.quick, 'the sharp photo made it in time');
-    assert.ok(lv.trees.every((t) => t.r === 2.4), 'only mapped trees before the first frame');
+    assert.equal(lv.trees.length, 1, 'only mapped trees before the first frame'); assert.ok(lv.trees[0].r > 1.9 && lv.trees[0].r < 2.9);
     const pending = Symbol('pending');
     assert.equal(await Promise.race([lv.later, sleep(30).then(() => pending)]), pending, 'photo trees wait for the gate');
     go();

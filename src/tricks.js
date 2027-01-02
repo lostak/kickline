@@ -277,6 +277,11 @@ export function moveBook() {
 
 // The tricks of the book that a landed trick's name says you did ("FS 180 Varial Kickflip Indy" is two of them)
 let bookKeys = null;
+/** What a row of the list is called in the lessons (lessons.js), or '' when there is none: it takes a friend, or a whole hill */
+export function idOf(row) {
+  if (row.key) return row.key; const n = row.name;
+  return /^Swap ends/.test(n) ? 'Swap ends' : /^Tuck/.test(n) ? 'Tuck' : /^180/.test(n) ? 'Spin' : /^Double \//.test(n) ? 'Double' : '';
+}
 export function bookNames() { return (bookKeys = bookKeys || moveBook().filter((r) => r.key).map((r) => r.key).sort((a, b) => b.length - a.length)); }
 export function inBook(name) {
   let left = ` ${name} `; const out = [];

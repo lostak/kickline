@@ -28,7 +28,7 @@ test('the map comes back: corners, kinds, and only what the game asks for', () =
 test('every park of the list is a real one with a traced layout, and has its files', () => {
   assert.equal(new Set(PARKS).size, PARKS.length); const traced = new Set((Array.isArray(PLACES) ? PLACES : Object.values(PLACES)).map((p) => p.id));
   let all = 0; for (const id of PARKS) { assert.ok(FEATURED.some((f) => f.id === id), id); assert.ok(traced.has(id), id + ' traced'); for (const d of ['packs', 'places']) assert.ok(existsSync(url(`data/${d}/${id}.json`)), d + ' ' + id); all += statSync(url(`data/packs/${id}.json`)).size; }
-  for (const id of traced) assert.ok(packed(id), id + ' is traced, so it belongs in the app'); assert.ok(all < 14e6, 'the packs stay small');
+  for (const id of traced) assert.ok(packed(id), id + ' is traced, so it belongs in the app'); assert.ok(all < 0.6e6 * traced.size, 'the packs stay small');
 });
 test('each pack is of its park: heights near and far agree where they meet, streets and houses stand round it', () => {
   for (const id of PARKS) {

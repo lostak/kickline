@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { clearRun, stairWidth } from '../src/streets.js';
-import { stepTreads, TREAD } from '../src/bayview.js';
+import { stepTreads, TREAD } from '../src/landlook.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
 import { makeGrid } from '../src/geo.js';

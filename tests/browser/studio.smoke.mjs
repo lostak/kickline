@@ -26,7 +26,7 @@ try {
   for (const [name, w, h] of [['upright', 412, 915], ['small', 360, 640], ['sideways', 800, 360]]) {
     const errors = [], page = await browser.newPage({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true }); page.on('pageerror', (e) => errors.push(e.stack || e.message)); await page.route('**/*', (rt) => (/^blob:|^data:/.test(rt.request().url()) || rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
     await page.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 4, autoRes: false, coached: true, shadows: false, traffic: false })); localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.tutorial', '{"v":true}'); });
-    await page.goto(`${origin}/index.html?app=android#harbor-plaza`); await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.s.grounded, null, T);
+    await page.goto(`${origin}/index.html?app=android#harbor-plaza`, { timeout: 180000 }); await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.s.grounded, null, T);
     // ten seconds of skating on the tape, two airs in them, ending where the skater stands (a slow machine would take minutes to skate them)
     await page.evaluate(async () => {
       const K = window.__kickline, { snapRide } = await import('./src/replay.js'), s = K.s, at = { ...s.pos }, N = 600, T0 = K.g.time; K.replays.clear();

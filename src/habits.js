@@ -8,7 +8,7 @@
 export const HABITS = {
   round: { w: 1, h: 1, up: 1, girth: 1, hue: 0, sat: 1, light: 1, bark: 0x6e6052 },             // maple, lime, horse chestnut
   oak: { w: 1.08, h: 0.92, up: 0.95, girth: 1.25, hue: 0.012, sat: 0.92, light: 0.84, bark: 0x665b4e },
-  spread: { w: 1.14, h: 0.66, up: 1.05, girth: 1.3, hue: 0.03, sat: 0.95, light: 0.82, bark: 0x736a5c },   // live oak, fig, umbrella crowns
+  spread: { w: 1.15, h: 0.64, up: 1.05, girth: 1.3, hue: 0.03, sat: 0.95, light: 0.82, bark: 0x736a5c },   // live oak, fig, umbrella crowns
   vase: { w: 1, h: 1.16, up: 1.3, girth: 1, hue: 0.004, sat: 1, light: 0.96, bark: 0x6d6356 },     // elm, zelkova, hackberry
   plane: { w: 1.06, h: 1.14, up: 1.3, girth: 1.2, hue: -0.012, sat: 0.9, light: 1.1, bark: 0x948c74 },   // sycamore, its bark in pale patches
   slim: { w: 0.7, h: 1.3, up: 1.05, girth: 0.68, hue: -0.02, sat: 0.95, light: 1.16, bark: 0xaaa699 },   // birch
@@ -17,7 +17,7 @@ export const HABITS = {
   small: { w: 0.82, h: 0.84, up: 0.8, girth: 0.72, hue: 0.004, sat: 0.95, light: 1.02, bark: 0x5e4e47 },   // cherry, apple, pear, dogwood
   olive: { w: 0.84, h: 0.82, up: 0.8, girth: 0.85, hue: 0.03, sat: 0.6, light: 0.9, bark: 0x6a6257 },   // olive, orange, laurel, holm oak's small cousins: dull green all year
   gum: { w: 0.86, h: 1.24, up: 1.4, girth: 0.95, hue: 0.035, sat: 0.62, light: 1.0, bark: 0xb9ac98 },   // eucalyptus: gray-green, pale and bare below
-  bloom: { w: 1.04, h: 0.78, up: 1.1, girth: 0.9, bloom: 0.722, hue: 0, sat: 1, light: 1, bark: 0x6b6055 },   // jacaranda in June
+  bloom: { w: 1.04, h: 0.78, up: 1.1, girth: 0.9, bloom: 0.705, hue: 0, sat: 1, light: 1, bark: 0x6b6055 },   // jacaranda in June
 };
 const GENUS = [
   [/^quercus (virginiana|ilex|agrifolia|suber)|^(ficus|prosopis|albizia|delonix|samanea|terminalia|parkinsonia|schinus|vachellia|acacia|enterolobium|ceratonia)\b/i, 'spread'],
@@ -61,10 +61,14 @@ export function habitAt(t, list, street = false) {
   for (const [name, share] of list) if ((u -= share) < 0) return name;
   return list[list.length - 1][0];
 }
-/** A round tree's shape (species.js treeShape 'broad') as that of another habit; tall: the height the map gives, which stays */
+/** A crown's leaves hang this much of its half height below its middle; a tall one has at most this much of its height clear of leaves, and is at most this much higher than it is wide */
+export const SKIRT = 0.667, CLEAR = [1.9, 0.16], LANKY = 1.75;
+/** A round tree's shape (species.js treeShape 'broad') as that of another habit; tall: the height the map gives, which stays: a taller tree has more crown, not a longer pole */
 export function shaped(S, cr, habit, tall = null) {
-  const H = HABITS[habit]; if (!H || habit === 'round') return S;
-  const hh = S.hh * H.h, bare = (S.stem - cr * 0.62) * H.up; let stem = bare + hh * 0.667, k = 1;
-  if (tall) { k = (S.stem + S.hh) / (stem + hh); stem *= k; }
-  return { ...S, stem, w: S.w * H.w, hh: hh * k, trunk: S.trunk * H.girth };
+  const H = HABITS[habit] || HABITS.round; let hh = S.hh * H.h, bare = Math.max((S.stem - S.hh * SKIRT) * H.up, 1.4 + 0.14 * S.hh * H.h);
+  if (tall) {
+    bare = Math.min(bare, (CLEAR[0] + CLEAR[1] * tall) * H.up, tall * 0.4); hh = (tall - bare) / (1 + SKIRT);
+    const most = Math.max(S.w * H.w, cr * 0.8) * LANKY * Math.max(1, H.h); if (hh > most) { hh = most; bare = tall - hh * (1 + SKIRT); }
+  }
+  return { ...S, stem: bare + hh * SKIRT, w: S.w * H.w, hh, trunk: S.trunk * H.girth };
 }

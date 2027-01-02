@@ -19,6 +19,8 @@ export class Radio {
   get on() { return !!this.station; }
   /** What is playing: { title, bpm, station, into, long } */
   playing() { return this.on ? onAir(this.station, this.now()) : null; }
+  /** Where in the song you are, as you hear it, s; null while there is nothing to hear yet */
+  heard() { return this.on && this.ctx && this.at !== null && this.zero ? this.from + this.ctx.currentTime - this.zero.ctx : null; }
   // its own thread; where there is none to be had, in small pieces between the pictures
   press() {
     if (this.engine) return this.engine; let w = null; try { w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); } catch { /* below */ }
@@ -32,7 +34,7 @@ export class Radio {
     this.cut.connect(C); C.connect(this.gain); this.gain.connect(out); this.parts = LAYERS.map(() => { const g = ctx.createGain(); g.connect(this.cut); return g; }); this.was = {};
   }
   // from here on by the timetable
-  again() { if (!this.on || !this.ctx) return; this.stopQueue(); this.tag++; this.piece = 0; this.asked = 0; this.at = null; this.late = 1.2; const a = onAir(this.station, this.now() + this.late); this.due = this.ctx.currentTime + this.late; this.send({ tune: { id: this.station, n: a.n, into: a.into } }); }
+  again() { if (!this.on || !this.ctx) return; this.stopQueue(); this.tag++; this.piece = 0; this.asked = 0; this.at = null; this.late = 1.2; const a = onAir(this.station, this.now() + this.late); this.from = a.into; this.due = this.ctx.currentTime + this.late; this.send({ tune: { id: this.station, n: a.n, into: a.into } }); }
   send(o = {}) { this.asked++; this.press().post({ tag: this.tag, piece: this.asked, ...o }); }
   got({ tag, sides }) {
     if (tag !== this.tag || !this.ctx || !this.on) return; this.asked--; const c = this.ctx, rate = c.sampleRate; let at = this.at ?? Math.max(this.due, c.currentTime + START); if (at < c.currentTime + 0.02) at = c.currentTime + START;      // (the phone was asleep, or slow: on from now)

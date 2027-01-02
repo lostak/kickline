@@ -102,6 +102,8 @@ function jungle({ add, r, H, S, list, chordAt }) {
 // ---- the timetable: what is on the air now, for everybody ----
 const DAY = 86400;
 /** The song on a station at `now` (s since 1970), how far into it you are, and what comes next */
+/** When a station plays its n-th song, `into` seconds in: the time to ask onAir for it */
+export function airAt(id, n, into = 0) { const day = Math.floor(n / 1000); let at = day * DAY + into; for (let k = day * 1000; k < n; k++) at += songHead(id, k).long; return at; }
 export function onAir(id, now) {
   const day = Math.floor(now / DAY), into = now - day * DAY; let at = 0; for (let k = 0; ; k++) { const n = (day % 5000) * 1000 + k, h = songHead(id, n); if (at + h.long > into) return { ...h, into: into - at, next: n + 1 }; at += h.long; }
 }

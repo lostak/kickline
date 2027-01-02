@@ -112,7 +112,7 @@ test('shoes: heel first, flat while they carry you, toes last, and never through
 });
 
 test('drawn in two calls on Low and three above it, person-sized, each in their own clothes', () => {
-  for (const low of [true, false]) { const g = personGeometry(low); g.computeBoundingBox(); const b = g.boundingBox; near(b.min.y, 0, 0.01); near(b.max.y, 1.78, 0.05); near(b.max.x - b.min.x, 0.56, 0.08); assert.ok(g.attributes.position.count < (low ? 1080 : 1500), `${g.attributes.position.count} points`); assert.ok([...g.attributes.position.array, ...g.attributes.normal.array].every(Number.isFinite)); }
+  for (const low of [true, false]) { const g = personGeometry(low); g.computeBoundingBox(); const b = g.boundingBox; near(b.min.y, 0, 0.01); near(b.max.y, 1.78, 0.05); near(b.max.x - b.min.x, 0.56, 0.08); assert.ok(g.attributes.position.count < (low ? 1080 : 1640), `${g.attributes.position.count} points`); assert.ok([...g.attributes.position.array, ...g.attributes.normal.array].every(Number.isFinite)); }
   const P = new People(footNet(cross(), { R: 190 }), { count: 10, seed: 2 }), V = new PeopleView({ max: 10 }); V.update(P.folk, () => 1.5);
   assert.equal(V.root.children.length, 3); assert.equal(new PeopleView({ max: 2, low: true }).root.children.length, 2); assert.equal(V.mesh.count, P.folk.length); assert.ok(!V.far.mesh.visible); const m = V.mesh.instanceMatrix.array, w = P.folk[3]; near(m[3 * 16 + 12], w.x, 1e-4); near(m[3 * 16 + 14], w.z, 1e-4); near(m[3 * 16 + 13], 1.5, 0.05); near(m[3 * 16 + 5], w.scale, 1e-5);
   // facing the way they walk: the model looks down +z

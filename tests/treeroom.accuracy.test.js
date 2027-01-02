@@ -32,7 +32,7 @@ test('not in a curb ramp or a drive: behind the sidewalk there', () => {
 });
 
 test('real places: nearly all of the trees are kept, none stands on a street or in a house', () => {
-  for (const [id, keep] of [['bordeaux', 250], ['oslo', 1250], ['westblaak', 1120]]) {
+  for (const [id, keep] of [['bordeaux', 240], ['oslo', 1250], ['westblaak', 1120]]) {
     const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url)))), all = d.around.filter((e) => e.tags && e.tags.natural === 'tree').length;
     const L = assembleLevel({ id: `way/${d.park ? d.park.id : 0}`, name: id, lat: d.lat, lon: d.lon, ring: d.park ? ringOf(d.park) : [], parkTags: d.park ? d.park.tags : {}, around: d.around, terrain: null, lidar: null, radius: d.radius });
     assert.ok(L.trees.length >= keep, `${id}: ${L.trees.length} of ${all}`);

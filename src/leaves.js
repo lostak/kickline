@@ -94,7 +94,7 @@ export class Shape {
   tube(a, b, r0, r1, n = 4) {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d), u = Math.abs(d[1]) > 0.9 * l ? [1, 0, 0] : [0, 1, 0], x = [u[1] * d[2] - u[2] * d[1], u[2] * d[0] - u[0] * d[2], u[0] * d[1] - u[1] * d[0]], xl = Math.hypot(...x); for (let i = 0; i < 3; i++) x[i] /= xl;
     const y = [(d[1] * x[2] - d[2] * x[1]) / l, (d[2] * x[0] - d[0] * x[2]) / l, (d[0] * x[1] - d[1] * x[0]) / l], N = (k) => { const t = k / n * Math.PI * 2; return [0, 1, 2].map((i) => x[i] * Math.cos(t) + y[i] * Math.sin(t)); }, P = (o, q, r) => o.map((c, i) => c + q[i] * r);
-    for (let k = 0; k < n; k++) { const p = N(k), q = N(k + 1); for (const [o, m, r, u] of [[a, p, r0, k], [b, p, r1, k], [a, q, r0, k + 1], [a, q, r0, k + 1], [b, p, r1, k], [b, q, r1, k + 1]]) this.v(P(o, m, r), m, [u / n * 2 * Math.PI * r0, o === a ? 0 : Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), -1]); }
+    for (let k = 0; k < n; k++) { const p = N(k), q = N(k + 1); for (const [o, m, r, u] of [[a, p, r0, k], [a, q, r0, k + 1], [b, p, r1, k], [b, p, r1, k], [a, q, r0, k + 1], [b, q, r1, k + 1]]) this.v(P(o, m, r), m, [u / n * 2 * Math.PI * r0, o === a ? 0 : Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), -1]); }
     return this;
   }
   // four corners about a middle c, each lit as the crown is there
@@ -163,6 +163,21 @@ export function broadShape(lumps, skin = broadHull(lumps), cards = SPRAYS) {
   for (let k = 0; k < 5; k++) { const a = k * 1.2566 + r() * 0.6, o = 0.42 + 0.22 * r(), e = [Math.cos(a) * o, -0.2 + 0.25 * r(), Math.sin(a) * o]; s.tube([0, -1.02, 0], e, 0.055, 0.018, 3); }
   return s.geometry();
 }
+// The trunk of a leafy tree, 1 high: wide at the roots, a little crooked, and from FORK up it parts into boughs that go out
+// into the crown. Across, one is a trunk's measure (species.js: about half the crown's half-width). n: its sides; boughs: how many
+export const FORK = 0.5;
+export function forkedTrunk(n = 7, boughs = 4) {
+  const s = new Shape(), far = boughs < 4, r = rng(17), F = [0.07, FORK, -0.04];
+  // (its rings lie level, one on the other: no slit where it bends)
+  const rings = [[0, 0, 0, 0.215], [0.015, 0.1, 0, 0.14], [...F, 0.108]], at = ([x, y, z, q], t) => { const a = t / n * Math.PI * 2, N = [Math.cos(a), 0, Math.sin(a)]; return [[x + N[0] * q, y, z + N[2] * q], N]; };
+  for (let i = 1; i < rings.length; i++) for (let k = 0; k < n; k++) for (const [o, t] of [[rings[i - 1], k], [rings[i], k], [rings[i - 1], k + 1], [rings[i - 1], k + 1], [rings[i], k], [rings[i], k + 1]]) s.v(...at(o, t), [0, 0, -1]);
+  for (let k = 0; k < boughs; k++) {
+    const a = k / boughs * 6.2832 + (r() - 0.5) * 0.7, out = 0.56 + 0.2 * r(), lift = (k % 2) * 0.07, b = [F[0] + Math.cos(a) * out * 0.42, FORK + 0.24 + lift, F[2] + Math.sin(a) * out * 0.42], e = [Math.cos(a) * out, 0.9 + lift, Math.sin(a) * out], from = [F[0], F[1] - 0.03 + lift * 0.6, F[2]];
+    if (far) s.tube(from, [b[0] * 1.3, b[1] + 0.07, b[2] * 1.3], 0.07, 0.035, 3); else { s.tube(from, b, 0.078, 0.052, 5); s.tube(b, e, 0.052, 0.02, 4); }
+  }
+  s.tube(F, [0, 1, 0], 0.085, 0.03, far ? 3 : 5);
+  const g = s.geometry(); g.deleteAttribute('aOff'); return plain(g, -1);
+}
 export const PINE_CORE = [0.07, 0.88, 0.07];
 export function pineShape(far, tiers = 10) {
   // (slim, and as tall as the tree: half as tall, its skirts' hems stood between the boughs like a dark tent)
@@ -214,7 +229,11 @@ export function formedSkin(n, p, s) {
 // how much of the way straight out from the middle goes into what counts as the crown's edge (render.js: the leafy rim)
 export const RIM_OUT = 0.8;
 const n3 = (v) => v.toFixed(3);
+/** A tall narrow crown is a round one pulled out: its leaves are not. o: a spray's corner from its middle, w: how wide and how high the crown is -> that corner, the spray as long as it is wide again and about as big */
+export const SQUARE = [0.72, 1.35];
+export const squared = (o, [w, h]) => { const k = Math.min(SQUARE[1], Math.max(SQUARE[0], Math.sqrt(h / w))); return [o[0] * k, o[1] * k * w / h, o[2] * k]; };
 export const FORM_GLSL = `uniform float uForm;
+vec3 kSquare(vec3 o, vec2 w) { float k = clamp(sqrt(w.y / w.x), ${n3(SQUARE[0])}, ${n3(SQUARE[1])}); return mix(o, o * vec3(k, k * w.x / w.y, k), uForm); }
 // (told by the way out from the middle alone: the crown behind the leaves bulges where they do)
 vec3 kLump(vec3 p, vec3 s) { p /= max(length(p), 0.001); return vec3(${FORM.lump.map(([, u, v, w], i) => `dot(p, vec3(${n3(u)}, ${n3(v)}, ${n3(w)})) + s.${'xyz'[i]} * 6.2832`).join(', ')}); }
 vec3 kSeed(vec2 q) { return fract(vec3(q.x * 0.137 + q.y * 0.311, q.x * 0.271 - q.y * 0.173, q.x * 0.093 + q.y * 0.219)); }

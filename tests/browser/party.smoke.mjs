@@ -48,7 +48,7 @@ async function open(ctx, hash, name) {
   page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
   // 'commit', not 'load': the load event waits on the park's start-up downloads and shader compiles,
   // which take 25-40 s in a third software-GL tab on a 2-core runner. The waits below check the real state.
-  await page.goto(`${origin}/${hash}`, { waitUntil: 'commit' });
+  await page.goto(`${origin}/${hash}`, { waitUntil: 'commit', timeout: 180000 });
   // (three minutes for each: on GitHub's slowest machines a tab that isn't in front goes over a minute without a turn, and what it waits for is there when it wakes)
   // ask on a timer: by default a wait asks once a drawn frame, and with three tabs drawing in software one of
   // them went most of a minute without a frame, what it waited for long since true
@@ -58,7 +58,7 @@ async function open(ctx, hash, name) {
   const click = page.click.bind(page); page.click = async (sel, o) => {
     for (let i = 0; ; i++) {
       try { return await click(sel, { timeout: i < 2 ? 60000 : 180000, ...o }); } catch (e) {
-        if (i === 2 || !/Timeout/.test(e.message) || !/done scrolling|visible, enabled and stable\s*$|waiting for locator\([^\n]*\)\s*$/.test(e.message.replace(/\x1b\[\d+m/g, '').trim()) || /performing click|intercepts/.test(e.message)) throw e;
+        if (i === 2 || !/Timeout/.test(e.message) || !/done scrolling|scrolling into view if needed\s*$|visible, enabled and stable\s*$|waiting for locator\([^\n]*\)\s*$/.test(e.message.replace(/\x1b\[\d+m/g, '').trim()) || /performing click|intercepts/.test(e.message)) throw e;
         console.log(`(${name}: ${sel} stalled before the click, once more)`); await page.bringToFront();
       }
     }
@@ -298,6 +298,17 @@ try {
   for (const p of [A, B]) await k(p, async () => { Object.assign((await import('./src/net/keep.js')).KEEP, window.__keep); });
   await k(B, () => document.getElementById('crew').classList.add('hide')); await k(A, () => window.__kickline.crew.open());
 
+  // Judged runs: the judges of the Opens watch both; a trick starts a run, and the one that is still on when the round's clock runs out counts as it is
+  await A.selectOption('#ptyMode', 'judged'); await A.selectOption('#ptyLen', '1'); await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'judged', null, { timeout: 300000 }); for (const p of [A, B]) await k(p, () => { window.__said.length = 0; });
+  for (const p of [A, B]) await k(p, async (n) => {
+    const { flipFor } = await import('/src/tricks.js'), K = window.__kickline, D = ['n', 'u', 'd'], saw = window.__saw = {}; document.getElementById('crew').classList.add('hide'); let i = 0;
+    window.__up = setInterval(() => { const r = K.crew.party.roundState(); if (!r || r.mode !== 'judged' || r.phase !== 'live') return; if (i < n) K.handle([{ type: 'land', height: 1 + n * 0.1, impact: 2, perfect: false, sloppy: false, air: { t: 0.8, spin: 0, flips: [flipFor('flip', D[i++ % 3], null)], grabs: [], popped: true, startY: 0, endY: 0 } }]); if (/^Judged \d+:\d\d · you \d\w\w · [\d.]+ · run \d: \d+ s, [\d.]+ so far$/.test(document.getElementById('crewTag').textContent)) saw.tag = true; }, 300);
+  }, p === A ? 6 : 1);
+  await k(A, () => window.__kickline.crew.open()); await A.click('#ptyStart'); await k(A, () => document.getElementById('crew').classList.add('hide')); for (const p of [A, B]) await p.waitForFunction(() => window.__saw.tag, null, { timeout: 300000 }); if (process.env.JUDGE_SHOT) await A.screenshot({ path: process.env.JUDGE_SHOT });
+  for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over', null, { timeout: 300000 }); for (const p of [A, B]) await k(p, () => clearInterval(window.__up));
+  const judged = await Promise.all([A, B].map((p) => k(p, () => window.__kickline.crew.party.results('judged').map((r) => [r.id, r.value])))); assert.deepEqual(judged[0], judged[1], 'the same table in both'); assert.ok(judged[0][0][1] > judged[0][1][1] && judged[0][1][1] > 0, JSON.stringify(judged)); assert.ok((await k(A, () => window.__said)).some((t) => /^Run 1: [\d.]+, your best yet\. /.test(t)), 'what the judges say'); assert.ok((await k(A, () => window.__said)).some((t) => /^You won Judged runs · \d+\.\d$/.test(t)));
+  await k(A, () => window.__kickline.crew.open());
+
   // Bingo: one card on both screens, a square lights up when a line with it is banked, a dot shows what the other one has, and three in a row ends it
   await A.selectOption('#ptyMode', 'bingo'); await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'bingo', null, { timeout: 300000 }); await A.selectOption('#ptyLen', '10');      // (a minute was over before the slowest machine had looked at both screens)
   for (const p of [A, B]) await k(p, () => { window.__said.length = 0; });
@@ -370,7 +381,7 @@ try {
   C.on('pageerror', (e) => errors.push(`Cy: ${e.stack || e.message}`));
   await C.addInitScript(() => { window.ontouchstart = null; });      // a phone: the touch HUD
   await C.setViewportSize({ width: 412, height: 923 });
-  await C.goto(`${origin}/#party/${code}`, { waitUntil: 'commit' });
+  await C.goto(`${origin}/#party/${code}`, { waitUntil: 'commit', timeout: 180000 });
   await C.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.level.spot.id === 'mini-ramp' && k2.crew.party.at === 2; }, null, { timeout: 300000 });
   // the newest of three software-GL tabs on two cores can wait a long time for a frame: put it in
   // front (as a real phone would be) before tapping, and give the tap time to find it stable

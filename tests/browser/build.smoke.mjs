@@ -52,7 +52,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
   if (only && only !== name) continue;
   const c = await context(view), p = await newPage(c, name), press = (sel) => (view.touch ? p.tap(sel) : p.click(sel));
   const shot = async (n) => { if (!SHOTS) return; await p.evaluate(() => { window.__draw = 2; }); await p.waitForTimeout(900); await p.screenshot({ path: `${SHOTS}/${name}-${n}.png` }); };
-  const start = async () => { await p.goto(BASE + view.url); await ready(p); if (view.touch) await p.evaluate(() => __kickline.openCity('harbor-plaza')); await p.waitForFunction(() => __kickline.g.view === 'play' && __kickline.s.grounded); await p.evaluate(() => { const s = __kickline.s; s.vel.x = s.vel.z = 0; }); };
+  const start = async () => { await p.goto(BASE + view.url, { timeout: 180000 }); await ready(p); if (view.touch) await p.evaluate(() => __kickline.openCity('harbor-plaza')); await p.waitForFunction(() => __kickline.g.view === 'play' && __kickline.s.grounded); await p.evaluate(() => { const s = __kickline.s; s.vel.x = s.vel.z = 0; }); };
   await start(); const rails = (await at(p)).rails;
   if (view.touch) { await press('#tMore'); await press('#tBuild'); } else await p.keyboard.press('u');
   await p.waitForFunction(() => __kickline.maker.on); let a = await at(p); assert.equal(a.why, '', 'it starts where there is room'); await shot('open');
@@ -95,12 +95,12 @@ for (const [name, view] of Object.entries(VIEWS)) {
 
 if (!only || only === 'party') {
   // (a tab behind another one gets no frames: here both keep going)
-  const c = await context(VIEWS.desktop); await c.addInitScript(() => { globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 60); }); const A = await newPage(c, 'Ana'); await A.goto(`${BASE}#spot/city%3Aharbor-plaza//Harbor%20Plaza/${'AGAqY3qEGAqwUKBGAqiQC'}/4200`); await ready(A);
+  const c = await context(VIEWS.desktop); await c.addInitScript(() => { globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 60); }); const A = await newPage(c, 'Ana'); await A.goto(`${BASE}#spot/city%3Aharbor-plaza//Harbor%20Plaza/${'AGAqY3qEGAqwUKBGAqiQC'}/4200`, { timeout: 180000 }); await ready(A);
   await A.waitForFunction(() => __kickline.g.view === 'play' && __kickline.maker.count === 3); const link = (await at(A)).mine; assert.equal(link.length, 21, 'a link brings the park and what was built'); assert.match(await A.textContent('#spotBeat'), /Beat 4,200 here/); assert.deepEqual(await A.evaluate(() => { const t = __kickline.maker.target(); return [t.v, t.won]; }), [4200, false]);
   await A.waitForFunction(() => __kickline.crew.b); await A.click('#tCrew'); await A.click('#ptyNew'); await A.waitForFunction(() => { const q = __kickline.crew.party; return q && q.place; }); const code = await A.evaluate(() => __kickline.crew.party.code);
   // the friend starts from an empty shelf: each tab has its own store here
   const B = await newPage(c, 'Bo'); await B.addInitScript(() => { const g = Storage.prototype.getItem, s = Storage.prototype.setItem; Storage.prototype.getItem = function (k) { return k === 'kickline.built' ? null : g.call(this, k); }; Storage.prototype.setItem = function (k, v) { if (k !== 'kickline.built') s.call(this, k, v); }; });
-  await B.goto(`${BASE}#party/${code}`); await ready(B); await B.waitForFunction(() => __kickline.g.view === 'play' && __kickline.crew.session);
+  await B.goto(`${BASE}#party/${code}`, { timeout: 180000 }); await ready(B); await B.waitForFunction(() => __kickline.g.view === 'play' && __kickline.crew.session);
   await B.waitForFunction(() => __kickline.maker.count === 3); assert.equal((await at(B)).mine, '', "they're Ana's, not Bo's");
   const same = (p) => p.evaluate(() => { const W = __kickline.world; return __kickline.maker.yard.up.map((u) => [u.key, +W.height(u.p.x, u.p.z).toFixed(3)]).sort(); }); assert.deepEqual(await same(B), await same(A));
   await A.evaluate(() => { const m = __kickline.maker; m.mine.pop(); m.save(); }); await B.waitForFunction(() => __kickline.maker.count === 2); assert.deepEqual(await same(B), await same(A), 'one taken away is gone for both');

@@ -18,11 +18,13 @@ jobs:
           node-version: 22
       - name: The bundler (tests/pack.test.js packs the game with it)
         run: npm install --no-save --no-audit --no-fund
+      - name: A packed page is of this code
+        run: node scripts/web.mjs --check
       - name: Unit, accuracy and smoke tests
         run: npm test
       - name: Bundle builds (every import in src/main.js resolves)
         run: npm run build
-  # every page test of `npm run test:browser`, on six machines at once (tests/ci.test.js: none is left out): on GitHub's slowest one a group of ten ran out of its time
+  # every page test of `npm run test:browser`, on seven machines at once (tests/ci.test.js: none is left out): on GitHub's slowest one a group of nine or ten ran out of its time
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -31,11 +33,13 @@ jobs:
       matrix:
         smokes:
           - boot load city sw shadows rows readable speck graphics locker realism facade
-          - traffic street phone regrind tricks teleport
+          - street phone
+          - traffic regrind tricks teleport cloth path flick
           - build behind corners highwater lights river birds trains boats beach radio
-          - story globe studio
-          - party mesh lobby lines gaps overtime locals
-          - portal clip appstart rivals regain hilltown ward packs
+          - story globe studio web
+          - party mesh lobby lines gaps overtime opens locals
+          - portal clip appstart rivals hear lessons keymap gamepad
+          - regain hilltown ward packs tour part pads
     env:
       TZ: UTC
     steps:
@@ -43,6 +47,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: The game as it is written
+        run: node scripts/web.mjs --off
       - name: Install headless Chromium
         run: npm install --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
       - name: Browser smoke tests (the real page, offline)

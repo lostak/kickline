@@ -93,6 +93,29 @@ good = len(R) >= 3 and all(r['texts'] > 40 and not r['cut'] and r['side'] <= 1 a
 sys.exit(0 if good else 1)
 PY
 fi
+# "Show me": a trick done for you, in a picture of its own beside the game's, held where its keys are down (195 s in)
+if [ "$NAME" = tutorial ]; then
+  for i in $(seq 1 60); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLSHOW {.*}' > /tmp/show.txt; [ -s /tmp/show.txt ] && break; sleep 3; done
+  sleep 4; timeout 20 adb exec-out screencap -p > "$S/$NAME-show.png" || true
+  cat /tmp/show.txt
+  python3 - /tmp/show.txt <<'PY' || { echo "FAIL: a trick shown by the game"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and d['on'] and d['drawn'] > 2000 and not d['lost'] and not d['game'] and 'SHOVE' in d['lit'] and 'STICK' in d['lit'] and 'SHOVE' in d['says'] and d['top'] >= 0 and d['low'] >= 0 and d['pic'] > 190 else 1)
+PY
+  # the buttons where you want them: a real finger drags WALK up the glass, Back closes the page, and it is kept (225 s in). And the app may make the phone buzz
+  for i in $(seq 1 60); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLPADS {.*}' > /tmp/pads.txt; [ -s /tmp/pads.txt ] && break; sleep 3; done
+  cat /tmp/pads.txt; read -r PX PY PD < <(python3 -c "import json;d=json.loads(open('/tmp/pads.txt').read().split(' ',1)[1].split('\n')[0]);print(d['x'],d['y'],d['by'])" 2>/dev/null || echo "0 0 0")
+  timeout 20 adb shell input swipe "$PX" "$PY" "$PX" "$((PY - PD))" 1500 || true; sleep 4; timeout 20 adb exec-out screencap -p > "$S/$NAME-pads.png" || true; timeout 20 adb shell input keyevent 4 || true
+  for i in $(seq 1 20); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLPADEND {.*}' > /tmp/padend.txt; [ -s /tmp/padend.txt ] && break; sleep 3; done; cat /tmp/padend.txt
+  timeout 20 adb shell dumpsys package com.lostak.kickline > /tmp/perm.txt 2>/dev/null || true; grep -q 'android.permission.VIBRATE: granted=true' /tmp/perm.txt || { echo "FAIL: the app may not buzz"; ok=0; }
+  python3 - /tmp/pads.txt /tmp/padend.txt <<'PY' || { echo "FAIL: the buttons where you want them"; ok=0; }
+import json, sys
+a, b = [json.loads(open(f).read().split('\n')[0].split(' ', 1)[1]) if open(f).read().strip() else {} for f in sys.argv[1:3]]
+sys.exit(0 if a and b and a['card'] >= 0 and a['free'] > 0 and a['low'] >= 0 and b['walk'] and -200 < b['walk'][1] < -130 and abs(b['walk'][0]) < 12 and b['kept'] and b['kept']['up']['walk'] == b['walk'] and not b['lost'] else 1)
+PY
+fi
 # other graphics chosen while you ride: the game goes on while they are made (the page does it by itself 130 s in)
 if [ "$NAME" = desert ]; then
   for i in $(seq 1 70); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLGFX {.*}' > /tmp/gfx.txt; [ -s /tmp/gfx.txt ] && break; sleep 3; done

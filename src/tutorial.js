@@ -1,5 +1,6 @@
 // First-time tutorial: a short list of steps, each finished by something the player actually does.
 // Pure logic (no DOM) so it can be tested; main.js feeds it skater state and game events.
+import { keyed } from './keymap.js';
 export const STEPS = [
   { id: 'push', pads: ['stick'], key: 'Hold <kbd>W</kbd> to push and roll.', touch: 'Push the left pad <b>up</b> to roll.', goal: 'Get rolling' },
   { id: 'turn', pads: ['stick'], key: 'Carve with <kbd>A</kbd> and <kbd>D</kbd>. Make a big turn.', touch: 'Steer with the left pad, <b>left and right</b>. Make a big turn.', goal: 'Turn around' },
@@ -14,7 +15,7 @@ export class Tutorial {
   constructor(touch = false) { this.touch = touch; this.i = 0; this.turned = 0; this.prevYaw = null; this.done = false; this.justDone = null; }
   get steps() { return STEPS; }
   get step() { return STEPS[this.i] || null; }
-  get text() { const s = this.step; return s ? (this.touch ? s.touch : s.key) : ''; }
+  get text() { const s = this.step; return s ? (this.touch ? s.touch : keyed(s.key)) : ''; }
   get progress() { return { at: this.i, of: STEPS.length }; }
   advance() { this.justDone = this.step && this.step.id; this.i++; this.turned = 0; if (this.i >= STEPS.length) this.done = true; return true; }
   // per frame: skater state (speed and heading); returns true when a step finishes

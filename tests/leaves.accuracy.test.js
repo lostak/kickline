@@ -2,7 +2,9 @@
 // you stand; a near tree is the same tree; the hand-over doesn't show; the paint stays as full when it shrinks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SPRAY_CLEAR, SPRAY_RISE, SPRAYS, FORM, FORM_GLSL, formSeed, formed, LEAF_PX, LEAF_LEVELS, NEAR_MAX, CROWD, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadHull, broadShape, bushShape, formedSkin, RIM_OUT, PUFF, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
+import { SPRAY_CLEAR, SPRAY_RISE, SPRAYS, FORM, FORM_GLSL, formSeed, formed, LEAF_PX, LEAF_LEVELS, NEAR_MAX, CROWD, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadHull, broadShape, bushShape, formedSkin, RIM_OUT, PUFF, cover, leafLevels, nearest, paintLeaves, pineShape, plain, forkedTrunk, FORK, squared, SQUARE } from '../src/leaves.js';
+import { HABITS } from '../src/habits.js';
+import { treeShape } from '../src/species.js';
 import { Scene3D, crownGeometry, foliageMaterial } from '../src/render.js';
 import { Cells } from '../src/cells.js';
 import { pineGeometry } from '../src/species.js';
@@ -177,4 +179,20 @@ test('in a wood the leaves begin nearer, never nearer than a set share of the wa
   const wood = run(420, 100); assert.ok(wood.begin < SWAP.high && wood.begin >= SWAP.high * CROWD.least - 1e-9, `${wood.begin}`); assert.ok(Math.abs(wood.full - wood.begin * 0.6) < 1e-9); assert.ok(wood.near.every((t) => t.d < wood.begin + REPICK), 'none handed over that is not drawn');
   // every tree that near has its leaves
   const all = nearest(wood.c.leaves.crowns('broad'), 0, 0, wood.begin + REPICK, 1e4); assert.equal(wood.near.length, all.length); assert.ok(all.length >= CROWD.trees);
+});
+test('a leafy tree parts into boughs that end in its crown; every face of it looks outward and nothing gapes', () => {
+  for (const [n, boughs, most] of [[7, 4, 120], [5, 3, 48]]) {
+    const g = forkedTrunk(n, boughs), P = g.attributes.position, N = g.attributes.normal, F = g.attributes.aFol, v = (A, i) => [A.getX(i), A.getY(i), A.getZ(i)]; let top = 0, low = 9; assert.ok(P.count / 3 <= most, `${P.count / 3} triangles`);
+    for (let t = 0; t < P.count; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => v(P, t + k)), u = b.map((q, i) => q - a[i]), w = c.map((q, i) => q - a[i]), x = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], m = v(N, t); assert.ok(x[0] * m[0] + x[1] * m[1] + x[2] * m[2] > 0, 'outward'); }
+    for (let i = 0; i < P.count; i++) { const [x, y, z] = v(P, i), r = Math.hypot(x, z); top = Math.max(top, y); low = Math.min(low, y); assert.equal(F.getZ(i), -1); if (y < FORK - 0.06) assert.ok(r < 0.25, 'one trunk below'); assert.ok(r < 0.85, `${r}`); }
+    assert.ok(low === 0 && Math.abs(top - 1) < 0.06, `${low} ${top}`);
+    // cut across halfway up the boughs there are as many as it has, and the leader
+    const rings = new Set(); for (let i = 0; i < P.count; i++) { const [x, y, z] = v(P, i); if (y > 0.78) rings.add(Math.hypot(x, z) < 0.12 ? 'lead' : (Math.round(Math.atan2(z, x) / (2 * Math.PI) * boughs) + boughs) % boughs); } assert.equal(rings.size, boughs + 1, `${[...rings]}`);
+    // inside the crown: a trunk's measure times the trunk of any tree is less than how far its crown goes
+    for (const name of Object.keys(HABITS)) for (const cr of [1.6, 2.4, 5]) { const S = treeShape('broad', cr, [0.5, 0.5, 0.5, 0.5], null, name); assert.ok(0.78 * S.trunk < S.w * 1.02, `${name} ${cr}: boughs ${(0.78 * S.trunk).toFixed(2)} m out, leaves ${S.w.toFixed(2)}`); }
+  }
+});
+test('leaves of a tall narrow tree are as long as they are wide', () => {
+  for (const [w, h] of [[2, 2], [1.2, 4], [3, 5], [4, 2.4]]) { const o = squared([0.3, 0.3, 0], [w, h]), a = o[0] * w, b = o[1] * h; assert.ok(Math.abs(a - b) < 1e-9, `${w} x ${h}`); assert.ok(a / (0.3 * Math.sqrt(w * h)) > 0.7 && a / (0.3 * Math.sqrt(w * h)) < 1.3, 'about as big'); }
+  assert.ok(FORM_GLSL.includes(`clamp(sqrt(w.y / w.x), ${SQUARE[0].toFixed(3)}, ${SQUARE[1].toFixed(3)})`));
 });

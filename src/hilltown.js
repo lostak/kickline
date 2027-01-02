@@ -9,6 +9,7 @@ import { rng } from './daily.js';
 import { assembleLevel } from './place.js';
 import { SIDEWALK_W } from './streets.js';
 import { waterField, floodWorld } from './water.js';
+import { drawBay } from './bayview.js';
 
 export const TOWN = {
   id: 'fogline', name: 'Fogline Heights', kind: 'Hill town', lat: 37.7931, lon: -122.4376, radius: 300,
@@ -186,7 +187,7 @@ export function buildTown({ canvas = null, far = TOWN.far, pixels = 2048 } = {})
   const m = T.main, S = T.streets; spot.start = { x: m - 1.8, z: S[0] + 5.6, yaw: 0, speed: 0 }; spot.gates = [...S.slice(1, -1).map((q) => [m - 2, q + 9]), [m, S.at(-1) - 1]]; spot.kind = T.kind; spot.blurb = T.blurb;
   const trees = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, habit: p.habit, fixed: p.fixed })), out = farTown(far);
   return {
-    ...lvl, trees, signs: [], dressing, name: T.name, notes: [T.blurb], imagery: canvas ? paintTown(plan, canvas, pixels) : null, later: null, surroundP: null, steps: plan.steps,
+    ...lvl, trees, signs: [], dressing, name: T.name, notes: [T.blurb], imagery: canvas ? paintTown(plan, canvas, pixels) : null, later: null, surroundP: null, steps: plan.steps, drawView: (into, world, geo, o) => drawBay(into, world, { sea: o.sea, steps: geo.steps || [] }),
     surround: { R: far, buildings: out.buildings, trees: out.trees, imagery: canvas ? paintFar(out, canvas, far) : null, water, paths: plan.paths.map((q) => ({ ...q, soft: false, bike: false })) },
   };
 }

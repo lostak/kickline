@@ -7,6 +7,8 @@ import { buildTown } from '../src/hilltown.js';
 import { buildDry } from '../src/drytown.js';
 import { buildWard } from '../src/lanternward.js';
 import { checkGoals, rng, SESSION_SECONDS } from '../src/daily.js';
+import { stopOf } from '../src/tour.js';
+import { parkOf } from './tourbot.js';
 
 const DT = 1 / 120;
 const inside = (sp, x, z) => !!sp.bounds && x >= sp.bounds[0] && x <= sp.bounds[1] && z >= sp.bounds[2] && z <= sp.bounds[3];
@@ -14,6 +16,7 @@ let city; const towns = {};
 export function place(id) {
   const make = { fogline: buildTown, dryfork: buildDry, lanternward: buildWard }[id];
   if (make) { const t = towns[id] || (towns[id] = make()); return { world: t.world, spot: t.spot }; }
+  if (stopOf(id)) { const { world, spot } = parkOf(id).level; return { world, spot }; }      // (a real park)
   city = city || createWorld(); return { world: city, spot: city.spot(id) };
 }
 // what to press for a trick by name

@@ -16,7 +16,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 try {
   const errs = [], c = await browser.newContext({ viewport: { width: 740, height: 340 }, isMobile: true, hasTouch: true }), p = await c.newPage(); p.setDefaultTimeout(100000); p.on('pageerror', (e) => errs.push(String(e.stack || e))); await c.route((u) => u.hostname !== 'localhost', (r) => r.abort());
   await p.addInitScript(() => { localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 3, autoRes: false, coached: true })); });
-  await p.goto(`http://localhost:${srv.address().port}/index.html?app=android#harbor-plaza`);
+  await p.goto(`http://localhost:${srv.address().port}/index.html?app=android#harbor-plaza`, { timeout: 180000 });
   await p.waitForFunction(() => window.__kickline && __kickline.g.view === 'play' && __kickline.birds && __kickline.scene.birds && __kickline.scene.birds.ready);
   const now = () => p.evaluate(() => { const B = __kickline.birds, v = __kickline.scene.birds; return { flocks: B.flocks.length, n: B.flocks.reduce((k, F) => k + F.birds.length, 0), air: B.flocks.flatMap((F) => F.birds).filter((b) => b.air).length, ups: B.ups, drawn: v.mesh.count, shade: v.shade.count }; });
   let q = await now(); assert.equal(q.flocks, 1); assert.ok(q.n >= 6 && q.n <= 11);

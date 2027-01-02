@@ -15,7 +15,7 @@ export const HILLS = {
   FLAT: 0.0015,            // lower than that over the horizon it is all haze
   VEIL: 0.16,              // of the light from a hill, lost in the air of the town in front of it
   NEAR: 900, DEEP: 540,    // m: farther than NEAR it is drawn nearer than it is, so as to fit in front of the sky (at 1500 m)
-  EVEN: 4000, END: 1490,    // m: from EVEN on, each step out counts as much for what is in front as the last one did; the farthest land there is stands at END
+  END: 1990, TOWN: 1700,    // m: to the picture's depth the farthest land there is stands at END; the last house of the town counts as no farther off than TOWN
   CLEAR: [130000, 95000, 62000],     // m: how far red, green and blue light get through clean air (to a third)
 };
 
@@ -34,8 +34,13 @@ export const sunk = (d) => (d * d) / (2 * HILLS.ROUND);
 /** Where a point d metres away is drawn: in its own direction, but never as far as the sky */
 export const drawnAt = (d) => (d <= HILLS.NEAR ? d : HILLS.NEAR + (HILLS.DEEP * (d - HILLS.NEAR)) / (d - HILLS.NEAR + HILLS.DEEP));
 
-/** How far off the picture's depth takes it to be: like that as far as EVEN, then so that a ridge a few percent farther still counts as behind */
-export const depthAt = (d) => { if (d <= HILLS.EVEN) return drawnAt(d); const a = 1 / drawnAt(HILLS.EVEN), t = Math.min(1, Math.log(d / HILLS.EVEN) / Math.log(100000 / HILLS.EVEN)); return 1 / (a + (1 / HILLS.END - a) * t); };
+/** How far off the last house of the town can be from where you look: its own R and as far as you stand from its middle. Hills and landmarks share it: { value }, m */
+export const TOWN_EDGE = { value: HILLS.NEAR };
+export const edgeFrom = (R, x, y, z) => Math.min(HILLS.TOWN, Math.max(HILLS.NEAR, Math.hypot(R * 1.02 + Math.hypot(x, z), y)));
+/** How far off the picture's depth takes it to be: as far as it is, as long as houses stand that far off (drawn nearer than it is, land past the edge cut them in half, seen from high up); from there so that each step out counts as much as the last one did */
+export const depthAt = (d, edge = HILLS.NEAR) => { if (d <= edge) return d; const t = Math.min(1, Math.log(d / edge) / Math.log(100000 / edge)); return 1 / ((1 - t) / edge + t / HILLS.END); };
+/** The same for a shader, over kD: how far it is, kS: how far off it is drawn */
+export const DEPTH_GLSL = `{ float t = clamp(log(kD / kTown) / log(100000.0 / kTown), 0.0, 1.0); gl_Position.z = -projectionMatrix[2][2] * gl_Position.w + projectionMatrix[3][2] * kS * (kD > kTown ? (1.0 - t) / kTown + t / ${HILLS.END.toFixed(1)} : 1.0 / kD); }`;
 
 /** Metres above the sea where the trees end, and where snow lies: by latitude and month (1..12) */
 export function lines(lat, month) {
@@ -68,15 +73,15 @@ export function hillsMaterial({ strata = null, band = 0.019, land, tex }) {
   mat.customProgramCacheKey = () => 'hills' + (strata ? 'S' : '');
   mat.onBeforeCompile = (sh) => {
     const { S, L, low, rock, dry, sea } = land; Object.assign(sh.uniforms, { kLand: { value: tex }, kClip: { value: new THREE.Vector4(S.half, S.n, S.r0, sea) }, kHue: { value: new THREE.Vector3(L.tree, L.snow, dry ? 1 : 0) }, kLow: { value: new THREE.Vector3(...low) }, kRock: { value: new THREE.Vector3(...rock) } });
-    sh.uniforms.kBand = { value: band };                       // how high over the horizon the town's haze reaches (radians)
+    sh.uniforms.kTown = TOWN_EDGE; sh.uniforms.kBand = { value: band };                       // how high over the horizon the town's haze reaches (radians)
     for (const k in AIR) sh.uniforms['uSky' + k[0].toUpperCase() + k.slice(1)] = AIR[k];
-    const [N, D, E, Z] = [HILLS.NEAR, HILLS.DEEP, HILLS.EVEN, HILLS.END].map((v) => v.toFixed(1));
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vFar; varying vec3 vUpN; varying float vY;${CLIP_PARS}${LAND_COLOR}`).replace('#include <beginnormal_vertex>', CLIP_NORMAL).replace('#include <begin_vertex>', `
+    const [N, D] = [HILLS.NEAR, HILLS.DEEP].map((v) => v.toFixed(1));
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vFar; varying vec3 vUpN; varying float vY; uniform float kTown;${CLIP_PARS}${LAND_COLOR}`).replace('#include <beginnormal_vertex>', CLIP_NORMAL).replace('#include <begin_vertex>', `
       vec3 transformed = vec3(kP.x, kT.x, kP.y); vColor.rgb = kLandColor(kT.x + dot(kP, kP) / ${(2 * HILLS.ROUND).toFixed(1)} + kClip.w, length(kT.yz));
       vec3 kO = transformed + vec3(0.0, modelMatrix[3].y, 0.0) - cameraPosition; float kD = length(kO), kS = kD > ${N} ? ${N} + ${D} * (kD - ${N}) / (kD - ${N} + ${D}) : kD; vFar = kO; vY = transformed.y; vUpN = objectNormal;
       transformed = cameraPosition - vec3(0.0, modelMatrix[3].y, 0.0) + kO * (kS / kD);`).replace('#include <project_vertex>', `#include <project_vertex>
       // which ridge is in front: drawn that close together the farthest ones would all be as far off as each other, to the picture's depth
-      if (kD > ${E}) { float a = 1.0 / (${N} + ${D} * (${E} - ${N}) / (${E} - ${N} + ${D})), t = min(1.0, log(kD / ${E}) / log(100000.0 / ${E})); gl_Position.z = -projectionMatrix[2][2] * gl_Position.w + projectionMatrix[3][2] * kS * mix(a, 1.0 / ${Z}, t); }`);
+      ${DEPTH_GLSL}`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vFar; varying vec3 vUpN; varying float vY; uniform float kBand; uniform vec3 uSkyHor, uSkyMid, uSkyTop, uSkyHaze, uSkyGlow; uniform vec3 uSkyAir[9]; uniform float uSkyAirK; uniform vec3 uSkySunDir;\n${SKY_AT}`).replace('#include <opaque_fragment>', `
       { float d = length(vFar), e = vFar.y / d; vec3 air = kSkyAt(max(e, 0.0), dot(vFar / d, uSkySunDir));
         outgoingLight = mix(air, outgoingLight, (1.0 - ${HILLS.VEIL.toFixed(2)} * smoothstep(900.0, 3500.0, d)) * exp(-d / vec3(${HILLS.CLEAR.map((v) => v.toFixed(1)).join(', ')})));

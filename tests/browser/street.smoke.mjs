@@ -32,7 +32,7 @@ async function open(ctx, hash, name) {
   page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
   // 'commit', not 'load': the load event waits on the park's start-up downloads and shader compiles,
   // which take 25-40 s in a third software-GL tab on a 2-core runner. The waits below check the real state.
-  await page.goto(`${origin}/${hash}`, { waitUntil: 'commit' });
+  await page.goto(`${origin}/${hash}`, { waitUntil: 'commit', timeout: 180000 });
   return page;
 }
 async function setup(ctx, name) {
@@ -95,7 +95,8 @@ try {
   assert.ok(co[Math.floor(co.length * 0.8)] < 1 && po[Math.floor(po.length * 0.8)] < 0.6, `cars off ${co.map((v) => v.toFixed(1))}, people off ${po.map((v) => v.toFixed(1))}`);
 
   // that phone goes away: the other game drives on from there
-  await k(F, () => { const s = window.__kickline.crew.session.street; window.__last = null; const f = () => { if (window.__kickline.street.from) window.__last = s.cars.map((q) => [q.x, q.z, q.id]); else if (!window.__first) window.__first = window.__kickline.cars.cars.map((q) => [q.x, q.z, q.id]); }; setInterval(f, 30); });
+  // (a game that stands still for a while on a slow runner is taken over for that long and then followed again: only the last time counts)
+  await k(F, () => { const s = window.__kickline.crew.session.street; window.__last = null; const f = () => { if (window.__kickline.street.from) { window.__last = s.cars.map((q) => [q.x, q.z, q.id]); window.__first = null; } else if (!window.__first) window.__first = window.__kickline.cars.cars.map((q) => [q.x, q.z, q.id]); }; setInterval(f, 30); });
   await H.close();
   await F.waitForFunction(() => window.__first && !window.__kickline.street.from, null, { timeout: T });
   const kept = await k(F, () => { const m = new Map(window.__first.map((q) => [q[2], q])); return window.__last.filter((q) => m.has(q[2]) && Math.hypot(m.get(q[2])[0] - q[0], m.get(q[2])[1] - q[1]) < 9).length / window.__last.length; });

@@ -22,8 +22,8 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true }), page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.stack || e.message));
   await page.route('**/*', (rt) => { const u = rt.request().url(); if (u.startsWith(origin) || u.startsWith('blob:') || u.startsWith('data:')) return rt.continue(); if (!u.includes('fonts.g')) asked.push(u); return rt.abort(); });
   await page.addInitScript(() => { localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'medium', appQ: 4, autoRes: false, weather: 'clear', realSun: false })); });
-  await page.goto(`${origin}/?app=android`); await page.waitForFunction(() => window.__kickline, null, { timeout: 120000 });
-  const list = page.locator('#specialList .sec', { hasText: 'Real parks' }).locator('xpath=following-sibling::*[1]'); await list.waitFor(); assert.equal(await list.locator("button").count(), 22);
+  await page.goto(`${origin}/?app=android`, { timeout: 180000 }); await page.waitForFunction(() => window.__kickline, null, { timeout: 120000 });
+  const list = page.locator('#specialList .sec', { hasText: 'Real parks' }).locator('xpath=following-sibling::*[1]'); await list.waitFor(); assert.equal(await list.locator("button").count(), 38);
   const said = await list.locator('xpath=following-sibling::p[1]').textContent(); assert.match(said, /OpenStreetMap/); assert.match(await list.locator('[data-id=venice]').textContent(), /Venice.*Real layout/);
   await list.locator('[data-id=venice]').scrollIntoViewIfNeeded(); await list.locator('[data-id=venice]').click();
   await page.waitForFunction(() => { const k = window.__kickline; return k.g.view === 'play' && k.level.key === 'venice' && k.level.geo.surround && k.scene.L.getObjectByName('hills'); }, null, { timeout: 120000 }).catch(async (e) => { throw new Error('Venice did not open: ' + await page.evaluate(() => document.getElementById('lStep').textContent + ' ' + window.__kickline.g.view) + e.message); });
@@ -37,5 +37,9 @@ try {
   assert.ok(v.sand && v.sand[0] > 180 && v.sand[0] > v.sand[2] + 40, 'sand is the color of sand'); assert.ok(v.lawn && v.lawn[1] > v.lawn[2] + 30 && v.lawn[1] >= v.lawn[0] - 6, 'lawn is green ' + v.lawn); assert.equal(v.onSand, 0, 'no guessed tree on the beach');
   // ridden a little, back to the menu, and the next one
   await page.evaluate(() => { location.hash = '#suvilahti'; }); await page.waitForFunction(() => { const k = window.__kickline; return k.g.view === 'play' && k.level.key === 'suvilahti' && document.getElementById('loading').classList.contains('hide'); }, null, { timeout: 120000 });
-  assert.deepEqual(asked, [], 'asked the net for nothing'); assert.deepEqual(errors, []); await ctx.close(); console.log('packs ok');
+  assert.deepEqual(asked, [], 'asked the net for nothing');
+  // its weather, with nobody to ask: the day's own out of the records
+  const w = await page.evaluate(async () => { const k = window.__kickline, t = performance.now(); k.settings.weather = 'live'; while (!k.sky.live && performance.now() - t < 30000) await new Promise((ok) => setTimeout(ok, 200));
+    const { usualAt } = await import('./src/usual.js'); return { live: k.sky.live, want: await usualAt('suvilahti', k.level.lon), by: document.getElementById('attrib').textContent }; });
+  assert.ok(w.live && w.live.past, 'no weather'); assert.deepEqual(w.live, w.want); assert.match(w.by, /Weather: NOAA/); assert.ok(asked.length && asked.every((u) => u.startsWith('https://api.open-meteo.com/')), `${asked}`); assert.deepEqual(errors, []); await ctx.close(); console.log('packs ok');
 } finally { await browser.close(); srv.close(); }

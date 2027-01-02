@@ -3,7 +3,7 @@
 // and for the ones read from the photo, it goes by what grows in streets and parks in that part of the
 // world. Pure data and shapes; render.js buildTrees draws them.
 import * as THREE from '../vendor/three.module.min.js';
-import { localTrees, shaped } from './habits.js';
+import { localTrees, shaped, SKIRT } from './habits.js';
 
 // (a hornbeam, Carpinus, is no Pinus, and a Japanese maple, Acer palmatum, no palm)
 const PALM = /palm(?!at)|phoenix|washingtonia|cocos|syagrus|roystonea|sabal|trachycarpus|chamaerops|livistona|butia|arecaceae|howea|archontophoenix|dypsis/i;
@@ -17,6 +17,18 @@ export function speciesOf(tags) {
 }
 // mapped height in metres, when it is a believable one
 export function treeHeight(tags) { const h = parseFloat(tags && tags.height); return h >= 2 && h <= 60 ? h : null; }
+/** ... and its crown's half-width and its trunk's (m), from diameter_crown and circumference (meters, though some write centimeters) */
+export function treeCrown(tags) { const d = parseFloat(tags && tags.diameter_crown); return d >= 1 && d <= 30 ? d / 2 : null; }
+export function treeGirth(tags) { let c = parseFloat(tags && tags.circumference); if (c > 12) c /= 100; return c >= 0.1 && c <= 9 ? c / (2 * Math.PI) : null; }
+// Four stable 0..1 numbers for a tree at (x, z), so a tree looks the same on every visit.
+export function treeHash(x, z) {
+  let a = (Math.round(x * 10) * 73856093) ^ (Math.round(z * 10) * 19349663);
+  const out = [];
+  for (let i = 0; i < 4; i++) { a = Math.imul(a ^ (a >>> 15), 0x2c1b3c6d); a = Math.imul(a ^ (a >>> 12), 0x297a2d39); a ^= a >>> 15; out.push((a >>> 0) / 4294967296); }
+  return out;
+}
+/** How wide a tree's crown is, to each side: measured (t.r: the map's or the photo's), or as wide as trees that tall are, or one of a street's, no two alike */
+export const crownRadius = (t, h) => t.r || (t.h ? Math.min(7, Math.max(1, t.h * (0.24 + h[2] * 0.07))) : 1.95 + h[3] * 0.9);
 
 // Share of palms and conifers among street and park trees, by region: [lat, lat, lon, lon, palm, pine].
 // First box that fits wins; rough on purpose.
@@ -33,13 +45,18 @@ const MIX = [
   [18, 23, -161, -154, 0.7, 0.05],            // Hawaii
   [-26, 5, -52, -34, 0.32, 0.02],             // Brazil's coast
   [27, 37, -19, 0, 0.4, 0.12],                // Canaries, Morocco, Andalusia
+  [38.9, 43, -6.8, -1.2, 0, 0.35], [43, 47, 5.6, 12, 0, 0.3],   // the middle of Spain and the Alps with the plain under them: it freezes
   [36, 44.2, -10, 20, 0.12, 0.3],             // western Mediterranean
   [12, 32.6, 25, 60, 0.6, 0.06],              // Middle East
   [-11, 20, 92, 155, 0.55, 0],                // Southeast Asia
   [5, 25, 68, 92, 0.3, 0],                    // India
   [-29, -10, 140, 155, 0.35, 0.05],           // Queensland
   [-36, -29, 140, 155, 0.12, 0.15],           // Sydney
+  [-48, -41.6, 165, 175, 0, 0.35],            // New Zealand's south, with its frosts
   [-48, -34, 165, 180, 0.08, 0.25],           // New Zealand
+  [-39.5, -36, 138, 150, 0.03, 0.08], [-35.5, -31, 115, 139.5, 0.1, 0.15],   // Melbourne; Perth and Adelaide
+  [-35, -29, -72, -70, 0.1, 0.1], [-36, -29, -61, -52, 0.1, 0.06],           // Santiago, the River Plate
+  [18, 26, 105, 123, 0.3, 0.05], [15, 23.5, -107, -92, 0.3, 0.1],            // southern China and Taiwan, Mexico
   [-35, -28, 15, 33, 0.1, 0.3],               // South Africa
   [57, 71, 4, 42, 0, 0.45], [55.5, 59, -8, -1, 0, 0.35], [45.5, 48, 6, 14, 0, 0.4],   // Nordics, Scotland, Alps
   [30, 46, 129, 146, 0.02, 0.3],              // Japan
@@ -63,9 +80,10 @@ export function treeKind(t, mix, u, street = false) {
   return !t.row && r <= 4.2 && u > 1 - mix.pine * (street ? STREET_PINE : 1) ? 'pine' : 'broad';      // (row: at the curb itself, where no branches may hang down to the ground)
 }
 
+export const TRUNK = 0.135;       // m: how thick the unit trunk is at chest height, to each side (render.js, leaves.js)
 // How a tree of a kind stands: stem (m to the crown's middle), crown half-width and half-height, trunk
-// thickness (x the unit trunk) and lean. h: four per-tree numbers 0..1; tall: mapped height or null.
-export function treeShape(kind, cr, h, tall = null, habit = 'round') {
+// thickness (x the unit trunk) and lean. h: four per-tree numbers 0..1; tall: mapped height or null; girth: its trunk's mapped half-width.
+export function treeShape(kind, cr, h, tall = null, habit = 'round', girth = null) {
   if (kind === 'palm') {
     const top = tall || 6.5 + h[2] * h[2] * 9, r = Math.min(3, Math.max(2, cr));
     return { stem: top, w: r, hh: r, trunk: 1.1 + h[0] * 0.5, lean: 0.02 + h[3] * 0.07 };
@@ -74,8 +92,8 @@ export function treeShape(kind, cr, h, tall = null, habit = 'round') {
     const H = tall || Math.max(5, cr * (2.6 + h[2] * 1.5)), bare = Math.min(2.2, H * 0.14);
     return { stem: bare + (H - bare) / 2, w: Math.min(cr, H * 0.32), hh: (H - bare) / 2, trunk: cr * 0.45 + 0.5, lean: 0 };
   }
-  const k = tall ? Math.max(0.6, Math.min(1.8, tall / (1.6 + cr * 1.95 + 0.4))) : 1, stem = (1.6 + cr * 0.55 + h[0] * 0.8) * k;
-  return shaped({ stem: stem + cr * 0.62, w: cr, hh: cr * (0.78 + h[2] * 0.3), trunk: cr * 0.55 + 0.4, lean: 0 }, cr, habit, tall);
+  const bare = 1.6 + cr * 0.22 + h[0] * 0.8, hh = cr * (0.88 + h[2] * 0.34);
+  const S = shaped({ stem: bare + hh * SKIRT, w: cr, hh, trunk: cr * 0.4 + 0.25, lean: 0 }, cr, habit, tall); if (girth) S.trunk = Math.min(cr, Math.max(0.5, girth / TRUNK)); return S;
 }
 
 // A palm's crown, 1 m fronds round the origin: some rising, some level, old ones hanging. Each frond is a

@@ -9,7 +9,6 @@ import { LIFT, TrafficView, UNDER, underCar } from './trafficview.js';
 import { HEADS } from './headlights.js';
 import { mixNow, pictureOf, tier } from './graphics.js';
 import { SQUARES, bankMesh, hasBank } from './shorebank.js';
-import { BirdView, Perched } from './birdview.js';
 import { PeopleView } from './peopleview.js';
 import { BACK } from './backstreets.js';
 import { BikeView } from './bikeview.js';
@@ -39,7 +38,7 @@ import { Mirror, nearestWater } from './mirror.js';
 import { HABITS, habitAt } from './habits.js';
 import { seasonsAt, lawnSleep, crownColor } from './season.js';
 import { bareFar, bareNear, twigTexture } from './bare.js';
-import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
+import { treeHash, treeKind, crownRadius, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
 import { Marks, markMesh } from './marks.js';
@@ -67,15 +66,16 @@ import { crownRing, slopeFaces } from './towershape.js';
 import { POURED, SIDE_GLSL, boxSides, markSides, rampArt } from './rampside.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
+import { needleOf } from './fall.js';
 import { PLANT, forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight, polyFeature } from './world.js';
 import { elbowRoom, easeRoom } from './elbowroom.js';
 import { pointInPoly, pouredFloor, POURED as FLOORED, EDGE_REACH } from './geo.js';
 import { Post, UPSCALE } from './post.js';
 import { lightRows, shineRows } from './ao.js';
-import { hillsMesh, horizon, landOf, layHills } from './hills.js';
+import { TOWN_EDGE, edgeFrom, hillsMesh, horizon, landOf, layHills } from './hills.js';
 import { landSpec, madeLand, lieOf } from './madeland.js';
-import { BANDS } from './desertview.js';
+import { BANDS, stepTreads } from './landlook.js';
 import { SHELTER, shelter, shine } from './shelter.js';
 import { realSky, skyVector } from './sun.js';
 import { inkOf, sectionTrim, sectionWalls, sectionsOf } from './blockfronts.js';
@@ -90,9 +90,7 @@ import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing, streetNear } from './dressing.js';
 import { piecesGeometry, Ghost } from './pieceview.js';
-import { drawBay, stepTreads } from './bayview.js';
 const STAIR_PATH = 1.2;      // m: a tread deeper than this is no step any more
-import { drawDesert } from './desertview.js';
 import { lightFor } from './maplight.js';
 import { CLOCK, trainClock } from './trains.js';
 import { gateAt } from './trainlines.js';
@@ -118,6 +116,9 @@ import { Brackets, bracketGroup } from './brackets.js';
 import { powerPoles, powerLines, perchRows } from './powerlines.js';
 import { poleShape, wiresOf, wireMesh } from './powerview.js';
 import { afterSun, lightThrough, skin } from './sss.js';
+import { GRAB, grabPose } from './grabs.js';
+import { Bend, BEND } from './bend.js';
+import { newBends, PIECE, plainInto, WOVEN, wornBy } from './outfit.js';
 import { plainShadows } from './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
 import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
@@ -159,7 +160,7 @@ import { deckPaint, deckLamps, deckGlow } from './deckpaint.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
-import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, smallHull, leavesFirst, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
+import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, smallHull, leavesFirst, broadShape, forkedTrunk, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
@@ -414,14 +415,6 @@ export function crownGeometry(detail = 1, blobs = 5) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();
   return g;
-}
-
-// Four stable 0..1 numbers for a tree at (x, z), so a tree looks the same on every visit.
-function treeHash(x, z) {
-  let a = (Math.round(x * 10) * 73856093) ^ (Math.round(z * 10) * 19349663);
-  const out = [];
-  for (let i = 0; i < 4; i++) { a = Math.imul(a ^ (a >>> 15), 0x2c1b3c6d); a = Math.imul(a ^ (a >>> 12), 0x297a2d39); a ^= a >>> 15; out.push((a >>> 0) / 4294967296); }
-  return out;
 }
 
 // One street lamp (8 m, arm toward +z) as a single geometry: plinth, tapered pole, arm. Instances scale y.
@@ -730,7 +723,7 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
           if (gray < 1.0) {
             float big = kN(p * 0.19 + 7.0), mid = kN(p * 0.83 + 3.0);
             float bare = smoothstep(0.7, 0.93, 0.62 * big + 0.38 * mid) + smoothstep(0.94, 0.8, vWn.y), pale = smoothstep(0.1, 0.24, light);
-            vec4 share = vec4(green * (1.0 - 0.8 * min(bare, 1.0)), 0.0, 0.0, 0.0); float earth = 1.0 - share.x, stones = smoothstep(0.5, 0.75, 0.6 * mid + 0.4 * (1.0 - big));
+            vec4 share = vec4(green * (1.0 - 0.8 * min(bare, 1.0)), 0.0, 0.0, 0.0); float earth = 1.0 - share.x, stones = smoothstep(0.5, 0.75, 0.6 * mid + 0.4 * (1.0 - big)) * (1.0 - 0.9 * smoothstep(0.2, 0.32, light));       // (no gravel in the sand of a beach)
             share.yzw = earth * vec3((1.0 - pale) * (1.0 - 0.6 * stones), 0.75 * stones, pale * (1.0 - 0.7 * stones));
             // (bare spots in a lawn are the color of earth, as light as the lawn is)
             c = mix(c0, light * vec3(1.26, 0.98, 0.56), 0.6 * green * min(bare, 1.0)) * kSplat(share, p, 1.0);
@@ -792,12 +785,14 @@ function asphaltMaterial(mat, stone = false, pave = null) {
 // from 3D noise (stable per tree), darker underneath, a slow sway in the wind. FOLIAGE_TIME drives the wind
 // (render() moves it). near: the trees close by, in sprays of leaves on branches (leaves.js); the same tree's plain
 // crown is left out there. Trunks are drawn by it as well (aFol.z below 0: wood).
+const common = (a, b) => (b ? common(b, a % b) : a);
 // Where a finely cut tile of ground meets a coarser one its points come down onto the straight line the other one draws between its own:
 // with a point of the land's rise between them there was a slit, and the sky shone through it, a white line across the lawn.
+// (Cut in 20 and in 8, neither has all points of the other: both keep to the 4 they share. Before, such an edge had no height at all, and was a hole.)
 // pos: x, y, z of all points, the tile's n x n from `base` on (row by row along x); beside: points a side of the tiles at -x, +x, -z, +z
 export function hemTile(pos, base, n, beside) {
   beside.forEach((m, k) => {
-    if (m >= n) return; const c = (n - 1) / (m - 1), at = (b) => (base + (k === 0 ? b : k === 1 ? (n - 1) * n + b : k === 2 ? b * n : b * n + n - 1)) * 3 + 1;
+    const c = (n - 1) / common(n - 1, m - 1); if (c === 1) return; const at = (b) => (base + (k === 0 ? b : k === 1 ? (n - 1) * n + b : k === 2 ? b * n : b * n + n - 1)) * 3 + 1;
     for (let b = 1; b < n - 1; b++) { const t = (b % c) / c; if (t) { const b0 = b - b % c; pos[at(b)] = pos[at(b0)] * (1 - t) + pos[at(b0 + c)] * t; } }
   });
 }
@@ -882,9 +877,13 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
         if (aFol.z > -0.5) objectNormal = kFormLight(objectNormal, position, kSd);       // (each bough catches its own light)`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vFol = aFol; float kAway = distance(kIp.xz, cameraPosition.xz);
-        ${near ? `// leaves grow out of the plain crown, one spray after another, and the crown draws in behind them, as you come closer
+        ${near ? `vec2 kIw = vec2(1.0);
+        #ifdef USE_INSTANCING
+          kIw = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+        #endif
+        // leaves grow out of the plain crown, one spray after another, and the crown draws in behind them, as you come closer
         vGrow = 1.0 - smoothstep(uNear.y, uNear.x, kAway); float kBack = smoothstep(0.1, 0.55, vGrow);
-        transformed = kAway >= uNear.x ? vec3(0.0) : aFol.z > 0.5 ? kFormed(transformed, kSd) + aOff * clamp(vGrow * 5.0 - fract(dot(position, vec3(7.1, 3.7, 5.3))) * 2.0, 0.0, 1.0) : aFol.z < -0.5 ? transformed : kPuffed(transformed + aOff * (1.0 - kBack), kSd, 1.0 - kBack);`
+        transformed = kAway >= uNear.x ? vec3(0.0) : aFol.z > 0.5 ? kFormed(transformed, kSd) + kSquare(aOff, kIw) * clamp(vGrow * 5.0 - fract(dot(position, vec3(7.1, 3.7, 5.3))) * 2.0, 0.0, 1.0) : aFol.z < -0.5 ? transformed : kPuffed(transformed + aOff * (1.0 - kBack), kSd, 1.0 - kBack);`
           : 'if (aFol.z > -0.5) transformed = kAway < uNear.x ? vec3(0.0) : kPuffed(transformed, kSd, 1.0);       // (or drawn with its leaves on instead)'}
         float kSw = ${near ? '' : 'aFol.z < -0.5 ? 0.0 : '}(position.y + 0.9) * 0.03;
         transformed.x += sin(uFolT * 1.1 + kIp.x * 0.21 + kIp.z * 0.13) * kSw;
@@ -1061,7 +1060,7 @@ const leafColor = (col, kind, h, habit = 'round', now = null, H = HABITS[habit])
   if (!now || kind !== 'broad') return greenOf(col, kind, h, habit, H); if (now.at === 'bare') return col.setHex(H.bark).multiplyScalar(0.9 + 0.3 * h[0]);
   return col.setHSL(...crownColor(now, [0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light], h[2]));
 };
-const greenOf = (col, kind, h, habit, H) => (kind === 'broad' && H.bloom ? col.setHSL(H.bloom + h[3] * 0.025, 0.42 + h[0] * 0.12, 0.29 + h[2] * 0.08) : kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.265 + h[3] * 0.075, 0.24 + h[0] * 0.12, 0.12 + h[2] * 0.05) : col.setHSL(0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light));
+const greenOf = (col, kind, h, habit, H) => (kind === 'broad' && H.bloom ? col.setHSL(H.bloom + h[3] * 0.025, 0.15 + h[0] * 0.09, 0.33 + h[2] * 0.08) : kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.265 + h[3] * 0.075, 0.24 + h[0] * 0.12, 0.12 + h[2] * 0.05) : col.setHSL(0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light));
 const crownSkin = (kind) => madeOnce('skin ' + kind, () => { if (kind === 'pine') return plain(pineGeometry(true)); const g = plain(broadHull(crownGeometry(0, 3))); g.userData.far = plain(smallHull(g, broadHull(crownGeometry(0, 3), 0))); return g; });      // (far: the one of 20 triangles for treetops a few points wide, inview.js)
 const farCrown = (kind) => madeOnce(kind, () => (kind === 'bare' ? weld(bareFar()) : weld(crownSkin(kind))));
 const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
@@ -1652,10 +1651,9 @@ export class Scene3D {
   // the neighbourhood loaded after the level: swap out the stand-in skyline and widen the ground ring
   // what is to be seen from a made place (made.js): its bay and the bridge over it
   buildView(level) {
-    if (level.geo.view === 'none') return; if (level.geo.view === 'ward') { this.view = level.geo.drawView(this.L, this.world, level.geo.ward, { low: tier(this.settings, 'hills') === 'low' }); return; } if (level.geo.view === 'desert') { this.view = drawDesert(this.L, this.world, level.geo, tier(this.settings, 'hills') === 'low'); return; }
-    const W = level.geo.surround.water, sea = W ? W.level(0, W.half * 0.3) ?? 0 : 0;
-    this.view = drawBay(this.L, this.world, { sea, steps: level.geo.steps || [] });
-    if (this.farRing) this.farRing.position.y = sea - 0.6;
+    if (level.geo.view === 'none') return; const W = level.geo.surround.water, sea = W ? W.level(0, W.half * 0.3) ?? 0 : 0;
+    this.view = level.geo.drawView(this.L, this.world, level.geo, { low: tier(this.settings, 'hills') === 'low', sea });      // (each town brings its own)
+    if (W && this.farRing) this.farRing.position.y = sea - 0.6;
   }
 
   // the waves go on while you see any water; and once the place stands, the map that its rays are followed over is drawn, a little a frame (watertrace.js; not on Low)
@@ -1720,7 +1718,7 @@ export class Scene3D {
     // (their shapes come over the net only now: the town is up without them)
     const [{ inSight, skylineOf, tallInSight }, { landmarksMesh }] = await Promise.all([import('./landmarks.js'), import('./landmarkview.js')]); if (this.L !== L) return 0;
     const ground = land ? (x, z) => land.at(x, z) + up : () => flat, Q = inSight(frame.toLocal, S.R, ground), sky = skylineOf(tall ? [...Q, ...tallInSight(tall.blocks, tall.from, frame.toLocal, frame.rot, S.R, ground)] : Q, frame.rot); this.landmarks = Q; if (!sky) return 0;
-    const m = landmarksMesh(sky, S.R * 1.02, WINDOW_GLOW); await this.compileLate([m]).catch(() => {}); if (this.L !== L) { m.geometry.dispose(); m.material.dispose(); return 0; }
+    const m = landmarksMesh(sky, WINDOW_GLOW); await this.compileLate([m]).catch(() => {}); if (this.L !== L) { m.geometry.dispose(); m.material.dispose(); return 0; }
     L.add(m); return Q.length;
   }
   // The same for a place we made up (madeland.js), whose land the rain has yet to shape: a little each frame, last of all
@@ -1948,7 +1946,7 @@ export class Scene3D {
   }
   // A building that is still going up (buildsite.js), and the crane over it
   buildSite(T, b) {
-    if (b.form) { const at = (x, z) => (this.world.base ? this.world.base(x, z) : 0), S = drawStructure(T, b, { y0: b.pts.reduce((m, p) => Math.min(m, at(p.x, p.z)), Infinity), ground: at, lite: !!this.settings && tier(this.settings, 'houses') === 'low' }); for (const q of S.slabs) pushSlab(T, q.ring, q.y, q.c); return; }
+    if (b.form) { const at = (x, z) => (this.world.base ? this.world.base(x, z) : 0), S = drawStructure(T, b, { y0: b.pts.reduce((m, p) => Math.min(m, at(p.x, p.z)), Infinity), ground: at, lite: !!this.settings && tier(this.settings, 'houses') === 'low' }); for (const q of S.slabs) pushSlab(T, q.ring, q.y, q.c); if (b.form.form === 'arena') this.solid.push({ pts: wallRing(b.pts), top: b.pts.reduce((m, p) => Math.min(m, at(p.x, p.z)), Infinity) + b.h * 0.9 }); return; }
     const w = this.world, ground = (x, z) => (w.base ? w.base(x, z) : 0), y0 = b.pts.reduce((m, p) => Math.min(m, ground(p.x, p.z)), Infinity), S = drawSite(T, b, { y0, ground }); this.solid.push({ pts: wallRing(b.pts), top: S.hides });      // (you see between its floors to what stands behind it)
     S.slabs.forEach((y, i) => pushSlab(T, S.ring, y, i < S.slabs.length - 1 ? S.colors.inner : S.colors.top)); for (const y of S.under) pushSlab(T, S.ring, y, S.colors.under, true);
     if (S.seat && S.seat.crane && !this.cranes.some((q) => Math.hypot(q.x - S.seat.x, q.z - S.seat.z) < CRANE.beside)) { mastInto(T, S.seat, S.top, b.h); this.cranes.push({ ...S.seat, at: mastTop(S.seat, S.top) }); }
@@ -2091,12 +2089,12 @@ export class Scene3D {
     const NEAR = 110, SECT = 8, KINDS = { broad: 0, palm: 1, pine: 2, bare: 3 };
     if (geo.treeMix) this.treeMix = geo.treeMix; const leafy = this.treeMix && this.treeMix.leafy;
     // a trunk: wide at the roots, its thickness from there on up
-    const trunk = (n) => plain(new THREE.LatheGeometry([[0.21, 0], [0.135, 0.1], [0.09, 1]].map(([x, y]) => new THREE.Vector2(x, y)), n), -1), trunks = [trunk(7), trunk(5)];
+    const trunk = (n) => plain(new THREE.LatheGeometry([[0.21, 0], [0.135, 0.1], [0.09, 1]].map(([x, y]) => new THREE.Vector2(x, y)), n), -1), trunks = [trunk(7), trunk(5)], forked = (low ? [5, 5] : [7, 5]).map((n) => madeOnce('fork ' + n, () => { const g = weld(forkedTrunk(n, n > 5 ? 4 : 3)), few = n > 5 ? weld(forkedTrunk(5, 3)) : trunks[1]; Object.assign(g.userData, { far: few, points: n > 5 ? 70 : 20 }); return g; }));      // (a leafy tree's parts into boughs: leaves.js)
     const made = new Map(), once = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k); };
     const crownOf = (kind, ring) => (kind === 'palm' ? once('palm', palmCrown) : farCrown(kind));
     const matOf = (kind) => once('m' + kind, () => (kind === 'palm' ? palmMaterial() : kind === 'bare' ? bareMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide })));
     const trunkMat = matOf('broad');
-    const groups = new Map(), stems = new Map();         // crowns by kind and slice; trunks, all kinds alike, whole: so few triangles that a draw costs more (cells.js cuts a big one)
+    const groups = new Map(), stems = new Map();         // crowns by kind and slice; trunks, forked ones and poles, whole: so few triangles that a draw costs more (cells.js cuts a big one)
     const slice = (t, n) => Math.min(n - 1, Math.floor(((Math.atan2(t.z, t.x) + Math.PI) / (2 * Math.PI)) * n));
     const street = alongRoads(geo.roads || [], STREET_TREE), S0 = geo.surround, aside = (this.aside = S0 && S0.paths && S0.paths.length ? besidePaths(S0.paths) : this.aside);
     for (let t of T) {
@@ -2106,10 +2104,10 @@ export class Scene3D {
       const h = treeHash(t.x, t.z), by = street(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1, by), habit = kind === 'broad' ? habitAt(t, leafy, by) : 'round', to = aside && !t.fixed && aside(t.x, t.z); if (to) t = { ...t, ...to };
       const ring = Math.hypot(t.x, t.z) < NEAR ? 0 : 1;
       const sl = slice(t, kind === 'broad' ? SECT : ring ? 2 : 4);        // bigger slices for the rarer kinds
-      const now = kind === 'broad' && this.season ? this.season(habit, h[3], h[0]) : null, crown = now && now.at === 'bare' ? 'bare' : kind, key = (KINDS[crown] * 2 + ring) * SECT + sl, sk = ring; if (crown === 'bare') this.hasBare = true;
+      const now = kind === 'broad' && this.season ? this.season(habit, h[3], h[0]) : null, crown = now && now.at === 'bare' ? 'bare' : kind, key = (KINDS[crown] * 2 + ring) * SECT + sl, fork = crown === 'broad', sk = ring + (fork ? 2 : 0); if (crown === 'bare') this.hasBare = true;
       if (!groups.has(key)) groups.set(key, { ring, kind: crown, list: [] });
-      if (!stems.has(sk)) stems.set(sk, { ring, list: [] });
-      const e = { t, h, kind, habit, now, bare: crown === 'bare', y: w.height(t.x, t.z), S: treeShape(kind, t.r || 2.4, h, t.h || null, habit) };
+      if (!stems.has(sk)) stems.set(sk, { ring, fork, list: [] });
+      const e = { t, h, kind, habit, now, bare: crown === 'bare', y: w.height(t.x, t.z), S: treeShape(kind, t.r || (kind === 'broad' ? crownRadius(t, h) : 2.4), h, t.h || null, habit, t.girth) };
       groups.get(key).list.push(e); stems.get(sk).list.push(e); if (this.crowned) this.crowned.push({ x: t.x, z: t.z, r: e.S.w, low: e.y + e.S.stem - e.S.hh * (kind === 'broad' ? 0.8 : 0.1), top: e.y + e.S.stem + e.S.hh, thin: kind === 'palm' ? 0.3 : e.bare ? BARE_THIN : 0 });
     }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), side = new THREE.Vector3(), top = new THREE.Vector3();
@@ -2120,9 +2118,9 @@ export class Scene3D {
       o.computeBoundingSphere(); o.castShadow = ring === 0 && !low; { const k = mat.userData.foliage.kind; if (k === 'bare') o.customDepthMaterial = bareShadow(); else if (name === 'crowns' && (k === 'broad' || k === 'pine') && o.castShadow) { if (this.laced) o.customDepthMaterial = leafShadow(k); else this.laceDue = true; } } o.name = name;
       this.L.add(o); return o;
     };
-    for (const { ring, list } of stems.values()) put(trunks[ring], trunkMat, ring, 'trunks', list, (e) => {
-      const { t, h, kind, habit, y, S } = e; lean(e);
-      m.compose(new THREE.Vector3(t.x, y - 0.2, t.z), q, new THREE.Vector3(S.trunk, e.bare ? S.stem - S.hh * 0.72 + 0.2 : S.stem + (kind === 'broad' ? -(t.r || 2.4) * 0.12 : 0.2), S.trunk));
+    for (const { ring, fork, list } of stems.values()) put((fork ? forked : trunks)[ring], trunkMat, ring, 'trunks', list, (e) => {
+      const { t, h, kind, habit, y, S } = e; lean(e); if (fork) q.setFromAxisAngle(up, h[1] * Math.PI * 2);
+      m.compose(new THREE.Vector3(t.x, y - 0.2, t.z), q, new THREE.Vector3(S.trunk, e.bare ? S.stem - S.hh * 0.72 + 0.2 : S.stem + (kind === 'broad' ? -S.w * 0.12 : 0.2), S.trunk));
       if (kind === 'palm') col.setHex(0x7d756f).multiplyScalar(0.85 + h[0] * 0.35).multiply(PALM_BARK); else col.setHex(kind === 'pine' ? 0x5f4c3d : HABITS[habit].bark);
     });
     for (const { ring, kind, list } of groups.values()) put(crownOf(kind, ring), matOf(kind, ring), ring, 'crowns', list, (e) => {
@@ -2238,6 +2236,13 @@ export class Scene3D {
     if (!this.nineDue || this.opening || (this.townSteps && this.townSteps.length)) return; if (!this.envRT || this.bareLight) { this.nineDue = false; return; }
     const S = this.skyNine || (this.skyNine = new SkyNine(this.renderer)); if (S.built === null) { this.nineDue = false; return; }
     if (S.ready()) { this.nineDue = false; S.ask(this.envRT.texture, (n) => { if (!this.bareLight) this.probe.sh.fromArray(n); }); }
+  }
+  // real cloth on every rider, once the place stands and the picture is the one you keep (a slow device that builds no programs on the side goes without)
+  async weaveLate() {
+    const r = this.figure && this.figure.root.userData; if (!r || !r.rider || this.swap) return; this.weaving = true;
+    if (tier(this.settings, 'ground') === 'low' && !this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
+    try { await import('./cloth.js'); } catch { return; } const like = r.rider.meshes[0], m = this.clothTrial = new THREE.Mesh(like.geometry, r.trial()); m.castShadow = like.castShadow; m.receiveShadow = like.receiveShadow; keepsSnow(m, SNOW.on.none); lampAll(m);
+    await this.compileLate([m]); WOVEN.on = true; this.scene.traverse((o) => { if (o.userData.weave) o.userData.weave(); });
   }
   growLeaves() { if (this.leafSteps[0]()) this.leafSteps.shift(); if (!this.leafSteps.length) this.leafSteps = null; }
   // shaders for something added while you play, built beside the game where the device can (never a stopped frame)
@@ -2392,13 +2397,30 @@ export class Scene3D {
   // The lacy shadows of trees in leaf (leafShadow): a shader of their own, so they come after the first picture, all at once
   laceTrees() { this.laceDue = false; this.laced = true; for (const o of treesIn(this.L)) { const k = o.material.userData.foliage.kind; if (o.name === 'crowns' && o.castShadow && (k === 'broad' || k === 'pine')) o.customDepthMaterial = leafShadow(k); } if (this.shadowCache) this.shadowCache.slide(); }
   // Pigeons (birds.js, birdview.js). Their program is made once you are in, and they show when it is ready
-  setBirds(max) {
-    if (this.birds) { this.L.remove(this.birds.root); this.birds.dispose(); this.birds = null; } if (!max) return;
+  async setBirds(max) {
+    const n = (this.birdsN = (this.birdsN || 0) + 1), L0 = this.L;
+    if (this.birds) { this.L.remove(this.birds.root); this.birds.dispose(); this.birds = null; } if (!max) return; const { BirdView } = await import('./birdview.js'); if (this.birdsN !== n || this.L !== L0) return;      // (fetched once you are in: birds are never the first thing you see)
     const v = this.birds = new BirdView(max), L = this.L; keepsSnow(v.root, SNOW.on.none); lampAll(v.root); L.add(v.root); this.compileLate(v.meshes).then(() => { v.ready = true; });
+  }
+  // the power lines, and the birds that sit on them
+  async hangWires(W) {
+    const L = this.L, m = wireMesh(W, tier(this.settings, 'street') === 'low' ? 4 : 6), rows = perchRows(W), v = rows.length ? new (await import('./birdview.js')).Perched(rows) : null, all = v ? [m, v.mesh] : [m]; if (v) lampAll(v.mesh); if (L && this.L === L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } });
   }
   groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => { const h = this.world.height(x, z), S = this.world.skin; return S ? h + S.over(x, z, h) : h; }, (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
   drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
-  drawPeople(folk, balls = []) { this.stirFolk = folk; if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); }
+  /** The judges' table of a contest (deskview.js), or none. o: { desk, name, foot, tone } */
+  async setDesk(o = null) {
+    const L = this.L, n = (this.deskN = (this.deskN || 0) + 1); if (this.desk) { const m = this.desk; this.desk = null; if (m.parent) m.parent.remove(m); m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); }
+    if (!o || !L) return; const { deskMesh } = await import('./deskview.js'); if (this.L !== L || this.deskN !== n) return; const m = deskMesh(o.desk, o.name, o.foot, o.tone); lampAll(m); await this.compileLate([m]).catch(() => {});
+    if (this.L !== L || this.deskN !== n) { m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); return; } this.desk = m; L.add(m);
+  }
+  drawPeople(folk, balls = []) { this.stirFolk = folk; if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.temp = this.airTemp; if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); this.breathOut(folk); }
+  // Breath in the cold (breath.js), fetched the first time it is
+  breathOut(folk) {
+    const cold = this.airTemp < 6; if (cold && this.breath === undefined) { this.breath = null; import('./breath.js').then((M) => { const b = new M.Breath(); this.compileLate([b.mesh]).then(() => { this.scene.add(b.mesh); this.breath = b; }); }); }
+    const s = this.stirMe, P = this.people, k = this.figure && this.figure.parts; if (!this.breath) return;
+    this.breath.update((performance.now() / 1000) % 3600, cold ? this.airTemp : null, { folk: P ? folk : [], feet: (i) => (P.feet[i] ? P.feet[i].y : 0), eye: this.camera.position, me: s && s.vel && k ? { head: k.head, speed: Math.hypot(s.vel.x, s.vel.z), vx: s.vel.x, vz: s.vel.z } : null, hemi: this.hemi, sun: this.sun });
+  }
   // (before the people: whoever rides a bike is one of them, at the height the street has there)
   drawTraffic(cars, dt = 0) {
     this.stirCars = cars;
@@ -2853,7 +2875,7 @@ export class Scene3D {
     if (this.skating) { const t = performance.now(); let q; do q = this.skating.next(); while (!q.done && performance.now() - t < ms); if (!q.done) return; this.skating = null; if (q.value.n) this.addLate(skatedMesh(q.value, SNOWY)); if (!this.skatedDue.length) this.skatedDue = null; return; }
     const s = this.skatedDue.pop(), b = s && s.bounds, poly = geo && geo.poly; if (!s || (!b && !poly)) { if (!this.skatedDue.length) this.skatedDue = null; return; }      // (one at a time, the nearest first, a few ms of it a picture)
     const R = spotRails(s), h = (x, z, y) => w.height(x, z, false, y), ok = poly ? (x, z) => pointInPoly(x, z, poly) : (x, z) => x > b[0] && x < b[1] && z > b[2] && z < b[3];
-    const sides = WOOD_KINDS.has(s.kind) ? [] : s.features.filter((f) => f.type === 'box' && (!f.mat || f.mat === 'concrete')); import('./parkpaint.js').then((M) => { if (this.world === w) this.hangPaint(M, M.paintPark(R, h, { ok, boxes: sides })); }).catch(() => {}); this.skating = skatedSteps(R, h, { ok, ramps: s.features.filter((f) => f.type === 'wedge'), area: poly ? [...'xz'].flatMap((k) => { const v = poly.map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; }) : b });
+    const sides = WOOD_KINDS.has(s.kind) ? [] : s.features.filter((f) => f.type === 'box' && (!f.mat || f.mat === 'concrete')); import('./parkpaint.js').then((M) => { if (this.world === w) this.hangPaint(M, M.paintPark(R, h, { ok, boxes: sides, walls: poly ? M.wallsOf(s.features) : [], tags: s.tags })); }).catch(() => {}); this.skating = skatedSteps(R, h, { ok, ramps: s.features.filter((f) => f.type === 'wedge'), area: poly ? [...'xz'].flatMap((k) => { const v = poly.map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; }) : b });
   }
 
   // Spray paint on the walls of a park (parkpaint.js): one mesh, lit as the wall is
@@ -3525,6 +3547,7 @@ export class Scene3D {
     if (this.side.visible) sideLight(this.rim, this.side);
     if (this.bareLight && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
     if (this.people) this.people.cull(this.camera, this.cells.unseen);
+    TOWN_EDGE.value = edgeFrom(this.geoNow && this.geoNow.surround ? this.geoNow.surround.R : 1310, this.camera.position.x, this.camera.position.y, this.camera.position.z);
     if (this.hills && this.hills.visible) layHills(this.hills, this.camera, this.cells.unseen);
     if (WATER.box.value.z) { this.mirrorShore(); this.tendWater(); }
     const now = performance.now(); this.glow(Math.min(0.1, (now - (this.glowAt || now)) / 1000)); this.glowAt = now; this.hearths(); this.tendStir(now);
@@ -3570,7 +3593,8 @@ export class Scene3D {
     this.tendClouds(); this.tendSky(); this.tendBounce();
     if (this.skins && this.skins.length && !(this.opening || (this.townSteps && this.townSteps.length))) this.tendSkin();
     if (typeof this.wires === 'function') { if (!(this.opening || (this.townSteps && this.townSteps.length))) this.wires = this.wires(); }      // (two frames for it)
-    else if (this.wires) { const L = this.L, W = this.wires, m = wireMesh(W, tier(this.settings, 'street') === 'low' ? 4 : 6), rows = perchRows(W), v = rows.length ? new Perched(rows) : null, all = v ? [m, v.mesh] : [m]; this.wires = null; if (v) lampAll(v.mesh); if (L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } }); }
+    else if (this.wires) { const W = this.wires; this.wires = null; this.hangWires(W); }
+    if (!this.weaving && !this.opening && !(this.townSteps && this.townSteps.length)) this.weaveLate();
     if (this.signsLate && !(this.opening || (this.townSteps && this.townSteps.length))) { const m = this.signsLate, L = this.L; this.signsLate = null; lampAll(m); this.compileLate([m]).then(() => { if (L && this.L === L) L.add(m); }); }
     if (this.perched) this.perched.update(this.camera.position.x, this.camera.position.z);
     if (this.ledges && !(this.opening || (this.townSteps && this.townSteps.length))) {
@@ -3815,13 +3839,18 @@ export function wallUp(w) { return { x: w.x * Math.sin(WALL_TILT), y: Math.cos(W
 
 export const HEAD_V = 7, HEAD_A = 60;                           // rad/s, rad/s²: how fast a head turns
 const HAT = { cap: 'cloth', helmet: 'hardplastic', crown: 'chrome', halo: 'plastic' };
+// skin and clothes in one program: what has no piece of cloth on it takes its color from the picture of four, and lets the sun into the skin
+function wearInto(sh, bends, fine) {
+  if (fine) WOVEN.kit.clothInto(sh, bends); else plainInto(sh);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n  float kSkinOn = kPiece < 0.5 ? step(vMapUv.x, 0.25) : 0.0; if (kSkinOn > 0.5) roughnessFactor = ${MATTER.skin[0].toFixed(2)};`).replace('#include <lights_fragment_begin>', afterSun(skin('kSkinOn')));
+}
 export function buildSkater(look = {}) {
   const root = new THREE.Group();
   const tilt = new THREE.Group(); root.add(tilt);
   const board = new THREE.Group(); tilt.add(board);
   const tones = new Tones(COLORS.skin); root.userData.tones = tones;                 // skin, hair, and the plain black and off-white
   const matte = new THREE.MeshStandardMaterial({ map: tones.tex, roughness: 0.84 });
-  matte.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  if (vMapUv.x < 0.25) roughnessFactor = SKIN;'.replace('SKIN', MATTER.skin[0].toFixed(2))).replace('#include <lights_fragment_begin>', afterSun(skin('step(vMapUv.x, 0.25)'))); }; matte.customProgramCacheKey = () => 'skin';
+  let fine = look.fine || WOVEN.on; const bends = newBends(), cloths = [], woven = (m, own = false) => { m.map = tones.tex; m.onBeforeCompile = (sh) => wearInto(sh, bends, own || fine); m.customProgramCacheKey = () => (own || fine ? 'cloth' : 'skin'); if (!own) cloths.push(m); return m; }; woven(matte);      // (one program for skin and clothes: cloth.js)
   const deckCol = look.deck || COLORS.lime;
   const deckMat = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.5, emissive: deckCol, emissiveIntensity: 0.15 });
   const deck = new THREE.Mesh(boardGeo.deck(), [deckMat, matte, deckMat]);            // (shapes: board.js)
@@ -3845,47 +3874,58 @@ export function buildSkater(look = {}) {
   while (board.children.length) spinG.add(board.children[0]);
   board.add(spinG);
   const body = new THREE.Group(); tilt.add(body);
-  const hoodie = matter('cloth', { color: look.hoodie || COLORS.hoodie });
-  const pants = matter('denim', { color: COLORS.pants });
-  const beanie = matter('knit', { color: deckCol });
-  const shoe = matter('leather', { color: 0xf2f2f2 });
+  const hoodie = woven(matter('cloth', { color: look.hoodie || COLORS.hoodie }));
+  const pants = woven(matter('denim', { color: COLORS.pants }));
+  const beanie = woven(matter('knit', { color: deckCol }));
+  const shoe = woven(matter('leather', { color: 0xf2f2f2 }));
   // legs are hip -> thigh -> knee -> shin, posed every frame by a two-bone solve so the feet stay
   // planted on the deck (or on the ground mid-push); the shoes are separate so they sit flat
   const THIGH = 0.4, SHIN = 0.38, ANKLE = 0.045;
-  const add = (to, geo, mat, casts = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = casts; to.add(m); return m; };   // (shapes: rider.js)
+  const add = (to, geo, mat, casts = true, piece = 0) => { const m = new THREE.Mesh(piece ? wornBy(geo, piece) : geo, mat); m.castShadow = casts; to.add(m); return m; };   // (shapes: rider.js)
   const legs = [];
   for (const z of [-0.1, 0.1]) {
     const hip = new THREE.Group(); hip.position.set(0, 0.86, z);
-    add(hip, riderGeo.thigh(), pants);
+    add(hip, riderGeo.thigh(), pants, true, PIECE.thigh + legs.length);
     const knee = new THREE.Group(); knee.position.y = -THIGH; hip.add(knee);
-    add(knee, riderGeo.shin(), pants);
+    add(knee, riderGeo.shin(), pants, true, PIECE.shin + legs.length);
     const foot = new THREE.Group(); tilt.add(foot);
-    add(foot, riderGeo.shoe(), shoe); add(foot, riderGeo.sole(), matte, false);
+    add(foot, riderGeo.shoe(), shoe, true, PIECE.shoe); add(foot, riderGeo.sole(), matte, false);
     body.add(hip); legs.push({ hip, knee, foot, z });
   }
   const torso = new THREE.Group(); torso.position.y = 0.86; body.add(torso);
-  add(body, riderGeo.seat(), pants).position.y = 0.86;
-  add(torso, riderGeo.hoodie(), hoodie); add(torso, riderGeo.strings(), matte, false); add(torso, riderGeo.neck(), matte);
+  add(body, riderGeo.seat(), pants, true, PIECE.seat).position.y = 0.86;
+  add(torso, riderGeo.hoodie(), hoodie, true, PIECE.torso); add(torso, riderGeo.strings(), matte, false); add(torso, riderGeo.neck(), matte);
   // the head turns on the neck (lookYaw)
   const head = new THREE.Group(); head.position.y = 0.722; torso.add(head);
   add(head, riderGeo.skull(), matte);
   add(head, riderGeo.nose(), matte, false); const hair = add(head, riderGeo.hair(), matte); let cut = 'short', hatOn = 'beanie';
   if (look.face !== false) { add(head, riderGeo.whites(), matte, false); add(head, riderGeo.dark(), matte, false); add(head, riderGeo.brows(), matte, false); }
   const hats = {};
-  for (const k of ['beanie', 'cap', 'helmet', 'crown', 'halo']) { const h = hats[k] = new THREE.Group(); h.visible = k === 'beanie'; head.add(h); add(h, riderGeo.hat(k), beanie); if (k === 'helmet') add(h, riderGeo.straps(), matte, false); }
+  for (const k of ['beanie', 'cap', 'helmet', 'crown', 'halo']) { const h = hats[k] = new THREE.Group(); h.visible = k === 'beanie'; head.add(h); add(h, riderGeo.hat(k), beanie, true, PIECE[k] || PIECE.PLAIN); if (k === 'helmet') add(h, riderGeo.straps(), matte, false); }
   // arms: shoulder -> upper arm -> elbow -> forearm -> hand, posed every frame by a spring toward a
   // target pose (riding, carving, pushing, air, flips, grinds, grabs), so they follow through and settle
   // instead of snapping. arms[0] is on the tail side, arms[1] on the nose side.
   const arms = [];
   for (const z of [-1, 1]) {
     const arm = new THREE.Group(); arm.position.set(0, 0.5, z * 0.2);
-    add(arm, riderGeo.upperArm(), hoodie);
+    add(arm, riderGeo.upperArm(), hoodie, true, PIECE.arm + arms.length);
     const elbow = new THREE.Group(); elbow.position.y = -0.3; arm.add(elbow);
-    add(elbow, riderGeo.foreArm(), hoodie);
+    add(elbow, riderGeo.foreArm(), hoodie, true, PIECE.fore + arms.length);
     const hand = add(elbow, riderGeo.hand(z), matte); hand.position.y = -0.31;
     arm.userData = { elbow, hand, side: z };
     torso.add(arm); arms.push(arm);
   }
+  // Nothing of a body is stiff: at the knee, the elbow, the shoulder and the hip the cloth goes round the bend (fuse.js), and the back is a spine: the
+  // hoodie's hem goes with the hips, which turn and lean a third as far as the chest, and what is between winds from the one to the other
+  const PELVIS = 0.35, step = THREE.MathUtils.smoothstep, hips = (q) => q.identity().slerp(torso.quaternion, PELVIS), against = (q, a) => q.copy(a).invert(), qHip = new THREE.Quaternion();
+  const past = (at, dir, span, turn) => ({ at, turn, w: (y) => step((y - at) * dir, -span, span) });      // (half at the joint itself)
+  for (let i = 0; i < 2; i++) {
+    const { hip, knee } = legs[i], A = arms[i], { elbow } = A.userData, soft = (o, list) => { o.children.find((m) => m.isMesh).userData.soft = list; };
+    soft(hip, [past(-THIGH, -1, 0.1, (q) => q.copy(knee.quaternion)), past(0, 1, 0.08, (q) => against(q, hip.quaternion).multiply(hips(qHip)))]); soft(knee, [past(0, 1, 0.1, (q) => against(q, knee.quaternion))]);
+    soft(A, [past(-0.3, -1, 0.075, (q) => q.copy(elbow.quaternion)), past(0, 1, 0.07, (q) => against(q, A.quaternion))]); soft(elbow, [past(0, 1, 0.075, (q) => against(q, elbow.quaternion))]);
+  }
+  body.children.find((m) => m.isMesh).userData.soft = [{ at: 0, turn: hips, w: (y) => step(y, -0.1, 0.02) }];
+  torso.children.find((m) => m.isMesh).userData.soft = [{ at: 0, turn: (q) => against(q, torso.quaternion).multiply(hips(qHip)), w: (y) => 1 - step(y, 0.03, 0.42) }];
   // How the board sits on the rail for each grind: pitch (+ = nose down), yaw, roll, and where
   // along the deck (dz) and how far below the rail top (dy) the contact point is.
   const POSE = {
@@ -3925,6 +3965,9 @@ export function buildSkater(look = {}) {
   let slam = null, slamB = 0, wheelA = 0, wheelW = 0, wallW = 0;
   const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0), wallAt = new THREE.Vector3(0, 0, 1), Y_NEG = new THREE.Vector3(0, -1, 0);
   const vSlam = new THREE.Vector3();
+  let grabK = 0, grabG = grabPose('Indy');                      // grabs.js: how far into one, and which
+  const bend = new Bend(); let deepW = 1;                                     // bend.js: how far the knees are bent
+  let openW = 0; const OPEN = 0.42;                            // rad: how far the chest is open to the way you go
   let bertW = 0, coffW = 0, hipY = 0, bailT = 0, pushW = 0, windW = 0, boneW = 0, wpW = 0, towW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
   let headA = 0, headV = 0, lookDown = 0; const eHead = new THREE.Euler();    // the head's turn on the neck
@@ -3984,6 +4027,9 @@ export function buildSkater(look = {}) {
     vP.set(0, -1, 0).applyQuaternion(qa); vP.addScaledVector(vS, -vP.dot(vS)); vD.set(0, -1, 0).addScaledVector(vS, vS.y); if (vP.lengthSq() > 1e-6 && vD.lengthSq() > 1e-6) qa.premultiply(qArm.setFromUnitVectors(vP.normalize(), vD.normalize()));
     A.quaternion.slerp(qa, w); const el = A.userData.elbow; el.rotation.z += (e - el.rotation.z) * w;
   }
+  // where a hand is in the pose it has now (tilt space)
+  const vReach = new THREE.Vector3();
+  function handAt(i, out) { const A = arms[i], e = A.userData.elbow.rotation.z; torso.updateMatrix(); return out.set(0.34 * Math.sin(e), -0.3 - 0.34 * Math.cos(e), 0).applyQuaternion(A.quaternion).add(A.position).applyMatrix4(torso.matrix).applyMatrix4(body.matrix); }
   const mArm = new THREE.Matrix4(), qArm = new THREE.Quaternion();
   const HAND_UP = 1.36 + 0.62;          // m from the soles to a hand held straight up
   const DECK = 0.115, tips = [0, 0], footT = [new THREE.Vector3(), new THREE.Vector3()], pole = new THREE.Vector3(), tmp = new THREE.Vector3();
@@ -4078,8 +4124,8 @@ export function buildSkater(look = {}) {
     // a hand on the ground in a slide, or flat on your back on the board (lowdown.js)
     bertW += Math.max(-6 * dt, Math.min(6 * dt, (ps && ps.hand && !(s.bail > 0) ? 1 : 0) - bertW)); const bw = bertW * bertW * (3 - 2 * bertW);
     coffW += Math.max(-3.2 * dt, Math.min(3.2 * dt, (s.coffin && !(s.bail > 0) ? 1 : 0) - coffW)); const cw = coffW * coffW * (3 - 2 * coffW);
-    const c = plant ? tuckW : Math.max(s.crouch || 0, tuckW, 0.95 * tw, 0.9 * bw);
-    body.position.y = (s.grind ? gp.dy : (board.position.y - hipY) * 0.3) - c * 0.28;
+    const bent = bend.step(s, dt); deepW = Math.max(0, Math.min(1, deepW + (plant || plantW > 0.05 ? -8 : 5) * dt)); const deep = bent * deepW * (BEND.drop - BEND.grab), c = tuckW + (Math.max(bent, tuckW, 0.95 * tw, 0.9 * bw) - tuckW) * deepW;      // (upside down on a hand, the legs are where that plant has them)
+    body.position.y = (s.grind ? gp.dy : (board.position.y - hipY) * 0.3) - c * BEND.grab - deep * (1 - Math.min(1, tuckW / 0.5));
     body.position.z = s.grind || lipP ? gp.dz * 0.85 : 0;
     torso.rotation.set(0, 0, -0.15 - c * 0.35);
     // push stroke (pushPhase 0..1 per 0.62 s): the body turns to face down the board, weight goes onto
@@ -4092,16 +4138,22 @@ export function buildSkater(look = {}) {
     const mir = 1 - 2 * fakieW;                                            // +1 regular, -1 fakie
     const pushLeg = s.switchStance ? 1 : 0;
     const pp = s.grounded && !s.manual && !s.grind && !s.powerslide && s.bail <= 0 ? s.pushPhase || 0 : 0;
-    pushW += ((pp > 0 ? 1 : 0) - pushW) * Math.min(1, dt * 9);
-    const pw = pushW * (1 - bailT);
+    pushW += Math.max(-4.5 * dt, Math.min(4.5 * dt, (pp > 0 ? 1 : 0) - pushW));
+    const pw = pushW * pushW * (3 - 2 * pushW) * (1 - bailT);
     const contact = pp < 0.45, u = contact ? pp / 0.45 : (pp - 0.45) / 0.55;
     const drive = contact ? Math.sin(u * Math.PI) : 0;                    // how hard the foot is driving
     body.rotation.y = -0.55 * pw * mir;
-    body.position.z += 0.07 * pw * mir;
+    body.position.z += (0.17 + 0.03 * drive) * pw * mir;      // (your weight is over the front foot, or the other one could not leave the board)
     body.position.y -= (0.13 + 0.04 * drive) * pw;
-    torso.rotation.x = 0.18 * pw * mir;
+    torso.rotation.x = (0.3 + 0.1 * drive) * pw * mir;
     torso.rotation.y = -0.45 * pw * mir + spinL;
     torso.rotation.z = (-0.15 - c * 0.35) * (1 - pw) - 0.08 * pw;
+    // rolling, the chest opens toward where you go while the feet and hips stand across; not with a hand on the board or the lip, and not sideways on a rail
+    { const sideways = s.grind && /slide|Darkslide|Primo/i.test(s.grind.name || ''), on = s.walk || s.bail > 0 || s.grab || s.lip || s.powerslide || s.wallride || sideways || s.tow || s.coffin ? 0 : (s.flip ? 0.35 : Math.min(1, Math.hypot(s.vel.x, s.vel.z) / 2)) * (1 - Math.min(1, Math.abs(spinL) / 0.3));      // (in a spin they lead it)
+      openW += (on - openW) * Math.min(1, dt * 7); torso.rotation.y -= OPEN * openW * mir * (1 - pw); }
+    // a grab: you fold down to the board, and it comes up to you
+    if (s.grab && !(s.bail > 0)) grabG = grabPose(s.grab.name); grabK = Math.max(0, Math.min(1, grabK + (s.grab && !(s.bail > 0) ? GRAB.IN : -GRAB.OUT) * dt)); const gw = grabK * grabK * (3 - 2 * grabK);
+    if (gw > 0) { const R = torso.rotation, [a, b, c] = grabG.torso; R.set(R.x + (a - R.x) * gw, R.y + (b - R.y) * gw, R.z + (c - R.z) * gw); }
     // tucked on a hill: chest down on the front knee, turned to look where you are going
     windW += ((s.tuck && s.grounded ? 1 : 0) - windW) * Math.min(1, dt * 6); if (windW > 0.01) { torso.rotation.z -= 0.62 * windW; torso.rotation.y -= 0.7 * windW * mir; }
     if (cw > 0) { torso.rotation.z += (-0.3 - torso.rotation.z) * cw; torso.rotation.y *= 1 - cw; torso.rotation.x *= 1 - cw; }
@@ -4140,7 +4192,7 @@ export function buildSkater(look = {}) {
     turnR += ((s.grounded && !s.grind && dt > 0 ? Math.max(-3, Math.min(3, dy / dt)) : 0) - turnR) * Math.min(1, dt * 6);
     const hv = Math.hypot(s.vel.x, s.vel.z), spd = Math.min(1, hv / 9);
     // [x: swing out along the board (tail arm +, nose arm -), y: twist, z: forward(+) / back(-), elbow bend]
-    const T = [[0.62 + 0.18 * spd, 0, 0.22, 0.55], [-(0.62 + 0.18 * spd), 0, 0.22, 0.55]];
+    const wide = 0.46 + 0.34 * spd, T = [[wide, 0, 0.22, 0.55], [-wide, 0, 0.22, 0.55]];      // (the faster, the wider)
     const tm = Math.sin(s.time * 2.1) * 0.06 * (0.3 + spd);                  // a little life while rolling
     T[0][2] += tm; T[1][2] -= tm;
     // carving: arms counter the turn, the outside arm rides higher
@@ -4156,7 +4208,7 @@ export function buildSkater(look = {}) {
       T[0] = [f + fl, 0, 0.45, 0.4]; T[1] = [-f + fl, 0, 0.45, 0.4];
     }
     if (s.grind) {                                                         // tightrope arms, balancing
-      const b = s.grind.bal || 0;
+      const b = needleOf(s);
       T[0] = [1.05, 0, 0.25 + 0.9 * b, 0.3]; T[1] = [-1.05, 0, 0.25 - 0.9 * b, 0.3];
     }
     if (s.manual) { const b = s.manual.bal || 0; T[0] = [1.15 + 0.4 * b, 0, 0.3, 0.3]; T[1] = [-1.15 + 0.4 * b, 0, 0.3, 0.3]; }
@@ -4170,13 +4222,7 @@ export function buildSkater(look = {}) {
       T[k] = down; T[1 - k] = plantN === 'Ho-Ho' ? [0, 0, 3.05, 0.04] : [0, 0, 0.1, 0.05];
     }
     if (s.grab) {
-      // which hand grabs where, and how the board is tweaked
-      const nm = s.grab.name || '';
-      if (/Christ/.test(nm)) { T[0] = [0, 0, -2.4, 0.05]; T[1] = [0, 0, 2.4, 0.05]; }
-      else if (/Indy|Stalefish/.test(nm)) { T[1] = [/Stale/.test(nm) ? -0.6 : 0.3, 0, 1.7, 0.15]; T[0] = [0.6, 0, -0.9, 0.5]; }
-      else if (/Method/.test(nm)) { T[0] = [0.4, 0, -1.5, 0.15]; T[1] = [-0.6, 0, 1.2, 0.5]; board.rotation.z += 0.45; board.rotation.x += -0.2; }
-      else if (/Japan/.test(nm)) { T[0] = [-0.5, 0, -1.7, 0.15]; T[1] = [-0.6, 0, 1.0, 0.5]; board.rotation.x += 0.35; }
-      else { T[0] = [0.3, 0, -1.65, 0.15]; T[1] = [-0.6, 0, 1.0, 0.5]; }            // Melon and friends
+      T[1 - grabG.hand] = grabG.free; T[grabG.hand] = grabG.off ? [grabG.hand ? -1.5 : 1.5, 0, 0.05, 0.03] : [grabG.hand ? -0.1 : 0.1, 0, 0.5, 0.2];      // (and the other one on the board: reachFor)
     }
     if (bailT > 0) { const fl = Math.sin(s.time * 9) * 0.5; T[0] = [1.4 + fl, 0, 1.2, 0.3]; T[1] = [-1.4 - fl, 0, 1.0, 0.3]; }
     if (s.walk) {
@@ -4193,7 +4239,7 @@ export function buildSkater(look = {}) {
       arms[i].rotation.set(P[0], P[1], P[2]);
       arms[i].userData.elbow.rotation.set(0, 0, Math.max(0, Math.min(2.2, P[3])));
     }
-    body.rotation.x = s.grind ? (s.grind.bal || 0) * 0.35 : 0;
+    body.rotation.x = s.grind ? needleOf(s) * 0.35 : 0;      // (you lean to the side you steer to, and so does the needle)
     const flatOn = flatten(s, dt), sway = flatOn ? fl.swing * Math.sin(s.time * SWING_RATE) : 0;
     if (flatOn && !s.grind && !s.lip && !s.wallride && !s.walk) {
       board.rotation.x += fl.pitch; board.rotation.y += sway; board.rotation.z += fl.roll; board.position.y += fl.y;
@@ -4206,7 +4252,7 @@ export function buildSkater(look = {}) {
     body.rotation.z = -0.35 * bailT - leanA * 0.7 * (1 - bailT);
     body.rotation.x += fd * SLAM_PITCH * bailT;
     body.position.y -= Math.abs(leanA) * 0.15 + 0.12 * bailT;
-    body.position.x = 0.1 * bailT;
+    body.position.x = 0.1 * bailT - 0.15 * bent * deepW * (1 - bailT) * (1 - walkW) * (1 - Math.min(1, tuckW / 0.5));      // (you sit back as your chest goes forward)
     body.position.z += fd * 0.45 * bailT;
     if (slam) {
       if (s.bail > 0) stepSlam(slam, dt, world);
@@ -4266,7 +4312,15 @@ export function buildSkater(look = {}) {
       qa.setFromRotationMatrix(mArm.makeBasis(vT.set(0, 1, 0), vD.set(0, 0, -mir), vP.set(-mir, 0, 0))); body.quaternion.slerp(qa, cw);
       vHold.set(0, DECK + 0.13 + 0.5 * Math.sin(Math.PI * cw) * 0.5, 0.06 * mir); const hipAt = vK.set(0, 0.86, 0).add(body.position).lerp(vHold, cw); body.position.copy(hipAt).sub(vS.set(0, 0.86, 0).applyQuaternion(body.quaternion));
     }
+    if (gw > 0) {
+      const G = grabG, [hx, hy, hz] = G.hip, B = body.position; B.x += (hx - B.x) * gw; B.y += (hy - 0.86 - B.y) * gw; B.z += (hz - B.z) * gw; qz.setFromEuler(eUp.set(...G.turn));
+      if (G.hold) { board.position.lerp(vHold.set(...G.hold), gw); board.quaternion.slerp(qz, gw); } else { const k = 1 + 0.06 * Math.sin(s.time * 3.1); board.position.addScaledVector(vHold.set(...G.board), gw); board.quaternion.multiply(qa.identity().slerp(qz, gw * k)); }
+    }
     board.updateMatrix(); body.updateMatrix(); bodyInv.copy(body.matrix).invert();
+    if (gw > 0) {      // (the hand goes there along a line of its own, out round your hip: turned straight from one pose to the other, an arm that ends behind you went through you in a frame)
+      const w = grabG.hold ? Math.max(0, gw * 2.4 - 1.4) : gw, to = vHold.set(...grabG.at).applyMatrix4(board.matrix); if (w < 1) { const h = handAt(grabG.hand, vReach), out = (grabG.hand ? -1 : 1) * 0.22 * Math.sin(Math.PI * w); to.lerp(h, 1 - w); to.z += out; }
+      reachFor(grabG.hand, to, w);
+    }
     if (bw > 0) reachFor(mir > 0 ? 1 : 0, vT.set(0.2 * (ps ? ps.side : 1), 0.04, 0.84 * mir), bw);
     if (cw > 0) for (let i = 0; i < 2; i++) reachFor(i, vT.set((i ? 0.11 : -0.11) * mir, DECK + 0.36 + i * 0.05, -0.3 * mir), cw);       // arms crossed on your chest, like it says
     if (flatOn && fl.up > 1e-3) for (let i = 0; i < 2; i++) reachFor(i, vHold.set(0.03, DECK + 0.03, i ? 0.24 : -0.24).applyMatrix4(board.matrix), Math.min(1, fl.up * 3.5));
@@ -4290,13 +4344,14 @@ export function buildSkater(look = {}) {
         if (fl.w[i] > 1e-3) f.lerp(fl.at[i], fl.w[i]);
         if (upW > 1e-3) f.lerp(tmp.set(i ? 0.16 : -0.02, 0.1, L.z * 1.7).applyMatrix4(body.matrix), Math.min(1, upW * 3));     // (up there with you, one a little ahead of the other)
       }
+      if (gw > 0 && grabG.off) f.lerp(tmp.set(grabG.off[0], grabG.off[1], (i ? 1 : -1) * grabG.off[2]).applyMatrix4(body.matrix), gw);      // (legs straight down, the board is in your hand)
       if (cw > 0) f.lerp(tmp.set(i ? 0.05 : -0.05, DECK + 0.1 + (i ? 0.07 : 0), 0.8 * mir), cw);              // legs out in front, one over the other
       if (bailT > 0) { tmp.set(0.2, 0.1, L.z * 2).applyMatrix4(body.matrix); f.lerp(tmp, bailT); }
       f.y += ANKLE;
     }
     if (pushing) {
       // plant ahead (in the direction you roll), drive back, swing forward: mirrored when riding fakie
-      const fz = contact ? 0.12 - 0.52 * u : -0.4 + 0.52 * (u * u * (3 - 2 * u));
+      const fz = contact ? 0.24 - 0.62 * u : -0.38 + 0.62 * (u * u * (3 - 2 * u));
       const fy = contact ? 0.005 : Math.sin(u * Math.PI) * 0.16;
       footT[pushLeg].lerp(tmp.set(0.22, fy + ANKLE, pushLeg ? -fz : fz), pw);
     }
@@ -4324,6 +4379,7 @@ export function buildSkater(look = {}) {
       const L = legs[i], back = i === pushLeg;
       poleF.copy(POLE_FWD); poleF.z *= mir;
       pole.copy(POLE_SIDE).lerp(poleF, pw * (back ? 1 : 0.6));
+      if (gw > 0) pole.lerp(poleF.set(grabG.knees[0], grabG.knees[1], (i ? 1 : -1) * grabG.knees[2]), gw);
       if (walkW > 1e-3) pole.lerp(poleF.set(0, 0.1, 1), walkW);           // on foot the knees bend the way you face, walking backward too
       solveLeg(L, footT[i], pole);
       L.foot.position.copy(footT[i]); L.foot.position.y -= ANKLE;
@@ -4333,6 +4389,7 @@ export function buildSkater(look = {}) {
       qa.setFromEuler(L.foot.rotation);
       if (cw > 0.01) qa.slerp(qz.setFromEuler(eUp.set(-1.35 * mir, mir > 0 ? 0 : Math.PI, 0)), cw);              // toes up
       if (upW > 1e-3) qa.premultiply(qz.identity().slerp(body.quaternion, Math.min(1, upW * 2.5)));
+      else if (gw > 0.5 && grabG.off) { /* nothing under them */ }
       else if (flatOn && fl.w[i] > 0.5) { /* off the deck: the sole stays level */ }
       else if (onBoard && !(back && (pushing || wpW > 0.4)) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
       if (back && wpW > 0.4) qa.setFromUnitVectors(Y_NEG, wallAt);        // sole flat on the wall
@@ -4342,14 +4399,14 @@ export function buildSkater(look = {}) {
     }
     // handplants: over you go, about the board's own line, and the hand stays where it was put. The whole rider is
     // moved so that the planted hand (both, for a ho-ho) is on the coping
-    if (dt > 0) plantW += Math.max(-2.7 * dt, Math.min(2.7 * dt, (plant ? 1 : 0) - plantW));
+    if (dt > 0) plantW += Math.max(-2.4 * dt, Math.min(2.4 * dt, (plant ? 1 : 0) - plantW));
     tilt.position.set(0, 0, 0);
     if (plantW > 1e-3) {
       const w = plantW * plantW * (3 - 2 * plantW), back = plantN === 'Eggplant' ? -1 : 1;
       tilt.quaternion.multiply(qz.setFromAxisAngle(FWD_Z, back * (Math.PI + 0.22) * w)); root.updateMatrixWorld(true);
       const k = plantN === 'Andrecht' || plantN === 'Eggplant' ? 1 : 0; arms[k].userData.hand.getWorldPosition(vHand);
       if (plantN === 'Ho-Ho') vHand.add(arms[1].userData.hand.getWorldPosition(vHand2)).multiplyScalar(0.5);
-      tilt.position.copy(root.worldToLocal(vHand)).multiplyScalar(-w); tilt.position.y += 0.04 * w + 0.75 * Math.sin(Math.PI * w);
+      tilt.position.copy(root.worldToLocal(vHand)).multiplyScalar(-w); tilt.position.y += 0.04 * w + 0.22 * Math.sin(Math.PI * w);
     }
     void forward;
   }
@@ -4388,6 +4445,9 @@ export function buildSkater(look = {}) {
       rx: 0, ry: 0, wx: side * (2 + hv * 0.7), wy: -side * (3 + hv * 0.5), dir: fw < -0.2 ? -1 : 1,
     };
   }
+  root.userData.drape = () => { if (fine) WOVEN.kit.drape(bends, { torso, legs, arms }); };
+  Object.assign(root.userData, { weave() { if (!fine) { fine = true; for (const m of cloths) m.needsUpdate = true; } }, trial: () => woven(matter('cloth', { color: 0xffffff }), true) });      // (trial: a material of the kind it will have, to build its program with)
+  root.updateMatrixWorld = function (force) { THREE.Object3D.prototype.updateMatrixWorld.call(this, force); if (this.visible) this.userData.drape(); };
   return { root, update, setGear, slamState: () => slam, yawState: () => yawSm, parts: { tilt, board, body, torso, head, hair, legs, arms, wheels, trucks }, matte, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
 }
 

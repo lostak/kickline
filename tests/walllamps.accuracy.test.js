@@ -18,7 +18,7 @@ const dark = (L, lamps) => { let n = 0, all = 0; for (const r of L.roads) if (r.
 const toWall = (q, pts) => Math.min(...pts.map((p, i) => { const c = pts[(i + 1) % pts.length], dx = c.x - p.x, dz = c.z - p.z, t = Math.max(0, Math.min(1, ((q.x - p.x) * dx + (q.z - p.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(p.x + dx * t - q.x, p.z + dz * t - q.z); }));
 
 test('lanes with no room for a pole are lit from the houses', () => {
-  for (const [id, least] of [['macba', 40], ['deanlane', 25], ['madridrio', 15], ['oslo', 8]]) {
+  for (const [id, least] of [['macba', 40], ['deanlane', 25], ['bordeaux', 8], ['plainpalais', 8]]) {
     const L = level(id), S = L.sconces, before = dark(L, L.lamps), after = dark(L, L.lamps.concat(S)); assert.ok(S.length >= least && S.length <= SCONCE.most, `${id}: ${S.length}`); assert.ok(before > 0.08 && after < before * 0.3 && after < 0.035, `${id}: ${before.toFixed(2)} -> ${after.toFixed(2)}`);
     const poles = L.lamps.map(headOf);
     S.forEach((q, i) => {

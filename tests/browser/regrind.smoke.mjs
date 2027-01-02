@@ -28,7 +28,7 @@ try {
     page.on('pageerror', (e) => errors.push(e.stack || e.message));
     await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
     await page.addInitScript(() => localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 3, autoRes: false, coached: true, shadows: false })));
-    await page.goto(`${origin}/index.html${phone ? '?app=android' : ''}#skyway-bomb`);
+    await page.goto(`${origin}/index.html${phone ? '?app=android' : ''}#skyway-bomb`, { timeout: 180000 });
     await wait(page, () => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.level.spot.id === 'skyway-bomb');
     // set the rider down on the longest metal rail in the place, rolling along it
     const rail = await page.evaluate(() => {

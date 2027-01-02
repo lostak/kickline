@@ -86,7 +86,7 @@ try {
     return rt.abort();                               // offline: terrain, vector tiles, multiplayer all refused
   });
   await page.addInitScript(() => { if (!localStorage.getItem('kickline.settings')) localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); });
-  await page.goto(origin + '/');
+  await page.goto(origin + '/', { timeout: 180000 });
 
   // opens skating on the fun map: no menu, no welcome screen in front, a controls card for a new player
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__cg.includes('start'), null, { timeout: 300000 });

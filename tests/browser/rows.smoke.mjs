@@ -22,7 +22,7 @@ try {
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     const page = await browser.newPage({ viewport });
     await page.route('**/*', (r) => (r.request().url() === 'http://kickline.test/' ? r.fulfill({ contentType: 'text/html', body: html }) : r.abort()));
-    await page.goto('http://kickline.test/');
+    await page.goto('http://kickline.test/', { timeout: 180000 });
     const res = await page.evaluate(([LONG, moves]) => {
       const $ = (id) => document.getElementById(id);
       // show every list (and its dialog/panel) the way the game does when it opens them

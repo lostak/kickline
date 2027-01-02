@@ -31,7 +31,7 @@ try {
   await Promise.all(Object.entries(VIEWS).map(async ([name, { ctx, bars }]) => {
     const page = await (await browser.newContext({ ...ctx, serviceWorkers: 'block' })).newPage();
     await page.route((u) => !u.href.startsWith(base) && u.protocol.startsWith('http'), (r) => r.abort());
-    await page.goto(base);
+    await page.goto(base, { timeout: 180000 });
     await page.addStyleTag({ content: `:root{${Object.entries(bars).map(([k, v]) => `--${k}:${v}px`).join(';')}}` });
     await page.waitForSelector('.maplibregl-ctrl-attrib a', { state: 'attached', timeout: 300000 });
     const skip = page.locator('#welcome button:has-text("Skip")').first(); if (await skip.isVisible().catch(() => false)) await skip.click();

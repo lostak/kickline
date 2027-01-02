@@ -1,8 +1,8 @@
 // The build of the leafy trees (habits.js): what the map says is what stands there, a region has its own, a street one kind.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HABITS, habitOf, localTrees, habitAt, shaped, ONE_KIND, STRETCH } from '../src/habits.js';
-import { treeShape, treeMix } from '../src/species.js';
+import { HABITS, habitOf, localTrees, habitAt, shaped, ONE_KIND, STRETCH, SKIRT } from '../src/habits.js';
+import { treeShape, treeMix, treeCrown, treeGirth, treeHash, crownRadius, TRUNK } from '../src/species.js';
 import { townPlan, NEW } from '../src/newtown.js';
 
 test('the genus on the map decides', () => {
@@ -45,4 +45,21 @@ test('a side street of a made town has one kind of tree, the next one another', 
     }
     assert.ok(rows > 30 && kinds.size >= 4, `${n}: ${rows} trees, ${[...kinds]}`); for (const [k, set] of by) assert.equal(set.size, 1, `${n} ${k}: ${[...set]}`);
   }
+});
+
+test('a tree has the proportions of a tree: a trunk as thick as its crown asks for, leaves low enough, and a tall one more crown, not a longer pole', () => {
+  for (const u of [0.1, 0.5, 0.9]) for (const cr of [1.6, 2.4, 3.6, 5]) {
+    const h = [u, u, u, u], S = treeShape('broad', cr, h), girth = S.trunk * TRUNK * 2, clear = S.stem - S.hh * SKIRT;
+    assert.ok(2 * cr / girth > 11 && 2 * cr / girth < 26, `a crown ${2 * cr} m wide on a trunk of ${girth.toFixed(2)} m`);      // (city trees: 15 to 25 times as wide)
+    assert.ok(clear > 1.8 && clear < 3.6, `${cr}: leaves from ${clear.toFixed(2)} m`); assert.ok(clear / (S.stem + S.hh) < (cr < 2 ? 0.52 : 0.45), 'most of it is crown');
+  }
+  for (const tall of [8, 11, 14, 20]) for (const name of ['round', 'oak', 'plane', 'bloom', 'gum']) { const h = [0.5, 0.5, 0.5, 0.5], S = treeShape('broad', crownRadius({ h: tall }, h), h, tall, name), clear = S.stem - S.hh * SKIRT; assert.ok(Math.abs(S.stem + S.hh - tall) < 1e-9); assert.ok(clear / tall < 0.42, `${name} ${tall} m: ${clear.toFixed(1)} m of pole`); }
+  const two = treeShape('broad', 1, [0.5, 0.5, 0.5, 0.5], 2); assert.ok(two.stem > 0.5 && two.hh > 0.3 && Math.abs(two.stem + two.hh - 2) < 1e-9, 'a sapling');
+});
+
+test('what the map measured is how big it stands there: crown, trunk, height', () => {
+  assert.equal(treeCrown({ diameter_crown: '9' }), 4.5); assert.equal(treeCrown({ diameter_crown: '0' }), null); assert.equal(treeCrown({}), null); assert.equal(treeCrown(null), null);
+  assert.ok(Math.abs(treeGirth({ circumference: '1.57' }) - 0.25) < 1e-3); assert.equal(treeGirth({ circumference: '157' }), treeGirth({ circumference: '1.57' }), 'in centimeters'); assert.equal(treeGirth({ circumference: 'big' }), null);
+  const h = [0.5, 0.5, 0.5, 0.5]; assert.equal(crownRadius({ r: 4.5, h: 20 }, h), 4.5); assert.ok(crownRadius({ h: 14 }, h) > crownRadius({ h: 7 }, h)); const S = treeShape('broad', 4, h, null, 'oak', 0.4); assert.ok(Math.abs(S.trunk * TRUNK - 0.4) < 1e-9);
+  const rs = Array.from({ length: 200 }, (_, i) => crownRadius({}, treeHash(i * 3.7, i * 1.3))); assert.ok(new Set(rs.map((r) => r.toFixed(2))).size > 40, 'no two alike'); assert.ok(Math.abs(rs.reduce((a, b) => a + b, 0) / 200 - 2.4) < 0.1);
 });

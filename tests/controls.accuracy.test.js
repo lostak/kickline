@@ -32,7 +32,7 @@ test('the trick list and the controls list on a phone: stick and buttons only', 
   for (const g of new Set(moveBook().map((r) => r.group))) keyFree(touchInput(g), `move book heading "${g}"`);   // "Rail specials (press I while grinding)" was missed (Bradley Dec 20)
   // the list itself, as a phone draws it (Space Walk is a trick, not a key: names are left out)
   for (const line of moveListHTML(moveBook(), { touch: true }).replace(/<b>.*?<\/b>|<[^>]+>/g, '\n').split('\n').filter(Boolean)) keyFree(line, 'trick list line');
-  assert.match(readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), /moveListHTML\(moveBook\(\), \{ touch: isTouch,.*\}\)/, 'the game draws it for the device');
+  assert.match(readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), /moveListHTML\(moveBook\(\), \{ touch: CTL\.touch,.*\}\)/, 'the game draws it for the device');
   assert.equal(touchInput('S + J'), 'stick down + FLIP');
   assert.equal(touchInput('W+A + L'), 'stick up-left + SHOVE');
   assert.equal(touchInput('hold K'), 'hold GRAB');
@@ -48,7 +48,7 @@ test('tutorial steps and park blurbs said for a phone', () => {
 test('no key hint is written outside controls.js: toasts and hints in the sources go through msg()', () => {
   const bad = [];
   for (const f of readdirSync(new URL('../src/', import.meta.url))) {
-    if (!f.endsWith('.js') || f === 'controls.js' || f === 'tricks.js' || f === 'tutorial.js') continue;
+    if (!f.endsWith('.js') || f === 'controls.js' || f === 'tricks.js' || f === 'tutorial.js' || f === 'lessons.js') continue;
     const src = readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
     src.split('\n').forEach((line, i) => {
       if (/^\s*\/\//.test(line)) return;
@@ -64,8 +64,9 @@ test('no key hint is written outside controls.js: toasts and hints in the source
 const slashes = (f) => f.replaceAll('\\', '/');
 test('every string in the sources and the page: keys and the mouse are named only where a phone gets its own words', () => {
   const root = new URL('../', import.meta.url), bad = [];
-  // what they hold is said for the phone by touchInput() or a touch: twin, checked above; ui.js's is a style sheet
-  const SAID = new Set(['controls.js', 'tricks.js', 'tutorial.js', 'story/ui.js']);
+  // what they hold is said for the phone by touchInput() or a touch: twin, checked above (the lessons' in lessons.accuracy.test.js); ui.js's is a style sheet.
+  // The page where you choose your keys, and what a computer does with its own, are never shown on a phone (.hands in index.html)
+  const SAID = new Set(['controls.js', 'tricks.js', 'tutorial.js', 'lessons.js', 'story/ui.js', 'keyroom.js', 'takenkeys.js']); assert.match(readFileSync(new URL('index.html', root), 'utf8'), /body\.touch \.hands,.*\{display:none!important\}/);
   for (const name of readdirSync(new URL('src/', root), { recursive: true })) {
     const f = slashes(name);
     if (!f.endsWith('.js') || SAID.has(f)) continue;

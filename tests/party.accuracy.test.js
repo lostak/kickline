@@ -4,6 +4,7 @@
 // scores and rankings for every mode, handover when the leader leaves.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { partyValue } from '../src/crew.js';
 import {
   Party, rankRows, successor, parsePartyHash, cleanOpts, cleanPlace, needsRound, lengthLabel, partyRoom, partyParkRoom,
   PARTY_MAX, LENGTHS, MODES, DEFAULT_OPTS, ROUND_LEAD, GRACE, JOIN_WAIT, BEAT_MS, SKEW_AGE, SKEW_STEP, BACK_FRESH, skewSample, STEER_MIN,
@@ -91,7 +92,7 @@ test('session options: modes and lengths, only the leader sets them, bad values 
   const h = hub(), c = clocks();
   const a = await party(h, c, 'a', 'Ana', { create: true });
   const b = await party(h, c, 'b', 'Bo', { code: a.code });
-  assert.deepEqual(Object.keys(MODES), ['free', 'points', 'line', 'tricks', 'air', 'skate', 'own', 'race', 'tag', 'keep', 'bingo', 'slam']);
+  assert.deepEqual(Object.keys(MODES), ['free', 'points', 'line', 'tricks', 'air', 'judged', 'skate', 'own', 'race', 'tag', 'keep', 'bingo', 'slam']);
   assert.deepEqual(LENGTHS, [0, 1, 2, 3, 5, 10]);
   assert.equal(lengthLabel(0), 'No time limit'); assert.equal(lengthLabel(2), '2 min');
   assert.equal(b.setOpts({ mode: 'points' }), false);
@@ -349,6 +350,13 @@ test('fun modes: Big air ranks the highest single air, Slam contest the fastest 
   a.note('slam', 12.5); b.note('slam', 8); a.note('slam', 3);
   r = b.roundState().results;
   assert.deepEqual(r.map((x) => [x.name, x.value]), [['Ana', 45], ['Bo', 29]], 'km/h of the hardest slam (12.5 m/s = 45 km/h)');
+  // Judged runs: the best run of each, in tenths; a worse one later takes nothing away, and a slam in between is no score
+  c.tick(60000 + GRACE + 1); a.roundState(); a.setOpts({ mode: 'judged' }); a.startRound(); assert.equal(a.note('judged', 50), false, 'not before the start'); c.tick(ROUND_LEAD);
+  a.note('judged', 41.2); b.note('judged', 63.7); b.note('judged', 12); b.note('slam', 9); a.note('judged', 55.55);
+  for (const p of [a, b]) assert.deepEqual(p.roundState().results.map((x) => [x.name, x.value, partyValue(x, 'judged')]), [['Bo', 637, '63.7'], ['Ana', 556, '55.6']], 'the same on both screens');
+  // the run that was on when the clock ran out still counts for a moment, but nothing else does, and nothing after that
+  c.tick(60000 + 200); assert.equal(a.roundState().phase, 'scoring'); assert.equal(a.note('air', 3), false); assert.equal(a.note('judged', 70), true); assert.equal(b.roundState().results[0].value, 700);
+  c.tick(GRACE); a.roundState(); assert.equal(a.note('judged', 90), false); assert.equal(b.roundState().results[0].value, 700);
 });
 
 test('party chatter stays small: a party of one sends nothing, a party of 8 stays under 20 relay messages a second', async () => {

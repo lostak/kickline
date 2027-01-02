@@ -57,7 +57,7 @@ try {
     page.on('pageerror', (e) => errors.push(e.stack || e.message));
     await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
     await page.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 200); });
-    await page.goto(`${origin}/${query}`); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); await page.evaluate(() => window.__kickline.lockerReady().then(() => true)); await page.evaluate(() => document.fonts.ready);
+    await page.goto(`${origin}/${query}`, { timeout: 180000 }); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); await page.evaluate(() => window.__kickline.lockerReady().then(() => true)); await page.evaluate(() => document.fonts.ready);
     await page.evaluate((v) => ['--sat', '--sab', '--sal', '--sar'].forEach((k, i) => document.documentElement.style.setProperty(k, v[i] + 'px')), ins);
     for (const [btn, id] of [['mMoves', 'moves'], ['mHelp', 'help'], ['mSet', 'settings']]) {
       await page.evaluate((b) => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById(b).click(); }, btn);
@@ -71,7 +71,7 @@ try {
     const sets = await page.evaluate(() => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById('settings').classList.remove('hide');
       const q = document.getElementById('sQuality'); q.value = 'custom'; q.dispatchEvent(new Event('input'));
       return [...document.querySelectorAll('#settings .set>label')].filter((l) => !l.hidden).map((l) => { const c = l.nextElementSibling, set = l.parentElement.getBoundingClientRect(), sm = l.querySelector('small'), r = document.createRange(); r.selectNode(l.firstChild);
-        const n = r.getBoundingClientRect(), b = c.getBoundingClientRect(), t = sm && sm.getBoundingClientRect(); return { say: l.firstChild.textContent, wide: t ? t.width / set.width : 1, beside: (n.right <= b.left + 1 && n.top < b.bottom && n.bottom > b.top) || (!!c.closest('#gfx') && n.bottom <= b.top + 1), whole: [...c.querySelectorAll('button')].every((k) => k.scrollWidth <= k.clientWidth), under: !t || (t.top >= n.bottom - 1 && t.top >= b.bottom - 1) }; }); });
+        const n = r.getBoundingClientRect(), b = c.getBoundingClientRect(), t = sm && sm.getBoundingClientRect(); return !r.getClientRects().length ? null : { say: l.firstChild.textContent, wide: t ? t.width / set.width : 1, beside: (n.right <= b.left + 1 && n.top < b.bottom && n.bottom > b.top) || (!!c.closest('#gfx') && n.bottom <= b.top + 1), whole: [...c.querySelectorAll('button')].every((k) => k.scrollWidth <= k.clientWidth), under: !t || (t.top >= n.bottom - 1 && t.top >= b.bottom - 1) }; }).filter(Boolean); });
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#settings [hidden]')].filter((e) => e.getClientRects().length).map((e) => e.id || e.textContent)), [], `${view}: what a phone app has no use for is gone, its switch too (one left alone put every row below it beside the wrong label)`);
     assert.ok(sets.length >= 25, `${view}: ${sets.length} settings`); assert.deepEqual(sets.filter((s) => s.wide < 0.95 || !s.whole || !s.beside || !s.under), [], `${view}: settings`);
     assert.deepEqual(await page.evaluate(cutText, '#settings .glass'), [], `${view}: settings, custom graphics`);

@@ -29,7 +29,7 @@ async function phone(browser, { chip = null, hash = '#mini-ramp', settings = nul
     const P = WebGL2RenderingContext.prototype, ask = P.getParameter, del = P.deleteProgram; if (chip) P.getParameter = function (k) { return k === 0x9246 || k === 0x1F01 ? chip : ask.call(this, k); };
     window.__deleted = 0; P.deleteProgram = function (x) { window.__deleted++; return del.call(this, x); };
   }, { chip, settings, noGL });
-  await page.goto(`${origin}/${hash}`);
+  await page.goto(`${origin}/${hash}`, { timeout: 180000 });
   const play = () => page.waitForFunction(() => window.__kickline?.g.view === 'play', null, WAIT);
   return { ctx, page, play, get: (k) => page.evaluate((k) => JSON.parse(localStorage.getItem('kickline.' + k) || 'null'), k), note: () => page.evaluate(() => { const e = document.getElementById('gone'); return e.classList.contains('hide') ? null : e.querySelector('h2').textContent; }) };
 }
@@ -43,7 +43,7 @@ try {
       const p = await phone(browser, { chip: PIXEL }); await p.play(); assert.equal((await p.get('settings')).quality, 'medium');
       assert.deepEqual(await p.page.evaluate(() => { const S = window.__kickline.scene; return [S.shadowCache.byDraw, S.settings.steadyGL]; }), [true, true]);
       await p.page.evaluate(() => { const S = window.__kickline.scene, gl = S.renderer.getContext(); gl.deleteProgram(gl.createProgram()); }); assert.equal(await p.page.evaluate(() => window.__deleted), 0, 'nothing reaches the driver');
-      await p.page.reload(); await p.play(); assert.equal((await p.get('settings')).shy, 1); await p.ctx.close();
+      await p.page.reload({ timeout: 180000 }); await p.play(); assert.equal((await p.get('settings')).shy, 1); await p.ctx.close();
     },
     async () => { const p = await phone(browser, { chip: PIXEL, settings: { quality: 'high', picked: true, highV: 1 } }); await p.play(); assert.equal((await p.get('settings')).quality, 'high', 'the own choice stays'); await p.ctx.close(); },
     async () => { const p = await phone(browser, { chip: 'ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)' }); await p.play(); const s = await p.get('settings'); assert.equal(s.quality, 'high'); assert.equal(s.steadyGL, undefined, 'other phones: as before'); await p.ctx.close(); },

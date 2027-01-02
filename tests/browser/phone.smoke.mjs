@@ -136,7 +136,7 @@ async function boot(browser, view, hash, errors) {
     let a = 12345;
     Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   });
-  await page.goto(`${origin}/${hash ? '#' + hash : ''}`);
+  await page.goto(`${origin}/${hash ? '#' + hash : ''}`, { timeout: 180000 });
   await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); await page.evaluate(() => window.__kickline.lockerReady().then(() => true));
   await page.evaluate(helpers, V.insets);
   return { page, ctx, ins: V.insets };
@@ -207,7 +207,8 @@ async function checkModal(page, view, ins, id, desk, how) {
   ok(!fit.over || fit.scrolls, view, `#${id} dialog`, 'content is taller than the dialog and does not scroll');
   if (view !== 'desktop') await words(page, view, `#${id} open`);
   const here = await modalControls(page, id);
-  if (desk) ok(JSON.stringify(here) === JSON.stringify(desk), view, `#${id} controls`, `desktop ${JSON.stringify(desk)} vs ${JSON.stringify(here)}`);
+  // (a phone may have more: what is only about thumbs, its buttons and its vibration; and it has no keys to choose)
+  if (desk) { const both = here.filter((q) => !["#hPads", "#sPads", "#sBuzz", "#sFlick"].includes(q)); ok(JSON.stringify(both) === JSON.stringify(desk.filter((q) => !["#hKeys", "#sKeys"].includes(q))), view, `#${id} controls`, `desktop ${JSON.stringify(desk)} vs ${JSON.stringify(here)}`); }
   const bad = await page.evaluate((id) => [...document.getElementById(id).querySelectorAll('button,input,select,textarea,summary,a[href]')]
     .filter((e) => window.__shown(e)).map((e) => [window.__name(e), window.__probe(e)]).filter(([, b]) => b.length), id);
   checks += here.length;

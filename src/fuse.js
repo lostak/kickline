@@ -27,17 +27,45 @@ function shape(p) {
   }
 }
 
+/** A part that gives way at a joint instead of ending there: o.userData.soft is a list of [{ at, turn, w }]. Points at height y of the part's own space are
+ *  turned about (0, at, 0) by the share w(y) of turn(q), which is how the limb (or the hips) beyond that joint stands to this one. The same for a neighbour
+ *  from its side, half and half where they meet, and two stiff tubes are one that bends. Each point goes with one joint only, the first that wants it */
+function softRows(p) {
+  const S = p.o.userData.soft, row = new Uint8Array(p.n), rows = [null], key = new Map(); for (let i = 0; i < p.n; i++) {
+    const y = p.pos[i * 3 + 1]; for (const j of S) { const w = Math.round(j.w(y) * 50) / 50; if (w <= 0) continue; const k = S.indexOf(j) * 100 + w; if (!key.has(k)) { key.set(k, rows.length); rows.push({ j, w, e: new Float64Array(12), n: new Float64Array(9) }); } row[i] = key.get(k); break; }
+  }
+  rows[0] = { j: null, w: 0, e: new Float64Array(12), n: new Float64Array(9) }; return { S, row, rows, q: S.map(() => new THREE.Quaternion()), was: new Float64Array(S.length * 4).fill(NaN) };
+}
+// the same as in bake(), with a matrix for each share of a turn (a dozen or two a part)
+function softly(p, pos, nor) {
+  const f = p.soft; for (const r of f.rows) {
+    _m.copy(_rel); if (r.j) { _q.copy(_one).slerp(f.q[f.S.indexOf(r.j)], r.w); _m.multiply(_t.makeRotationFromQuaternion(_q)); const d = r.j.at, a = _m.elements, b = _rel.elements; for (let k = 0; k < 3; k++) a[12 + k] = b[12 + k] + (b[4 + k] - a[4 + k]) * d; }
+    const a = _m.elements; for (let k = 0; k < 12; k++) r.e[k] = a[TEN[k]]; r.n.set(_n.getNormalMatrix(_m).elements);
+  }
+  const P = p.pos, N = p.nor, box = p.box.makeEmpty(), lo = box.min, hi = box.max; let j = p.at * 3;
+  for (let i = 0, v = 0; v < p.n; v++, i += 3, j += 3) {
+    const r = f.rows[f.row[v]], e = r.e, n = r.n, x = P[i], y = P[i + 1], z = P[i + 2], a = N[i], b = N[i + 1], c = N[i + 2], X = e[0] * x + e[3] * y + e[6] * z + e[9], Y = e[1] * x + e[4] * y + e[7] * z + e[10], Z = e[2] * x + e[5] * y + e[8] * z + e[11];
+    pos[j] = X; pos[j + 1] = Y; pos[j + 2] = Z; if (X < lo.x) lo.x = X; if (X > hi.x) hi.x = X; if (Y < lo.y) lo.y = Y; if (Y > hi.y) hi.y = Y; if (Z < lo.z) lo.z = Z; if (Z > hi.z) hi.z = Z;
+    const nx = n[0] * a + n[3] * b + n[6] * c, ny = n[1] * a + n[4] * b + n[7] * c, nz = n[2] * a + n[5] * b + n[8] * c, l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1); nor[j] = nx * l; nor[j + 1] = ny * l; nor[j + 2] = nz * l;
+  }
+}
+const _t = new THREE.Matrix4(), _q = new THREE.Quaternion(), _one = new THREE.Quaternion(), _m = new THREE.Matrix4();
+const TEN = [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14];
+// how its joints stand now; false: as they did
+function bent(f) { let same = true; f.S.forEach((j, i) => { const q = j.turn(f.q[i]); if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w); const a = [q.x, q.y, q.z, q.w]; for (let k = 0; k < 4; k++) if (!(Math.abs(a[k] - f.was[i * 4 + k]) < 1e-6)) { same = false; f.was[i * 4 + k] = a[k]; } }); return !same; }
+
 export function fuse(root) {
   root.updateMatrixWorld(true);
   const parts = [], byMat = new Map();
   let nv = 0;
   root.traverse((o) => { if (fusible(o)) { parts.push({ o, at: nv, n: o.geometry.attributes.position.count, was: null, geo: null, box: new THREE.Box3() }); nv += o.geometry.attributes.position.count; } });
   if (parts.length < 2) return null;
-  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), cloth = new Float32Array(nv * 4);
   for (const p of parts) {
     const g = p.o.geometry, mats = [].concat(p.o.material), A = g.attributes;
-    p.pos = new Float32Array(p.n * 3); p.nor = new Float32Array(p.n * 3); shape(p);
+    p.pos = new Float32Array(p.n * 3); p.nor = new Float32Array(p.n * 3); shape(p); if (p.o.userData.soft) p.soft = softRows(p);
     if (A.uv) for (let i = 0; i < p.n; i++) { uv[(p.at + i) * 2] = A.uv.getX(i); uv[(p.at + i) * 2 + 1] = A.uv.getY(i); }
+    if (A.aCloth) cloth.set(A.aCloth.array, p.at * 4);
     const total = g.index ? g.index.count : p.n;
     const groups = Array.isArray(p.o.material) ? g.groups : [{ start: 0, count: total, materialIndex: 0 }];
     for (const gr of groups) {
@@ -49,11 +77,11 @@ export function fuse(root) {
       }
     }
   }
-  const aPos = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage), aNor = new THREE.BufferAttribute(nor, 3).setUsage(THREE.DynamicDrawUsage), aUv = new THREE.BufferAttribute(uv, 2);
+  const aPos = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage), aNor = new THREE.BufferAttribute(nor, 3).setUsage(THREE.DynamicDrawUsage), aUv = new THREE.BufferAttribute(uv, 2), aCloth = new THREE.BufferAttribute(cloth, 4);
   const box = new THREE.Box3(), ball = new THREE.Sphere();
   const geo = (idx) => {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', aPos); g.setAttribute('normal', aNor); g.setAttribute('uv', aUv); g.setIndex(idx);
+    g.setAttribute('position', aPos); g.setAttribute('normal', aNor); g.setAttribute('uv', aUv); g.setAttribute('aCloth', aCloth); g.setIndex(idx);
     g.boundingBox = box; g.boundingSphere = ball;          // (shared, kept up to date by bake)
     return g;
   };
@@ -78,10 +106,12 @@ export function fuse(root) {
       const was = p.was || (p.was = new Float64Array(16).fill(NaN));
       let same = true;
       for (let i = 0; i < 16; i++) if (!(Math.abs(e[i] - was[i]) < 1e-6)) { same = false; break; }
+      if (p.soft && bent(p.soft) && on) same = false;
       if (same) continue;
       was.set(e); moved++;
       const P = p.pos, N = p.nor; let j = p.at * 3;
       if (!on) { pos.fill(0, j, j + p.n * 3); p.box.makeEmpty(); continue; }
+      if (p.soft) { softly(p, pos, nor); continue; }
       const n = _n.getNormalMatrix(_rel).elements;
       for (let i = 0; i < P.length; i += 3, j += 3) {
         const x = P[i], y = P[i + 1], z = P[i + 2], a = N[i], b = N[i + 1], c = N[i + 2];
@@ -98,7 +128,7 @@ export function fuse(root) {
     box.copy(_b); if (box.isEmpty()) ball.set(_s.set(0, 0, 0), 0); else box.getBoundingSphere(ball);
   }
   // three walks the tree before every draw: once the parts are placed, so is the fused rider
-  root.updateMatrixWorld = function (force) { THREE.Object3D.prototype.updateMatrixWorld.call(this, force); if (this.visible) bake(); };
+  root.updateMatrixWorld = function (force) { THREE.Object3D.prototype.updateMatrixWorld.call(this, force); if (this.visible) { bake(); if (this.userData.drape) this.userData.drape(); } };
   bake();
   root.userData.rider = { parts, meshes, caster, stats };
   return root.userData.rider;

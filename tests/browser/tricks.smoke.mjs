@@ -28,7 +28,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
   await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   await page.addInitScript(() => localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 3, autoRes: false, coached: true, shadows: false, traffic: false })));
-  await page.goto(`${origin}/index.html?app=android#harbor-plaza`);
+  await page.goto(`${origin}/index.html?app=android#harbor-plaza`, { timeout: 180000 });
   await wait(page, () => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.level.spot.id === 'harbor-plaza');
   // the keys are pressed from inside the page, by where the rider is: this machine draws a few frames a second
   await page.evaluate(() => {
@@ -103,7 +103,7 @@ try {
   // on a phone the buttons say what they do in a manual, and only then; the words fit in them
   const ph = await browser.newPage({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true }); ph.on('pageerror', (e) => errors.push(e.stack || e.message)); await ph.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   await ph.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 3, autoRes: false, coached: true, shadows: false, traffic: false })); localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.tutorial', '{"v":true}'); });
-  await ph.goto(`${origin}/index.html?app=android#harbor-plaza`); await wait(ph, () => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.s.grounded);
+  await ph.goto(`${origin}/index.html?app=android#harbor-plaza`, { timeout: 180000 }); await wait(ph, () => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.s.grounded);
   const words = () => ph.evaluate(() => [...document.querySelectorAll('#tbtns [data-flat]')].map((b) => { const r = document.createRange(); r.selectNodeContents(b); return [b.textContent, r.getBoundingClientRect().width < b.getBoundingClientRect().width - 4]; }));
   const before = await words(); await ph.evaluate(() => { const s = window.__kickline.s; s.vel = { x: 0, y: 0, z: 5 }; Object.assign(s, { pos: { x: 0, y: window.__kickline.world.height(0, 60), z: 60 }, yaw: 0 }); document.querySelector('#tbtns [data-k=grab]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); const hold = () => { if (s.manual) s.manual.bal = 0; if (!window.done) requestAnimationFrame(hold); }; hold(); });
   await wait(ph, () => window.__kickline.s.manual && document.querySelector('#tbtns [data-k=special]').textContent === 'POSE'); const during = await words(); if (process.env.SHOTS) await ph.screenshot({ path: `${process.env.SHOTS}/flat-phone.png` });
@@ -117,5 +117,8 @@ try {
     Object.assign(s, { pos: { x: 0, y: k.world.height(0, 60), z: 60 }, yaw: 0, vel: { x: 0, y: 0, z: 9 }, grounded: true, bail: 0, slideCool: 0 }); setTimeout(() => at('pointerdown'), 60); let n = 0;
     const look = () => { if (s.powerslide && !s.powerslide.hand && ++n === 4) at('pointermove', g.left + 8, g.top + 8); if (s.powerslide && s.powerslide.hand) { const q = document.querySelector('#tbtns [data-k=grab]'), r = document.createRange(); r.selectNodeContents(q); low.words.push(q.textContent); low.fits.push(r.getBoundingClientRect().width < q.getBoundingClientRect().width - 4); if (s.powerslide.turned > 1.2) { at('pointerup'); low.up = 1; } } if (!low.up || s.powerslide) requestAnimationFrame(look); else low.done = 1; }; look(); });
   await wait(ph, () => window.low.done && document.querySelector('#tbtns [data-k=grab]').textContent === 'GRAB' && window.__kickline.combo.tricks.concat(window.__kickline.combo.feed[0] ? window.__kickline.combo.feed[0].names.map((name) => ({ name })) : []).some((t) => /^Bertslide/.test(t.name))); const low = await ph.evaluate(() => window.low); assert.ok(low.words.includes('HAND') && low.fits.at(-1), JSON.stringify(low));
+  // a fall says by how much, and what to do about it, clear of the buttons (fall.js)
+  const fell = await ph.evaluate(() => { const k = window.__kickline, R = (e) => e.getBoundingClientRect(); k.s.bail = 0; k.handle([{ type: 'bail', reason: 'Landed sideways', speed: 6, tried: true, why: { kind: 'sideways', spin: 280 / 57.2958, err: 80 / 57.2958, on: true, began: 0.3, rate: 6.6 } }]); const t = document.getElementById('toast'), q = R(t.querySelector('small')), r = document.createRange(); r.selectNodeContents(t.querySelector('small')); const w = r.getBoundingClientRect(); return { text: t.firstChild.textContent, tip: t.querySelector('small').textContent, on: [...document.querySelectorAll('#tbtns button, #stick, #tools button')].filter((b) => { const c = R(b); return c.width && Math.min(c.right, w.right) > Math.max(c.left, w.left) && Math.min(c.bottom, w.bottom) > Math.max(c.top, w.top); }).length, w: q.width }; });
+  assert.match(fell.text, /^80° short of a 360/); assert.equal(fell.tip, 'Start the turn 0.3 s sooner, or pop higher'); assert.equal(fell.on, 0);
   assert.deepEqual(errors, [], 'no page errors'); console.log('tricks smoke ok', JSON.stringify({ ...A, ...list, ...B }));
 } finally { await browser.close(); srv.close(); }

@@ -48,7 +48,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
   // what is up there now: the level, the town the story thinks it is in, how far the ground is from your feet
   const where = () => p.evaluate(() => { const S = __kickline.story, s = S.d.s(); return { here: S.here, level: S.d.level().key, off: +(s.pos.y - S.world.height(s.pos.x, s.pos.z)).toFixed(2), y: s.pos.y }; });
 
-  await p.goto(BASE + `?app=android&q=${Q}`); await start(); await until(() => !!document.getElementById('stStart')); assert.match(await p.textContent('#stStart'), /Chapter Eleven/); await p.tap('#stStart');
+  await p.goto(BASE + `?app=android&q=${Q}`, { timeout: 180000 }); await start(); await until(() => !!document.getElementById('stStart')); assert.match(await p.textContent('#stStart'), /Chapter Eleven/); await p.tap('#stStart');
   await until(() => !!__kickline.story.cine && !__kickline.story.fading && __kickline.story.cine.t > 1); await shot('opening-1'); await p.evaluate(() => document.getElementById('stCine').click()); await until(() => __kickline.story.cine.i === 1 && !__kickline.story.fading && __kickline.story.cine.t > 1); await shot('opening-2'); await p.evaluate(() => document.getElementById('stCineSkip').click()); await settled();
   assert.equal((await where()).here, 'city'); let W = await who(); assert.ok(W.includes('bev') && W.includes('teo') && !W.includes('odell') && !W.includes('sol'), W.join());
 
@@ -93,7 +93,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
   await p.evaluate(() => __kickline.story.quit()); await settled(); assert.equal(await play('three-zeros'), true); W = await who(); assert.ok(W.includes('juno') && W.includes('teo'), W.join());
   assert.equal(await play('smells-like-it'), true); assert.equal(await play('somebody-has-to-say', 1), 1); await until(() => __kickline.scene.weather.rain > 0.2);
   // leave, reload, continue: the same step in the same town
-  await p.evaluate(() => { document.getElementById('tMap').click(); }); await p.reload(); await start(); await until(() => !!document.getElementById('stStart')); await p.tap('#stStart'); await over('city:dryfork'); await settled(); assert.deepEqual(await p.evaluate(() => { const S = __kickline.story; return [S.here, S.run?.m.id, S.run?.i]; }), ['dryfork', 'somebody-has-to-say', 1]); assert.equal(await play('somebody-has-to-say'), true);
+  await p.evaluate(() => { document.getElementById('tMap').click(); }); await p.reload({ timeout: 180000 }); await start(); await until(() => !!document.getElementById('stStart')); await p.tap('#stStart'); await over('city:dryfork'); await settled(); assert.deepEqual(await p.evaluate(() => { const S = __kickline.story; return [S.here, S.run?.m.id, S.run?.i]; }), ['dryfork', 'somebody-has-to-say', 1]); assert.equal(await play('somebody-has-to-say'), true);
 
   // the river: dry until you go, then behind you, and it takes you if you stay where you are
   assert.ok(await p.evaluate(() => { const S = __kickline.story, f = S.world.storyProps[1]; return !S.water && f.h > -9 && S.view.sluice.userData.rack.position.y === 0; }), 'dry, and the gate is down');

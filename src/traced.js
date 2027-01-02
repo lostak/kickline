@@ -3,7 +3,7 @@
 // (tests/traced.accuracy.test.js). Heights are not on any map: they are judged from the shadows and from what is known of the park.
 //   pool:  the coping's outline (a smooth curve through the points), then `deep`: x,z,depth,transition at a few places
 //   rim:   a quarter pipe along a curve. Its lip; the deck is on the left going along it. h, R; deck m wide
-//   bank:  the same with a straight slope, `run` m long
+//   bank:  the same with a straight slope, `run` m long; `loop`: all the way round (a pyramid, a volcano)
 //   deck:  a raised floor with straight sides, h high; `grind` picks the sides that take a board ('all', or '0 2')
 //   block: a ledge or pad, x z length width angle(degrees) h
 //   steps: x z of the middle of the top edge, the way down (degrees), how many, width; h is its drop; rails at so far across
@@ -11,6 +11,7 @@
 //   rail:  x h z …
 // `paint`: what the ground is painted, in order: { pool: which one, c: color }, { disc: 'x,z r', c }, { area: 'x,z …', c } or
 //   { check: 'x,z x,z' (two corners), from: 'x,z', tile: m, c }; c null takes it off again
+// `tags`: 'full': every wall of it is painted, 'none': a park that is kept clean (parkpaint.js)
 // `ramps`: what is on the map as a building and is one of its ramps.
 import { polyFeature, pool, polyPart, rim, turned, wedge } from './world.js';
 import { PLACES } from './tracings.js';
@@ -37,6 +38,27 @@ const NORTH = 110540 / 111320;
 export function tracedAt(frame) {
   for (const p of PLACES) { const o = frame.toLocal(p.at[0], p.at[1]); if (Math.hypot(o.x, o.z) < 120) { const c = Math.cos(frame.rot), s = Math.sin(frame.rot); return { ...p, turn: -frame.rot, put: (x, z) => ({ x: o.x + x * c + z * NORTH * s, z: o.z - x * s + z * NORTH * c }) }; } }
   return null;
+}
+
+// a pool needs this much concrete round its coping, m
+export const ROUND = 1.1;
+const near = (P, p) => { let best = null; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1))), x = a.x + dx * t, z = a.z + dz * t, d = Math.hypot(p.x - x, p.z - z); if (!best || d < best.d) best = { d, i, t, x, z }; } return best; };
+const signed = (P) => P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p.x * q.z - q.x * p.z; }, 0), inside = (P, p) => { let on = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i].z > p.z) !== (P[j].z > p.z) && p.x < ((P[j].x - P[i].x) * (p.z - P[i].z)) / (P[j].z - P[i].z) + P[i].x) on = !on; return on; };
+/** The park's outline on the map, let out where a pool comes up to it or over it (somebody drew the line by eye), so that there is a deck all round. */
+export function roomRound(ring, T) {
+  let R = ring.filter((p, i) => { const q = ring[(i + 1) % ring.length]; return Math.hypot(p.x - q.x, p.z - q.z) > 1e-3; }); if (R.length < 3) return ring; if (signed(R) < 0) R.reverse();
+  for (const q of T.parts) {
+    if (!q.pool) continue; const line = smooth(pairs(q.pool).map((p) => T.put(p.x, p.z)), true), n = line.length; if (signed(line) < 0) line.reverse(); if (!line.some((p) => inside(R, p))) continue;
+    // the rim of that deck, going the way the outline goes, without the loops it makes in a cape
+    const deck = line.map((p, i) => { const a = line[(i + n - 1) % n], b = line[(i + 1) % n], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { x: p.x + ((b.z - a.z) / l) * ROUND, z: p.z - ((b.x - a.x) / l) * ROUND }; }).filter((p) => !inside(line, p) && near(line, p).d > ROUND * 0.9);
+    const m = deck.length, out = deck.map((p) => !inside(R, p)), first = out.findIndex((v, i) => v && !out[(i + m - 1) % m]); if (first < 0) continue;
+    for (let k = 0; k < m;) {
+      const i = (first + k) % m; if (!out[i]) { k++; continue; } const run = []; while (k < m && out[(first + k) % m]) run.push(deck[(first + k++) % m]); if (run.every((p) => inside(R, p) || near(R, p).d < 0.02)) continue;
+      const a = near(R, run[0]), b = near(R, run[run.length - 1]), N = R.length, keep = []; if (a.i === b.i && a.t <= b.t) { for (let j = 1; j <= N; j++) keep.push(R[(b.i + j) % N]); } else for (let j = 1; ; j++) { const v = (b.i + j) % N; keep.push(R[v]); if (v === a.i || j > N) break; }
+      R = [...keep, { x: a.x, z: a.z }, ...run, { x: b.x, z: b.z }];
+    }
+  }
+  return R;
 }
 
 /** The paint of a traced park as shapes in its frame: [{ c, pts }], one over the other. */
@@ -71,7 +93,7 @@ export function buildTraced(T) {
       const f = pool([polyPart(line)], { k: 0.01, shape: 'traced', nodes }); features.push(f); rails.push({ kind: 'coping', pts: line.map((p) => [p.x, 0, p.z]), loop: true }); note('bowl', line);
     },
     rim(q) { const line = smooth(pairs(q.rim).map(move), !!q.loop), f = rim(line, { H: q.h, R: q.R || Math.max(q.h * 1.15, 1.8), deck: q.deck ?? 1, loop: !!q.loop }); features.push(f); rails.push({ kind: 'coping', pts: line.map((p) => [p.x, q.h, p.z]), ...(q.loop && { loop: true }) }); note('quarter', line); },
-    bank(q) { const line = (q.sharp ? pairs(q.bank) : smooth(pairs(q.bank))).map(move), f = rim(line, { H: q.h, run: q.run, deck: q.deck ?? 1 }); features.push(f); if (q.grind) rails.push({ kind: 'ledge', pts: line.map((p) => [p.x, q.h, p.z]) }); note('ramp', line); },
+    bank(q) { const line = (q.sharp ? pairs(q.bank) : smooth(pairs(q.bank), !!q.loop)).map(move), f = rim(line, { H: q.h, run: q.run, deck: q.deck ?? 1, loop: !!q.loop }); features.push(f); if (q.grind) rails.push({ kind: 'ledge', pts: line.map((p) => [p.x, q.h, p.z]) }); note('ramp', line); },
     deck(q) { const pts = pairs(q.deck).map(move); prism(pts, q.h, 'ledge', sides(q.grind, pts.length)); note('funbox', pts); },
     block(q) { const [x, z, len, wid, ang, h] = nums(q.block), m = put(x, z), pts = quad(m.x, m.z, len, wid, way(ang)); prism(pts, h, 'ledge', wid < 2.5 ? [0, 2] : [0, 1, 2, 3]); note(wid < 2.5 ? 'ledge' : 'funbox', pts); },
     ramp(q) { const [x, z, len, wid, ang, h0, h1] = nums(q.ramp), m = put(x, z); features.push(turned(wedge(-len / 2, len / 2, -wid / 2, wid / 2, 'x', h0, h1), m.x, m.z, way(ang))); note('ramp', [m]); },

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { LAND, LANDMARKS, LOW, TALL, blockShape, inSight, raise, skylineOf, tallInSight } from '../src/landmarks.js';
 import { VIEW, landmarksMesh } from '../src/landmarkview.js';
-import { HILLS, sunk } from '../src/hills.js';
+import { DEPTH_GLSL, HILLS, TOWN_EDGE, sunk } from '../src/hills.js';
 import { makeFrame } from '../src/geo.js';
 import { FEATURED, featured } from '../src/featured.js';
 
@@ -30,8 +30,9 @@ test('walls face out: on a plain tower every one of them, and the roof looks up'
 });
 
 test('known views: which towers, how far and which way', () => {
-  const see = (id, name) => { const q = from(id).find((v) => v.name === name); assert.ok(q, `${name} from ${id}`); return q; }, near = (a, b, by) => assert.ok(Math.abs(a - b) < by, `${a} for ${b}`);
-  let q = see('xdubai', 'Burj Khalifa'); near(q.d, 9020, 120); near(bearing(q), 62, 2); q = see('xdubai', 'Burj Al Arab'); near(q.d, 2200, 60); near(bearing(q), 206, 3);
+  const see = (id, name, r) => { const q = from(id, r).find((v) => v.name === name); assert.ok(q, `${name} from ${id}`); return q; }, near = (a, b, by) => assert.ok(Math.abs(a - b) < by, `${a} for ${b}`);
+  let q = see('xdubai', 'Burj Khalifa'); near(q.d, 7506, 120); near(bearing(q), 61, 2); q = see('xdubai', 'Burj Al Arab'); near(q.d, 3494, 60); near(bearing(q), 223, 3);
+  q = see('plainpalais', 'Jet d’Eau'); near(q.d, 1470, 60); near(bearing(q), 54, 3); q = see('lauridsen', 'Iowa State Capitol', 1000); near(q.d, 1317, 60); near(bearing(q), 102, 3); q = see('faelled', 'Københavns Rådhus'); near(bearing(q), 171, 3);
   q = see('southbank', 'The Shard'); near(q.d, 2100, 60); near(bearing(q), 96, 3); q = see('southbank', 'St Paul\'s Cathedral'); near(bearing(q), 58, 4);
   q = see('bercy', 'Eiffel Tower'); near(q.d, 6750, 120); near(bearing(q), 292, 3); q = see('miyashita', 'Tokyo Skytree'); near(q.d, 11200, 200); near(bearing(q), 61, 3); q = see('pier62', 'Empire State Building'); near(bearing(q), 91, 3);
   assert.deepEqual(from('lincoln'), []); assert.deepEqual(from('livi'), []);
@@ -62,8 +63,8 @@ test('a block is as high and as wide as the map says, whatever its top', () => {
 });
 
 test('drawn in one mesh with a lamp on every tall tip, behind the town and with no less air in front of it than the last houses', () => {
-  assert.equal(skylineOf([]), null); const Q = from('southbank'), S = skylineOf(Q), glow = { value: 0 }, m = landmarksMesh(S, 1326, glow), P = m.geometry.attributes.position.array; assert.equal(S.lamps.length, Q.filter((q) => q.h > 100).length); assert.equal(m.geometry.attributes.aLit.itemSize, 3);
+  assert.equal(skylineOf([]), null); const Q = from('southbank'), S = skylineOf(Q), glow = { value: 0 }, m = landmarksMesh(S, glow), P = m.geometry.attributes.position.array; assert.equal(S.lamps.length, Q.filter((q) => q.h > 100).length); assert.equal(m.geometry.attributes.aLit.itemSize, 3);
   let hi = 0; for (let i = 0; i < S.pos.length; i += 3) hi = Math.max(hi, P[i + 1]); assert.ok(hi > 300 && hi < 310.5); const shard = Q.find((q) => q.name === 'The Shard'), at = S.lamps.find((l) => Math.abs(l[1] - 310) < 0.5); assert.ok(at && at[0] === shard.x && at[2] === shard.z);
-  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <opaque_fragment>\n#include <fog_fragment>' }; m.material.onBeforeCompile(sh); assert.equal(sh.uniforms.uGlow, glow); assert.equal(sh.uniforms.kNear.value, 1326); assert.match(sh.vertexShader, /max\(kZ, kNear\)/); assert.match(sh.fragmentShader, /own \* /); assert.ok(!/fog_fragment/.test(sh.fragmentShader));
+  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <opaque_fragment>\n#include <fog_fragment>' }; m.material.onBeforeCompile(sh); assert.equal(sh.uniforms.uGlow, glow); assert.equal(sh.uniforms.kTown, TOWN_EDGE); assert.ok(sh.vertexShader.includes(DEPTH_GLSL)); assert.match(sh.fragmentShader, /own \* /); assert.ok(!/fog_fragment/.test(sh.fragmentShader));
   assert.ok(VIEW.last < 0.5 && VIEW.known < 0.75 && VIEW.last * Math.exp(-9000 / (HILLS.CLEAR[1] * VIEW.air)) > 0.2, 'nine kilometers off still there');
 });

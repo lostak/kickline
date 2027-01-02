@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIP, clipPictures, hidden, middles, patches, patchGrid, pointAt, skyline, slid, squares, toHalf, wedge, within } from '../src/clipmap.js';
-import { HILLS, LAND_COLOR, depthAt, drawnAt, landColor, lines, sunk } from '../src/hills.js';
+import { DEPTH_GLSL, HILLS, LAND_COLOR, depthAt, drawnAt, edgeFrom, landColor, lines, sunk } from '../src/hills.js';
 import * as T from '../vendor/three.module.min.js';
 
 const run = (g) => { let q, n = 0; do { q = g.next(); n++; } while (!q.done); return { out: q.value, n }; };
@@ -52,9 +52,14 @@ test('a patch counts as hidden only if no one in town can see its top, by a stra
     for (const [ex, ez] of [[0, 0], [250, 0], [-250, 100], [0, -300]]) { let clear = true; const D = Math.hypot(x - ex, z - ez); for (let s = 50; s < D - r && clear; s += 50) { const px = ex + (x - ex) * s / D, pz = ez + (z - ez) * s / D; if (f(px, pz) - sunk(Math.hypot(px, pz)) > 45 + (top - 45) * s / D) clear = false; } if (clear) wrong++; } }
   assert.ok(gone > n * 0.15, `${gone} of ${n}`); assert.equal(wrong, 0);
 });
-test('which ridge is in front: to the picture\'s depth too, as far as there is land, and all of it in front of the sky', () => {
-  const n = 0.1, f = 2000, bits = (d) => (f / (f - n)) * (1 - n / d) * 2 ** 24; let was = 0; for (let d = 100; d < 95000; d *= 1.04) { const v = depthAt(d); assert.ok(v > was && v < 1495, `${d}: ${v}`); if (d > HILLS.EVEN) assert.ok(bits(v) - bits(was) > 1, `${d.toFixed(0)} m and 4 % nearer are ${(bits(v) - bits(was)).toFixed(2)} steps apart`); was = v; }
-  assert.equal(depthAt(3000), drawnAt(3000)); assert.ok(Math.abs(depthAt(HILLS.EVEN + 1) - depthAt(HILLS.EVEN - 1)) < 0.1, 'no jump');
+test('which ridge is in front: to the picture\'s depth too, as far as there is land; and a house of the town is never behind land that stands farther off', () => {
+  const n = 0.1, f = 2000, bits = (d) => (f / (f - n)) * (1 - n / d) * 2 ** 24;
+  for (const edge of [HILLS.NEAR, 1326, HILLS.TOWN]) { let was = 0; for (let d = 100; d < 95000; d *= 1.04) { const v = depthAt(d, edge); assert.ok(v > was && v <= HILLS.END + 1e-6 && HILLS.END < f); if (d > edge * 1.05) assert.ok(bits(v) - bits(was) > 1, `${d.toFixed(0)} m and 4 % nearer are ${(bits(v) - bits(was)).toFixed(2)} steps apart`); was = v; } assert.ok(Math.abs(depthAt(edge * 1.0001, edge) - edge) < 1, 'no jump'); }
+  // from a balloon over one end of the town: each house as far off as it is, the land behind it farther, the land before it nearer
+  for (const [x, y, z] of [[0, 2, 0], [0, 400, 0], [500, 300, 0], [-200, 150, 420]]) { const edge = edgeFrom(1300, x, y, z); for (let a = 0; a < 6.28; a += 0.3) for (const R of [400, 900, 1290]) { const h = Math.hypot(Math.cos(a) * R - x, y, Math.sin(a) * R - z); for (const k of [0.9, 1.1, 2.5]) { const land = h * k; assert.equal(depthAt(land, edge) > Math.min(h, HILLS.TOWN), k > 1, `a house ${h.toFixed(0)} m off and land at ${land.toFixed(0)}`); } } }
+  // (and the shader does the same sum)
+  const at = new Function('kD', 'kS', 'kTown', `const log = Math.log, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), projectionMatrix = [[], [], [0, 0, 0], [0, 0, 1]], gl_Position = { w: 0 }; ${DEPTH_GLSL.replace('float t', 'let t')} return kS / gl_Position.z;`);
+  for (const d of [300, 1300, 1500, 5200, 61000, 2e5]) assert.ok(Math.abs(at(d, drawnAt(d), 1326) - depthAt(d, 1326)) < 0.1, `${d}`);
 });
 test('the shader colors land as landColor does', () => {
   const body = LAND_COLOR.slice(LAND_COLOR.indexOf('{') + 1, LAND_COLOR.lastIndexOf('}')).replace(/\b(float|vec3) (\w+) =/g, 'let $2 =').replace(/\bvec3\(/g, 'V('), mix = (a, b, k) => (Array.isArray(a) ? a.map((v, i) => v + (b[i] - v) * k) : a + (b - a) * k), smoothstep = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };

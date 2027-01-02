@@ -58,7 +58,7 @@ try {
   const open = async (id) => {
     const p = await ctx.newPage();
     p.on('pageerror', (e) => errors.push(`${id}: ${e.message}`));
-    await p.goto(`${origin}/mesh.html#${id}`);
+    await p.goto(`${origin}/mesh.html#${id}`, { timeout: 180000 });
     await p.waitForFunction(() => window.ready);
     return p;
   };

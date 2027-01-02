@@ -48,7 +48,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
   // what is up there now: the level, the town the story thinks it is in, how far the ground is from your feet
   const where = () => p.evaluate(() => { const S = __kickline.story, s = S.d.s(); return { here: S.here, level: S.d.level().key, off: +(s.pos.y - S.world.height(s.pos.x, s.pos.z)).toFixed(2), y: s.pos.y }; });
 
-  await p.goto(BASE + `?app=android&q=${Q}`); await start(); await until(() => !!document.getElementById('stStart')); assert.match(await p.textContent('#stStart'), /Chapter Ten/); await p.tap('#stStart');
+  await p.goto(BASE + `?app=android&q=${Q}`, { timeout: 180000 }); await start(); await until(() => !!document.getElementById('stStart')); assert.match(await p.textContent('#stStart'), /Chapter Ten/); await p.tap('#stStart');
   await until(() => !!__kickline.story.cine && !__kickline.story.fading && __kickline.story.cine.t > 1); await shot('opening-1'); await p.evaluate(() => document.getElementById('stCine').click()); await until(() => __kickline.story.cine.i === 1 && !__kickline.story.fading && __kickline.story.cine.t > 1); await shot('opening-2'); await p.evaluate(() => document.getElementById('stCineSkip').click()); await settled();
   assert.deepEqual((await where()).here, 'city'); let W = await who(); assert.ok(W.includes('bev') && W.includes('pim') && !W.includes('hollis') && !W.includes('mags'), W.join()); assert.match(await p.textContent('#hMode'), /Chapter Ten/);
 
@@ -91,7 +91,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
   assert.equal(await play('bring-your-own-brakes'), true); assert.ok((await who()).includes('ines'), 'Ines came on the bus'); assert.equal(await play('the-ribbon'), true);
   await p.evaluate(() => { const S = __kickline.story; S.start(S.log.find('the-ribbon')); }); await until(() => __kickline.story.run?.live && __kickline.story.run.t > 4.5); await shot('ribbon'); assert.ok(await p.evaluate(() => { const S = __kickline.story, q = S.rival.pose; return Math.abs(S.view.people.get('ines').s.pos.y - S.world.height(q.x, q.z)) < 0.2; })); await p.evaluate(() => __kickline.story.quit()); await settled();
   // leave in the middle, reload, continue: the same mission in the same town
-  assert.equal(await play('on-a-nail', 1), 1); await until(() => !__kickline.story.fading); w = await where(); assert.ok(w.y > 40, 'Bev ran you up'); await shot('nails'); await p.evaluate(() => { document.getElementById('tMap').click(); }); await p.reload(); await start(); await until(() => !!document.getElementById('stStart')); await p.tap('#stStart'); await over('city:fogline'); await settled();
+  assert.equal(await play('on-a-nail', 1), 1); await until(() => !__kickline.story.fading); w = await where(); assert.ok(w.y > 40, 'Bev ran you up'); await shot('nails'); await p.evaluate(() => { document.getElementById('tMap').click(); }); await p.reload({ timeout: 180000 }); await start(); await until(() => !!document.getElementById('stStart')); await p.tap('#stStart'); await over('city:fogline'); await settled();
   assert.deepEqual(await p.evaluate(() => { const S = __kickline.story; return [S.here, S.run && S.run.m.id, S.run && S.run.i, !!S.cine]; }), ['fogline', 'on-a-nail', 1, false], 'and no first look a second time'); assert.equal(await play('on-a-nail'), true);
 
   // back over for one: the light is over Bev, and so is the way

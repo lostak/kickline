@@ -49,12 +49,12 @@ export class Weather {
     this.lie = lie >= this.lie ? toward(this.lie, lie, dt / 2.5) : toward(this.lie, lie, dt / SNOW.melt); return this;
   }
 }
-/** The weather at a place now: { code, cloud, depth, temp }, or null. */
+/** The weather at a place now: { code, cloud, depth, temp (°C), wind (m/s) }, or null. */
 export async function fetchWeather(lat, lon, { ms = 5000, get = fetch } = {}) {
   const c = new AbortController(), timer = setTimeout(() => c.abort(), ms), at = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=`;
   try {
-    let r = await get(at + 'weather_code,cloud_cover,snow_depth,temperature_2m', { signal: c.signal }); if (!r.ok) r = await get(at + 'weather_code,cloud_cover', { signal: c.signal });      // (a model that doesn't know how deep the snow is)
-    if (!r.ok) return null; const q = ((await r.json()) || {}).current; return q && Number.isFinite(q.weather_code) ? { code: q.weather_code, cloud: Number(q.cloud_cover) || 0, depth: Number(q.snow_depth) || 0, temp: Number.isFinite(q.temperature_2m) ? q.temperature_2m : null } : null;
+    let r = await get(at + 'weather_code,cloud_cover,snow_depth,temperature_2m,wind_speed_10m', { signal: c.signal }); if (!r.ok) r = await get(at + 'weather_code,cloud_cover', { signal: c.signal });      // (a model that doesn't know how deep the snow is)
+    if (!r.ok) return null; const q = ((await r.json()) || {}).current; return q && Number.isFinite(q.weather_code) ? { code: q.weather_code, cloud: Number(q.cloud_cover) || 0, depth: Number(q.snow_depth) || 0, temp: Number.isFinite(q.temperature_2m) ? q.temperature_2m : null, ...(Number.isFinite(q.wind_speed_10m) && { wind: q.wind_speed_10m / 3.6 }) } : null;
   } catch { return null; } finally { clearTimeout(timer); }
 }
 

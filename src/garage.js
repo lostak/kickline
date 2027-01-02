@@ -9,7 +9,9 @@
 // The layout, camera framing and walking rules are pure (tested in node); the Garage class draws.
 import { msg, said } from './controls.js';
 import * as THREE from '../vendor/three.module.min.js';
+import './cloth.js';
 import { buildSkater } from './render.js';
+import { fuse } from './fuse.js';
 import { createSkater } from './physics.js';
 import { GEAR, SLOTS, BODY, SELF, ACHIEVEMENTS, gearById, PRESET_N } from './progress.js';
 import { POSES, poseById, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, orbitFrom, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photo.js';
@@ -34,7 +36,7 @@ export const STATIONS = [
   { id: 'hoodie', name: 'Hoodies', wall: 'left', u: -2.2, y: 1.65, cols: 6, rows: 0, du: 0.7, dy: 1.05, size: [0.7, 0.8] },
   { id: 'pants', name: 'Pants', wall: 'left', u: 2.5, y: 1.0, cols: 0, rows: 1, du: 0.46, dy: 0.5, size: [0.38, 0.14] },
   { id: 'hat', name: 'Hats', wall: 'left', u: 2.5, y: 2.15, cols: 0, rows: 1, du: 0.42, dy: 0.5, size: [0.3, 0.26] },
-  { id: 'trophy', name: 'Trophies', wall: 'front', u: -3.3, y: 1.65, cols: 13, rows: 0, du: 0.34, dy: 0.46, size: [0.22, 0.34] },
+  { id: 'trophy', name: 'Trophies', wall: 'front', u: -3.3, y: 1.65, cols: 14, rows: 0, du: 0.316, dy: 0.46, size: [0.22, 0.34] },
 ];
 export const stationById = (id) => STATIONS.find((s) => s.id === id);
 
@@ -463,8 +465,8 @@ export class Garage {
     } catch (e) { /* plain lighting */ }
 
     // the skater on the turntable
-    this.sk = buildSkater();
-    this.sk.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    this.sk = buildSkater({ fine: true });
+    this.sk.root.traverse((o) => { if (o.isMesh) o.castShadow = true; }); fuse(this.sk.root);
     this.s = createSkater(FLAT, { x: PLINTH.x, z: PLINTH.z, yaw: -Math.PI / 2 });
     this.s.pos.y = PLINTH.h; this.spin = 0; this.hop = null;
     S.add(this.sk.root);

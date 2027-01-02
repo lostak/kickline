@@ -18,7 +18,7 @@ await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] }), errors = [];
 try {
   const page = await browser.newPage(); page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 600)); });
-  await page.goto(`http://127.0.0.1:${srv.address().port}/blank`);
+  await page.goto(`http://127.0.0.1:${srv.address().port}/blank`, { timeout: 180000 });
   const got = await page.evaluate(async () => {
     const THREE = await import('/vendor/three.module.min.js'), { Post } = await import('/src/post.js'), W = 640, H = 360, out = {};
     const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true }); renderer.setPixelRatio(1); renderer.setSize(W, H); renderer.toneMapping = THREE.ACESFilmicToneMapping;

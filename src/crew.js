@@ -27,7 +27,7 @@ const fmtN = (n) => Math.round(n).toLocaleString('en-US');
 const raceValue = (r) => { const { n, ms } = raceRead(r.value); return r.of && n >= r.of ? raceTime(ms) : `${n}${r.of ? ` of ${r.of}` : ''} rings`; };
 const bingoText = (v) => { const { ms, n } = readValue(v); return ms == null ? `${n} mark${n === 1 ? '' : 's'}` : `three in a row at ${mmss(ms)}`; };
 // a ranked row's number in the mode's own unit
-export const partyValue = (r, mode) => (mode === 'race' ? raceValue(r) : mode === 'bingo' ? bingoText(r.value) : mode === 'tag' ? `${r.value} s free` : mode === 'keep' ? `+${r.value} s` : mode === 'own' ? `${r.value} spot${r.value === 1 ? '' : 's'}` : mode === 'skate' ? (r.out ? 'out' : r.l ? letters(r.l) : 'no letters') : mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : fmtN(r.value));
+export const partyValue = (r, mode) => (mode === 'race' ? raceValue(r) : mode === 'bingo' ? bingoText(r.value) : mode === 'tag' ? `${r.value} s free` : mode === 'keep' ? `+${r.value} s` : mode === 'own' ? `${r.value} spot${r.value === 1 ? '' : 's'}` : mode === 'skate' ? (r.out ? 'out' : r.l ? letters(r.l) : 'no letters') : mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : mode === 'judged' ? (r.value / 10).toFixed(1) : fmtN(r.value));
 // it runs until somebody has won, or until its own clock is out: no length to pick
 const ownClock = (mode) => mode === 'skate' || mode === 'keep';
 const ord = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
@@ -710,7 +710,7 @@ export class Crew {
       if (r && r.phase === 'live' && r.keep) return `Keep it alive ${mmss(r.elapsed)} · ${mmss(r.clock)} left`;
       if (r && r.phase === 'live') {
         const me = r.results.find((x) => x.you) || { place: 1, value: 0 };
-        return `${MODES[r.mode].short} ${r.left == null ? fmtUp(r.elapsed) : fmtClock(r.left)} · you ${ord(me.place)} · ${partyValue(me, r.mode)}`;
+        return `${MODES[r.mode].short} ${r.left == null ? fmtUp(r.elapsed) : fmtClock(r.left)} · you ${ord(me.place)} · ${partyValue(me, r.mode)}${r.mode === 'judged' && this.runSays ? ` · ${this.runSays}` : ''}`;
       }
       if (r && r.phase === 'scoring') return 'Round over · scoring';
       if (pl && p.at !== pl.seq) return `Party at ${pl.name} · away`;
