@@ -57,7 +57,7 @@ import { mixAt } from './carkinds.js';
 import { nearWay } from './townways.js';
 import { settleTrees, CURB_OFF } from './treeroom.js';
 import { besideCuts } from './curbroom.js';
-import { junctions, streetLamps, parkedCars, standing, carHere, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
+import { junctions, streetLamps, treeBy, parkedCars, standing, carHere, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
 
 const BEACH_R = 260;      // m: sand as far as this (beach.js)
 export const RADIUS = 400;          // metres of the real world around the park that you can roam
@@ -323,15 +323,15 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const js = junctions(streets.roads);
   const roadHit0 = makeBlocker({ polys: [poly, ...buildings.concat(sites, open).map((b) => b.pts)], segs: streets.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.3 }))) });
   const roadHit = (x, z) => roadHit0(x, z) || onTrack(x, z) || underBridge(x, z) || laneHit(x, z) || bayHit(x, z) || courtHit(x, z);
-  const lamps = streetLamps(streets.roads, js, {
+  const byTree = treeBy(trees), lamps = streetLamps(streets.roads, js, {
     max: RAD < RADIUS ? 250 : 600,
-    ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z) && !ways.some((w) => nearWay(w, x, z, w.hw + 0.5)),
+    ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z) && !ways.some((w) => nearWay(w, x, z, w.hw + 0.5)), tree: byTree,
   });
   const post = (x, z, h) => extra.push(polyFeature([{ x: x - 0.14, z: z - 0.14 }, { x: x + 0.14, z: z - 0.14 }, { x: x + 0.14, z: z + 0.14 }, { x: x - 0.14, z: z + 0.14 }], h, 'pole'));
   const aside = besideCuts(streets.solids), stands = (list) => { for (let i = 0; i < list.length; i++) list[i] = aside(list[i], (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z)); };      // (not in a curb ramp or a drive)
   stands(lamps); for (const l of lamps) post(l.x, l.z, l.h);
   // floodlights round the park, so it can be skated at night
-  const floods = parkFloods(poly, { lit: parkTags && parkTags.lit, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !roadHit(x, z) && Math.hypot(x - park.start.x, z - park.start.z) > 9 && !lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 4) });
+  const floods = parkFloods(poly, { lit: parkTags && parkTags.lit, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !roadHit(x, z) && !byTree(x, z) && Math.hypot(x - park.start.x, z - park.start.z) > 9 && !lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 4) });
   for (const l of floods) post(l.x, l.z, l.h);
   // traffic signals and stop signs at junctions, cars parked along the curbs (solid: you can hit them)
   const region = regionOf(lat, lon);

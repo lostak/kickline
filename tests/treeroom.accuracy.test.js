@@ -8,6 +8,7 @@ import { ringOf } from '../src/geodata.js';
 import { pointInPoly } from '../src/geo.js';
 import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
+import { streetLamps, treeBy } from '../src/streetscape.js';
 
 const R = [{ hw: 4, pts: [{ x: -80, z: 0 }, { x: 80, z: 0 }] }], none = () => false;
 const settle = (x, z, roads = R, hit = none, more = {}) => settleTrees([{ x, z, sp: 'oak', ...more }], roads, hit)[0];
@@ -42,4 +43,14 @@ test('real places: nearly all of the trees are kept, none stands on a street or 
       for (const r of L.roads) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], x = r.pts[i].x - a.x, z = r.pts[i].z - a.z, u = Math.max(0, Math.min(1, ((t.x - a.x) * x + (t.z - a.z) * z) / (x * x + z * z || 1))); assert.ok(Math.hypot(t.x - a.x - x * u, t.z - a.z - z * u) > r.hw + 0.3, `${id}: a tree on a street`); }
     }
   }
+});
+
+test('no lamp stands in a tree: a street lamp goes a few steps on, a floodlight along the edge of the park', () => {
+  const roads = [{ id: 7, hw: 4, pts: [{ x: -100, z: 0 }, { x: 100, z: 0 }], tags: { highway: 'residential' } }], plain = streetLamps(roads, []); assert.ok(plain.length >= 5);
+  const trees = plain.map((l) => ({ x: l.x + 0.5, z: l.z })), by = treeBy(trees), moved = streetLamps(roads, [], { tree: by }); assert.equal(moved.length, plain.length, 'as many lamps');
+  moved.forEach((l, i) => { const d = Math.hypot(l.x - plain[i].x, l.z - plain[i].z); assert.ok(!by(l.x, l.z) && d > 2 && d < 5.1, `${d}`); assert.ok(Math.abs(l.z - plain[i].z) < 1e-9, 'on the same line'); assert.ok(Math.abs(l.x - (-100 + l.s)) < 1e-6, 'and it knows where along the street'); });
+  const wood = []; for (let x = -100; x <= 100; x += 2) wood.push({ x, z: plain[0].z }); assert.equal(streetLamps(roads, [], { tree: treeBy(wood) }).length, plain.length, 'a row of trees without a gap does not leave the street dark');
+  let lamps = 0, in_ = 0; for (const id of ['coleman', 'livi', 'suvilahti', 'maloof']) { const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url)))), L = assembleLevel({ id: `${d.park.type}/${d.park.id}`, name: id, lat: d.lat, lon: d.lon, ring: ringOf(d.park), parkTags: d.park.tags, around: d.around, terrain: null, lidar: null, radius: d.radius });
+    const near = (q) => Math.min(...L.trees.map((t) => Math.hypot(t.x - q.x, t.z - q.z))); assert.ok(L.floods.length >= 3, id); for (const q of L.floods) assert.ok(near(q) > 2, `${id}: a floodlight ${near(q).toFixed(1)} m from a trunk`); for (const q of L.lamps) { lamps++; if (near(q) < 1.8) in_++; } }
+  assert.ok(lamps > 300 && in_ / lamps < 0.01, `${in_} of ${lamps} street lamps in a tree`);
 });
