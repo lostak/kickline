@@ -33,11 +33,12 @@ export function fuse(root) {
   let nv = 0;
   root.traverse((o) => { if (fusible(o)) { parts.push({ o, at: nv, n: o.geometry.attributes.position.count, was: null, geo: null, box: new THREE.Box3() }); nv += o.geometry.attributes.position.count; } });
   if (parts.length < 2) return null;
-  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), cloth = new Float32Array(nv * 4);
   for (const p of parts) {
     const g = p.o.geometry, mats = [].concat(p.o.material), A = g.attributes;
     p.pos = new Float32Array(p.n * 3); p.nor = new Float32Array(p.n * 3); shape(p);
     if (A.uv) for (let i = 0; i < p.n; i++) { uv[(p.at + i) * 2] = A.uv.getX(i); uv[(p.at + i) * 2 + 1] = A.uv.getY(i); }
+    if (A.aCloth) cloth.set(A.aCloth.array, p.at * 4);
     const total = g.index ? g.index.count : p.n;
     const groups = Array.isArray(p.o.material) ? g.groups : [{ start: 0, count: total, materialIndex: 0 }];
     for (const gr of groups) {
@@ -49,11 +50,11 @@ export function fuse(root) {
       }
     }
   }
-  const aPos = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage), aNor = new THREE.BufferAttribute(nor, 3).setUsage(THREE.DynamicDrawUsage), aUv = new THREE.BufferAttribute(uv, 2);
+  const aPos = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage), aNor = new THREE.BufferAttribute(nor, 3).setUsage(THREE.DynamicDrawUsage), aUv = new THREE.BufferAttribute(uv, 2), aCloth = new THREE.BufferAttribute(cloth, 4);
   const box = new THREE.Box3(), ball = new THREE.Sphere();
   const geo = (idx) => {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', aPos); g.setAttribute('normal', aNor); g.setAttribute('uv', aUv); g.setIndex(idx);
+    g.setAttribute('position', aPos); g.setAttribute('normal', aNor); g.setAttribute('uv', aUv); g.setAttribute('aCloth', aCloth); g.setIndex(idx);
     g.boundingBox = box; g.boundingSphere = ball;          // (shared, kept up to date by bake)
     return g;
   };
@@ -98,7 +99,7 @@ export function fuse(root) {
     box.copy(_b); if (box.isEmpty()) ball.set(_s.set(0, 0, 0), 0); else box.getBoundingSphere(ball);
   }
   // three walks the tree before every draw: once the parts are placed, so is the fused rider
-  root.updateMatrixWorld = function (force) { THREE.Object3D.prototype.updateMatrixWorld.call(this, force); if (this.visible) bake(); };
+  root.updateMatrixWorld = function (force) { THREE.Object3D.prototype.updateMatrixWorld.call(this, force); if (this.visible) { bake(); if (this.userData.drape) this.userData.drape(); } };
   bake();
   root.userData.rider = { parts, meshes, caster, stats };
   return root.userData.rider;

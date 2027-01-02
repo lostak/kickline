@@ -119,6 +119,7 @@ import { Brackets, bracketGroup } from './brackets.js';
 import { powerPoles, powerLines, perchRows } from './powerlines.js';
 import { poleShape, wiresOf, wireMesh } from './powerview.js';
 import { afterSun, lightThrough, skin } from './sss.js';
+import { newBends, PIECE, plainInto, WOVEN, wornBy } from './outfit.js';
 import { plainShadows } from './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
 import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
@@ -2240,6 +2241,13 @@ export class Scene3D {
     const S = this.skyNine || (this.skyNine = new SkyNine(this.renderer)); if (S.built === null) { this.nineDue = false; return; }
     if (S.ready()) { this.nineDue = false; S.ask(this.envRT.texture, (n) => { if (!this.bareLight) this.probe.sh.fromArray(n); }); }
   }
+  // real cloth on every rider, once the place stands and the picture is the one you keep (a slow device that builds no programs on the side goes without)
+  async weaveLate() {
+    const r = this.figure && this.figure.root.userData; if (!r || !r.rider || this.swap) return; this.weaving = true;
+    if (tier(this.settings, 'ground') === 'low' && !this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
+    try { await import('./cloth.js'); } catch { return; } const like = r.rider.meshes[0], m = this.clothTrial = new THREE.Mesh(like.geometry, r.trial()); m.castShadow = like.castShadow; m.receiveShadow = like.receiveShadow; keepsSnow(m, SNOW.on.none); lampAll(m);
+    await this.compileLate([m]); WOVEN.on = true; this.scene.traverse((o) => { if (o.userData.weave) o.userData.weave(); });
+  }
   growLeaves() { if (this.leafSteps[0]()) this.leafSteps.shift(); if (!this.leafSteps.length) this.leafSteps = null; }
   // shaders for something added while you play, built beside the game where the device can (never a stopped frame)
   compileLate(list) {
@@ -3585,6 +3593,7 @@ export class Scene3D {
     if (this.skins && this.skins.length && !(this.opening || (this.townSteps && this.townSteps.length))) this.tendSkin();
     if (typeof this.wires === 'function') { if (!(this.opening || (this.townSteps && this.townSteps.length))) this.wires = this.wires(); }      // (two frames for it)
     else if (this.wires) { const L = this.L, W = this.wires, m = wireMesh(W, tier(this.settings, 'street') === 'low' ? 4 : 6), rows = perchRows(W), v = rows.length ? new Perched(rows) : null, all = v ? [m, v.mesh] : [m]; this.wires = null; if (v) lampAll(v.mesh); if (L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } }); }
+    if (!this.weaving && !this.opening && !(this.townSteps && this.townSteps.length)) this.weaveLate();
     if (this.signsLate && !(this.opening || (this.townSteps && this.townSteps.length))) { const m = this.signsLate, L = this.L; this.signsLate = null; lampAll(m); this.compileLate([m]).then(() => { if (L && this.L === L) L.add(m); }); }
     if (this.perched) this.perched.update(this.camera.position.x, this.camera.position.z);
     if (this.ledges && !(this.opening || (this.townSteps && this.townSteps.length))) {
@@ -3829,13 +3838,18 @@ export function wallUp(w) { return { x: w.x * Math.sin(WALL_TILT), y: Math.cos(W
 
 export const HEAD_V = 7, HEAD_A = 60;                           // rad/s, rad/s²: how fast a head turns
 const HAT = { cap: 'cloth', helmet: 'hardplastic', crown: 'chrome', halo: 'plastic' };
+// skin and clothes in one program: what has no piece of cloth on it takes its color from the picture of four, and lets the sun into the skin
+function wearInto(sh, bends, fine) {
+  if (fine) WOVEN.kit.clothInto(sh, bends); else plainInto(sh);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n  float kSkinOn = kPiece < 0.5 ? step(vMapUv.x, 0.25) : 0.0; if (kSkinOn > 0.5) roughnessFactor = ${MATTER.skin[0].toFixed(2)};`).replace('#include <lights_fragment_begin>', afterSun(skin('kSkinOn')));
+}
 export function buildSkater(look = {}) {
   const root = new THREE.Group();
   const tilt = new THREE.Group(); root.add(tilt);
   const board = new THREE.Group(); tilt.add(board);
   const tones = new Tones(COLORS.skin); root.userData.tones = tones;                 // skin, hair, and the plain black and off-white
   const matte = new THREE.MeshStandardMaterial({ map: tones.tex, roughness: 0.84 });
-  matte.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  if (vMapUv.x < 0.25) roughnessFactor = SKIN;'.replace('SKIN', MATTER.skin[0].toFixed(2))).replace('#include <lights_fragment_begin>', afterSun(skin('step(vMapUv.x, 0.25)'))); }; matte.customProgramCacheKey = () => 'skin';
+  let fine = look.fine || WOVEN.on; const bends = newBends(), cloths = [], woven = (m, own = false) => { m.map = tones.tex; m.onBeforeCompile = (sh) => wearInto(sh, bends, own || fine); m.customProgramCacheKey = () => (own || fine ? 'cloth' : 'skin'); if (!own) cloths.push(m); return m; }; woven(matte);      // (one program for skin and clothes: cloth.js)
   const deckCol = look.deck || COLORS.lime;
   const deckMat = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.5, emissive: deckCol, emissiveIntensity: 0.15 });
   const deck = new THREE.Mesh(boardGeo.deck(), [deckMat, matte, deckMat]);            // (shapes: board.js)
@@ -3859,43 +3873,43 @@ export function buildSkater(look = {}) {
   while (board.children.length) spinG.add(board.children[0]);
   board.add(spinG);
   const body = new THREE.Group(); tilt.add(body);
-  const hoodie = matter('cloth', { color: look.hoodie || COLORS.hoodie });
-  const pants = matter('denim', { color: COLORS.pants });
-  const beanie = matter('knit', { color: deckCol });
-  const shoe = matter('leather', { color: 0xf2f2f2 });
+  const hoodie = woven(matter('cloth', { color: look.hoodie || COLORS.hoodie }));
+  const pants = woven(matter('denim', { color: COLORS.pants }));
+  const beanie = woven(matter('knit', { color: deckCol }));
+  const shoe = woven(matter('leather', { color: 0xf2f2f2 }));
   // legs are hip -> thigh -> knee -> shin, posed every frame by a two-bone solve so the feet stay
   // planted on the deck (or on the ground mid-push); the shoes are separate so they sit flat
   const THIGH = 0.4, SHIN = 0.38, ANKLE = 0.045;
-  const add = (to, geo, mat, casts = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = casts; to.add(m); return m; };   // (shapes: rider.js)
+  const add = (to, geo, mat, casts = true, piece = 0) => { const m = new THREE.Mesh(piece ? wornBy(geo, piece) : geo, mat); m.castShadow = casts; to.add(m); return m; };   // (shapes: rider.js)
   const legs = [];
   for (const z of [-0.1, 0.1]) {
     const hip = new THREE.Group(); hip.position.set(0, 0.86, z);
-    add(hip, riderGeo.thigh(), pants);
+    add(hip, riderGeo.thigh(), pants, true, PIECE.thigh + legs.length);
     const knee = new THREE.Group(); knee.position.y = -THIGH; hip.add(knee);
-    add(knee, riderGeo.shin(), pants);
+    add(knee, riderGeo.shin(), pants, true, PIECE.shin + legs.length);
     const foot = new THREE.Group(); tilt.add(foot);
-    add(foot, riderGeo.shoe(), shoe); add(foot, riderGeo.sole(), matte, false);
+    add(foot, riderGeo.shoe(), shoe, true, PIECE.shoe); add(foot, riderGeo.sole(), matte, false);
     body.add(hip); legs.push({ hip, knee, foot, z });
   }
   const torso = new THREE.Group(); torso.position.y = 0.86; body.add(torso);
-  add(body, riderGeo.seat(), pants).position.y = 0.86;
-  add(torso, riderGeo.hoodie(), hoodie); add(torso, riderGeo.strings(), matte, false); add(torso, riderGeo.neck(), matte);
+  add(body, riderGeo.seat(), pants, true, PIECE.seat).position.y = 0.86;
+  add(torso, riderGeo.hoodie(), hoodie, true, PIECE.torso); add(torso, riderGeo.strings(), matte, false); add(torso, riderGeo.neck(), matte);
   // the head turns on the neck (lookYaw)
   const head = new THREE.Group(); head.position.y = 0.722; torso.add(head);
   add(head, riderGeo.skull(), matte);
   add(head, riderGeo.nose(), matte, false); const hair = add(head, riderGeo.hair(), matte); let cut = 'short', hatOn = 'beanie';
   if (look.face !== false) { add(head, riderGeo.whites(), matte, false); add(head, riderGeo.dark(), matte, false); add(head, riderGeo.brows(), matte, false); }
   const hats = {};
-  for (const k of ['beanie', 'cap', 'helmet', 'crown', 'halo']) { const h = hats[k] = new THREE.Group(); h.visible = k === 'beanie'; head.add(h); add(h, riderGeo.hat(k), beanie); if (k === 'helmet') add(h, riderGeo.straps(), matte, false); }
+  for (const k of ['beanie', 'cap', 'helmet', 'crown', 'halo']) { const h = hats[k] = new THREE.Group(); h.visible = k === 'beanie'; head.add(h); add(h, riderGeo.hat(k), beanie, true, PIECE[k] || PIECE.PLAIN); if (k === 'helmet') add(h, riderGeo.straps(), matte, false); }
   // arms: shoulder -> upper arm -> elbow -> forearm -> hand, posed every frame by a spring toward a
   // target pose (riding, carving, pushing, air, flips, grinds, grabs), so they follow through and settle
   // instead of snapping. arms[0] is on the tail side, arms[1] on the nose side.
   const arms = [];
   for (const z of [-1, 1]) {
     const arm = new THREE.Group(); arm.position.set(0, 0.5, z * 0.2);
-    add(arm, riderGeo.upperArm(), hoodie);
+    add(arm, riderGeo.upperArm(), hoodie, true, PIECE.arm + arms.length);
     const elbow = new THREE.Group(); elbow.position.y = -0.3; arm.add(elbow);
-    add(elbow, riderGeo.foreArm(), hoodie);
+    add(elbow, riderGeo.foreArm(), hoodie, true, PIECE.fore + arms.length);
     const hand = add(elbow, riderGeo.hand(z), matte); hand.position.y = -0.31;
     arm.userData = { elbow, hand, side: z };
     torso.add(arm); arms.push(arm);
@@ -4402,6 +4416,9 @@ export function buildSkater(look = {}) {
       rx: 0, ry: 0, wx: side * (2 + hv * 0.7), wy: -side * (3 + hv * 0.5), dir: fw < -0.2 ? -1 : 1,
     };
   }
+  root.userData.drape = () => { if (fine) WOVEN.kit.drape(bends, { torso, legs, arms }); };
+  Object.assign(root.userData, { weave() { if (!fine) { fine = true; for (const m of cloths) m.needsUpdate = true; } }, trial: () => woven(matter('cloth', { color: 0xffffff }), true) });      // (trial: a material of the kind it will have, to build its program with)
+  root.updateMatrixWorld = function (force) { THREE.Object3D.prototype.updateMatrixWorld.call(this, force); if (this.visible) this.userData.drape(); };
   return { root, update, setGear, slamState: () => slam, yawState: () => yawSm, parts: { tilt, board, body, torso, head, hair, legs, arms, wheels, trucks }, matte, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
 }
 

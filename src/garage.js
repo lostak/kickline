@@ -9,6 +9,7 @@
 // The layout, camera framing and walking rules are pure (tested in node); the Garage class draws.
 import { msg, said } from './controls.js';
 import * as THREE from '../vendor/three.module.min.js';
+import './cloth.js';
 import { buildSkater } from './render.js';
 import { createSkater } from './physics.js';
 import { GEAR, SLOTS, BODY, SELF, ACHIEVEMENTS, gearById, PRESET_N } from './progress.js';
@@ -463,7 +464,7 @@ export class Garage {
     } catch (e) { /* plain lighting */ }
 
     // the skater on the turntable
-    this.sk = buildSkater();
+    this.sk = buildSkater({ fine: true });
     this.sk.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     this.s = createSkater(FLAT, { x: PLINTH.x, z: PLINTH.z, yaw: -Math.PI / 2 });
     this.s.pos.y = PLINTH.h; this.spin = 0; this.hop = null;

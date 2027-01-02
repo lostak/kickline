@@ -62,7 +62,7 @@ test('hair covers the head down to its line, and every hat covers the hair under
 });
 
 test('the hat you wear is the hat you picked', () => {
-  const sk = buildSkater(), seen = () => { const v = []; sk.root.traverse((o) => { if (!o.isMesh) return; for (let q = o; q; q = q.parent) if (!q.visible) return; v.push(o.geometry); }); return ['beanie', 'cap', 'helmet', 'crown', 'halo'].filter((k) => v.includes(G.hat(k))); };
+  const sk = buildSkater(), seen = () => { const v = []; sk.root.traverse((o) => { if (!o.isMesh) return; for (let q = o; q; q = q.parent) if (!q.visible) return; v.push(o.geometry.attributes.position); }); return ['beanie', 'cap', 'helmet', 'crown', 'halo'].filter((k) => v.includes(G.hat(k).attributes.position)); };
   assert.deepEqual(seen(), ['beanie'], 'the one everybody starts with');
   for (const [id, kind] of [['hat-cap', 'cap'], ['hat-helmet', 'helmet'], ['hat-crown', 'crown'], ['hat-halo', 'halo'], ['hat-red', 'beanie'], ['hat-beanie', 'beanie']]) {
     const g = gearById(id); assert.ok(g, id); sk.setGear({ hat: g }); assert.deepEqual(seen(), [kind], id); assert.equal(hatKind(g), kind);
