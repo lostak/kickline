@@ -81,7 +81,7 @@ import { realSky, skyVector } from './sun.js';
 import { inkOf, sectionTrim, sectionWalls, sectionsOf } from './blockfronts.js';
 import { orielsOf, orielWalls, orielTrim, dressOf, ORIEL } from './oriels.js';
 import { builtIn } from './region.js';
-import { Soup } from './soup.js';
+import { Soup, capOf } from './soup.js';
 import { veranda } from './verandas.js';
 import { terraceOf, terrace, laceShape, shelves } from './downunder.js';
 import { eaveOf, roomRound } from './eaves.js';
@@ -166,7 +166,7 @@ import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
 import { NearCars, NEAR as CAR_NEAR, FEW, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, platesHere, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
 import { spare } from './spare.js';
-import { ShadowCache, castAside, snapShadow, SNAP_TEXELS } from './shadowcache.js';
+import { ShadowCache, castAside, solidShadow, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 import { Swap, sameKind } from './swap.js';
 import { BARE, NONE, EDGE_GLSL, curbAt, onOthers } from './roadedge.js';
 
@@ -3136,7 +3136,7 @@ export class Scene3D {
       if (mat === mats.deck) boxSides(f, wood, (x, z) => this.world.height(x, z, true), plain).forEach((v, i) => g.attributes.uv.array.fill(v, i * 8, i * 8 + 8));
       by.get(mat).push(g);
     }
-    for (const [mat, list] of by) { const m = new THREE.Mesh(mergeGeoms(list), mat); m.name = 'boxes'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
+    for (const [mat, list] of by) { const m = new THREE.Mesh(mergeGeoms(list), mat); m.name = 'boxes'; m.castShadow = m.receiveShadow = true; solidShadow(m); this.L.add(m); }
   }
 
   buildRails() {
@@ -3181,7 +3181,7 @@ export class Scene3D {
       const land = pts.map((p) => (w.base ? w.base(p.x, p.z) : 0)), top = pts.map((p, i) => [p.x, land[i] + (sb.hs ? sb.hs[i] : sb.h), p.z]);
       // every face looks one way, out: seen from both sides they shaded themselves in stripes when the sun was low
       lie = sb.curb || sb.lie || null;      // (its joints follow the street, not the compass: curb.js)
-      for (let i = 1; i < n - 1; i++) { const [a, b, c] = [top[0], top[i], top[i + 1]]; if ((b[2] - a[2]) * (c[0] - a[0]) > (b[0] - a[0]) * (c[2] - a[2])) tri(a, b, c, cl); else tri(a, c, b, cl); }
+      for (const T of capOf(pts)) { const [a, b, c] = T.map((i) => top[i]); if ((b[2] - a[2]) * (c[0] - a[0]) > (b[0] - a[0]) * (c[2] - a[2])) tri(a, b, c, cl); else tri(a, c, b, cl); }
       lie = null; const dark = cl.map((c) => c * 0.82);
       if (sb.kind === 'tactile') continue;                              // paint-thin: no sides
       const bot = pts.map((p, i) => [p.x, land[i] - 0.3, p.z]), round = pts.reduce((s, p, i) => { const q = pts[(i + 1) % n]; return s + p.x * q.z - q.x * p.z; }, 0) > 0;
@@ -3212,7 +3212,7 @@ export class Scene3D {
     const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true, geo.pave, geo.verge ?? null), this.ao);
     for (const q of [flat, tall, climb]) {
       if (!q.n) continue; const g = new THREE.BufferGeometry(); for (const [k, [a, size]] of Object.entries(q.done())) g.setAttribute(k, new THREE.BufferAttribute(a, size));
-      const m = new THREE.Mesh(g, mat); m.name = q === flat ? 'sidewalks' : q === climb ? 'stairs' : 'ledges'; m.castShadow = q === tall; m.receiveShadow = true; this.L.add(m);
+      const m = new THREE.Mesh(g, mat); m.name = q === flat ? 'sidewalks' : q === climb ? 'stairs' : 'ledges'; m.castShadow = q === tall; m.receiveShadow = true; if (q === tall) solidShadow(m); this.L.add(m);
     }
   }
 

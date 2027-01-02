@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { snapShadow, shadowAxes, ShadowCache, SNAP_TEXELS, DYN_LAYER, SLICE_LAYER, SLICE_TRIS, FAR_JUMP, Z_STEPS, ASIDE_LAYER, aside, back, castAside } from '../src/shadowcache.js';
+import { snapShadow, shadowAxes, ShadowCache, SNAP_TEXELS, DYN_LAYER, SLICE_LAYER, SLICE_TRIS, FAR_JUMP, Z_STEPS, ASIDE_LAYER, aside, back, castAside, solidShadow, solidGap, SOLID } from '../src/shadowcache.js';
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const OFFSETS = [new THREE.Vector3(-80, 40, -30), new THREE.Vector3(35, 75, -45)];   // dusk, day
@@ -291,4 +291,15 @@ test('what the picture leaves out still throws its shadow, with the stored map a
   assert.equal(sun.shadow.camera.layers.mask, 1 | (1 << ASIDE_LAYER), 'put back as it was');
   cache.enabled = false; cache.prepare(); R.render(scene, cache.camera); assert.ok(cast().includes('wall') && cast().includes('body'), 'and each picture anew'); assert.ok(!seen().includes('wall'));
   back(wall); assert.equal(wall.layers.mask, 1); R.render(scene, cache.camera); assert.ok(seen().includes('wall'));
+});
+
+test('a ledge shades the ground right up to its foot: a copy of its lit sides, set in, is in the map and in no picture', () => {
+  // however low the light falls on a side, the copy stays farther behind it than the map can be off there, so nothing shades itself
+  for (let deg = 0; deg < 89.5; deg += 0.5) { const [gap, step] = solidGap(deg); assert.ok(gap > step, `${deg}°: ${gap} m behind, steps of ${step}`); }
+  const box = new THREE.Mesh(new THREE.BoxGeometry(6, 0.45, 0.6), new THREE.MeshBasicMaterial()), m = solidShadow(box), cam = new THREE.PerspectiveCamera(), sun = new THREE.DirectionalLight(); castAside(sun);
+  assert.equal(m.parent, box); assert.equal(m.geometry, box.geometry, 'no second copy of its corners'); assert.ok(m.castShadow && !m.layers.test(cam.layers) && m.layers.test(sun.shadow.camera.layers)); assert.ok(!m.material.colorWrite && !m.material.depthWrite, 'and if it were drawn, nothing would show');
+  assert.equal(m.customDepthMaterial.side, THREE.FrontSide); assert.equal(m.material.shadowSide, THREE.FrontSide, 'three asks that one, whatever the depth material says');
+  const sh = { vertexShader: THREE.ShaderLib.depth.vertexShader }; m.customDepthMaterial.onBeforeCompile(sh); assert.match(sh.vertexShader, /transformed -= normal \* 0\.080;\s*#include <project_vertex>/); assert.equal(solidShadow(new THREE.Mesh(box.geometry)).customDepthMaterial, m.customDepthMaterial, 'one program for all of them');
+  // a spot on the ground 2 cm from the foot of a ledge, toward a sun 40° up across it: what shades it is the top's copy, far nearer to the sun than the spot, where the dark wall is 3 cm off
+  const a = (40 * Math.PI) / 180, wall = 0.02 / Math.cos(a), top = (0.45 - SOLID.INSET) / Math.sin(a), bias = 0.03; assert.ok(wall - bias < SOLID.TEXEL * Math.tan(Math.PI / 2 - a) && top - bias > 0.5, `${wall} ${top}`);
 });

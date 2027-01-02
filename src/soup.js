@@ -1,5 +1,6 @@
 // Loose triangles for the streets' small pieces (sidewalks, curbs, ledges, stairs), written straight into packed arrays: a town has
 // tens of thousands of corners, and lists of numbers that are turned into arrays afterwards took twice as long.
+import { ShapeUtils, Vector2 } from '../vendor/three.module.min.js';
 const NUL = [0, 0, 0];
 export class Soup {
   constructor(room = 3072) { this.n = 0; this.make(room); }
@@ -19,4 +20,12 @@ export class Soup {
   }
   /** -> the arrays, no longer than they need to be */
   done() { const n = this.n; return { position: [this.pos.slice(0, n * 3), 3], normal: [this.nor.slice(0, n * 3), 3], color: [this.col.slice(0, n * 3), 3], conc: [this.conc.slice(0, n), 1], walk: [this.walk.slice(0, n * 3), 3] }; }
+}
+
+/** The top of a slab whose outline is pts [{ x, z }], in triangles of their numbers. A fan from its first corner does for one that is convex; one that bends in would be drawn across its bay */
+export function capOf(pts) {
+  const n = pts.length, turn = (i) => { const a = pts[i], b = pts[(i + 1) % n], c = pts[(i + 2) % n]; return (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x); }; let up = 0, down = 0;
+  for (let i = 0; i < n; i++) { const t = turn(i); if (t > 1e-9) up++; else if (t < -1e-9) down++; }
+  if (!up || !down) return Array.from({ length: Math.max(0, n - 2) }, (_, i) => [0, i + 1, i + 2]);
+  return ShapeUtils.triangulateShape(pts.map((p) => new Vector2(p.x, p.z)), []);
 }
