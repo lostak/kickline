@@ -73,7 +73,7 @@ import { elbowRoom, easeRoom } from './elbowroom.js';
 import { pointInPoly, pouredFloor, POURED as FLOORED, EDGE_REACH } from './geo.js';
 import { Post, UPSCALE } from './post.js';
 import { lightRows, shineRows } from './ao.js';
-import { hillsMesh, horizon, landOf, layHills } from './hills.js';
+import { TOWN_EDGE, edgeFrom, hillsMesh, horizon, landOf, layHills } from './hills.js';
 import { landSpec, madeLand, lieOf } from './madeland.js';
 import { BANDS } from './desertview.js';
 import { SHELTER, shelter, shine } from './shelter.js';
@@ -1720,7 +1720,7 @@ export class Scene3D {
     // (their shapes come over the net only now: the town is up without them)
     const [{ inSight, skylineOf, tallInSight }, { landmarksMesh }] = await Promise.all([import('./landmarks.js'), import('./landmarkview.js')]); if (this.L !== L) return 0;
     const ground = land ? (x, z) => land.at(x, z) + up : () => flat, Q = inSight(frame.toLocal, S.R, ground), sky = skylineOf(tall ? [...Q, ...tallInSight(tall.blocks, tall.from, frame.toLocal, frame.rot, S.R, ground)] : Q, frame.rot); this.landmarks = Q; if (!sky) return 0;
-    const m = landmarksMesh(sky, S.R * 1.02, WINDOW_GLOW); await this.compileLate([m]).catch(() => {}); if (this.L !== L) { m.geometry.dispose(); m.material.dispose(); return 0; }
+    const m = landmarksMesh(sky, WINDOW_GLOW); await this.compileLate([m]).catch(() => {}); if (this.L !== L) { m.geometry.dispose(); m.material.dispose(); return 0; }
     L.add(m); return Q.length;
   }
   // The same for a place we made up (madeland.js), whose land the rain has yet to shape: a little each frame, last of all
@@ -3531,6 +3531,7 @@ export class Scene3D {
     if (this.side.visible) sideLight(this.rim, this.side);
     if (this.bareLight && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
     if (this.people) this.people.cull(this.camera, this.cells.unseen);
+    TOWN_EDGE.value = edgeFrom(this.geoNow && this.geoNow.surround ? this.geoNow.surround.R : 1310, this.camera.position.x, this.camera.position.z);
     if (this.hills && this.hills.visible) layHills(this.hills, this.camera, this.cells.unseen);
     if (WATER.box.value.z) { this.mirrorShore(); this.tendWater(); }
     const now = performance.now(); this.glow(Math.min(0.1, (now - (this.glowAt || now)) / 1000)); this.glowAt = now; this.hearths(); this.tendStir(now);
