@@ -10,7 +10,7 @@ import { assembleLevel } from './place.js';
 import { SIDEWALK_W } from './streets.js';
 import { wash, washWide, box, polyFeature } from './world.js';
 import { hash, rect, sheet } from './hilltown.js';
-import { ART } from './muralart.js';
+import { ART } from './murallist.js';
 import { bankArt } from './washmesh.js';
 import { MOTEL } from './motel.js';
 import { drawDesert } from './desertview.js';

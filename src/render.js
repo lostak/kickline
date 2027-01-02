@@ -150,7 +150,7 @@ import { stepWall, stepWalls, stepTrim, drawBack } from './stepgables.js';
 import { PADS } from './region.js';
 import { hasBands, newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, runShape, ironShape, toldoShape, nearest, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
-import { paintOne } from './muralart.js';
+let muralArt = null, muralAsk = null;      // (muralart.js: fetched once everything else stands)
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
 import { inTown, treePits } from './treepits.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, tidyEnds, signalPhase, carStand } from './streetscape.js';
@@ -1954,8 +1954,9 @@ export class Scene3D {
   // The paintings on bare side walls (murals.js, muralart.js), once everything else stands: one of them a frame onto one
   // sheet, then all of them as one mesh. Paint only colors the wall under it, so it is lit, wet and in shade as the wall is.
   paintMurals() {
+    if (!muralArt) { muralAsk ||= import('./muralart.js').then((M) => { muralArt = M; }, () => { muralAsk = null; this.muralsDue = null; }); return false; }
     const Q = this.muralsDue, k = this.settings && tier(this.settings, 'houses') === 'low' ? 0.5 : 1; if (!muralSheet || muralSheet.k !== k) { const c = document.createElement('canvas'); c.width = SHEET_W * k; c.height = SHEET_H * k; muralSheet = { k, x: c.getContext('2d'), c, has: new Set() }; }
-    const S = muralSheet, next = Q.find((q) => !S.has.has(q.art)); if (next) { paintOne(S.x, next.art, k); S.has.add(next.art); S.tex = null; return; } this.muralsDue = null;
+    const S = muralSheet, next = Q.find((q) => !S.has.has(q.art)); if (next) { muralArt.paintOne(S.x, next.art, k); S.has.add(next.art); S.tex = null; return; } this.muralsDue = null;
     const t = new THREE.CanvasTexture(S.c), pos = [], uv = [], idx = []; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     for (const q of Q.flatMap((m) => m.quads)) { const o = pos.length / 3, [a, b, c, d] = q.uv; for (const p of q.pts) pos.push(...p); uv.push(a, b, c, b, c, d, a, d); idx.push(o, o + 1, o + 2, o, o + 2, o + 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
@@ -3542,7 +3543,7 @@ export class Scene3D {
   render() {
     if (this.swap) this.tendSwap();
     if (this.townSteps && this.townSteps.length) { if (this.townDue || this.townMust > 0) do this.raiseTown(); while (this.townMust > 0 && this.townSteps.length); this.townDue = true; }
-    else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.skatedDue) this.laySkated(); else if (this.muralsDue) this.paintMurals(); else if (this.laceDue) this.laceTrees(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
+    else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.skatedDue) this.laySkated(); else if (this.muralsDue && this.paintMurals() !== false) {/* (not waiting for its file) */} else if (this.laceDue) this.laceTrees(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
     if (this.shade && !this.shadeDue) this.tendShade(); this.shadeWalls();
     if (this.scene.fog) filmed(this.scene.fog.color, this.renderer.toneMappingExposure, HAZE);
     if (this.signalTick) this.signalTick(Date.now() - (this.ago || 0));      // (ago: in a replay)

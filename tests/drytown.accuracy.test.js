@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { DRY, PAINTS, riverRace, buildDry, dryPlan, dryFar, farDry, floorPlan, riverD, riverX, rivers, toBank } from '../src/drytown.js';
 import { MESAS, SAGUARO, mesaShape, weedAt } from '../src/desertview.js';
 import { MADE, madePlace } from '../src/made.js';
-import { ART } from '../src/muralart.js';
+import { ART } from '../src/murallist.js';
 import { washWide } from '../src/world.js';
 import { createSkater, step, emptyInput } from '../src/physics.js';
 import { cleanRoute, isLoop, slot, through } from '../src/net/race.js';

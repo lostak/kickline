@@ -3,7 +3,7 @@
 // timber frame that holds it up (posts, beams, braces, with two more rows of them behind, seen by looking in at an
 // angle), and a concrete one shows the panels it was poured in. All of it in the shader: no triangles.
 
-import { ART, COLS, MH, MW } from './muralart.js';
+import { ART, COLS, MH, MW } from './murallist.js';
 
 export const POURED = 1.3;      // m: a concrete block this tall was poured in panels, and shows it
 const NEAR = 0.7;      // this much of a drop has to happen within a couple of centimeters to be a wall and not a transition
