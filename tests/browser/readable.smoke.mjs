@@ -97,7 +97,7 @@ try {
       // cards of one row are as tall as each other
       return { n: blurbs.length, cut, uneven: [...document.querySelectorAll('.cts')].filter((u) => { const rows = {}; for (const l of u.children) { const r = l.getBoundingClientRect(); (rows[Math.round(r.top)] ||= []).push(r.height); } return Object.values(rows).some((h) => Math.max(...h) - Math.min(...h) > 0.6); }).length }; });
     const names = await page.evaluate(() => { const all = [...document.querySelectorAll('#specialList .spot h3')].filter((h) => h.offsetWidth); return { n: all.length, cut: all.filter((h) => h.scrollWidth > h.clientWidth + 1).map((h) => h.textContent), over: all.filter((h) => { const q = h.parentElement.querySelector('.q'); if (!q) return false; const a = h.getBoundingClientRect(), b = q.getBoundingClientRect(); return a.right > b.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1; }).map((h) => h.textContent) }; });
-    assert.deepEqual([names.cut, names.over], [[], []], `${view}: every name in the list is whole`); if (query) assert.ok(names.n >= 38, `${names.n}`);
+    assert.deepEqual([names.cut, names.over], [[], []], `${view}: every name in the list is whole`); if (query) assert.ok(names.n >= 45, `${names.n}`);
     // the Locker: the name of every deck, shoe and trophy on its card
     const gear = await page.evaluate(async (cut) => { const look = new Function('return ' + cut)(), L = await window.__kickline.lockerReady(); L.open('skater'); const out = [], b = (s) => [...document.querySelectorAll('#gStations button')].find((q) => q.dataset.st === s); let n = 0;
       for (const s of [...document.querySelectorAll('#gStations button')].map((q) => q.dataset.st)) { b(s).click(); await new Promise((r) => setTimeout(r, 30)); n += document.querySelectorAll('#gPanel .gitems button').length; out.push(...look('#gPanel').map((x) => `${s}: ${x}`)); }
@@ -106,5 +106,25 @@ try {
     assert.ok(gear.n > 140, `${gear.n} cards`); assert.deepEqual(gear.out, [], `${view}: the Locker`);
     assert.ok(menu.n >= 8, `${view}: ${menu.n} maps`); assert.deepEqual(menu.cut, [], `${view}: menu`); assert.equal(menu.uneven, 0, `${view}: even map rows`);
     assert.deepEqual(errors, [], view); console.log(`readable ok: ${view}, ${seen.how.length} tricks, ${seen.keys} controls, ${menu.n} maps`); await ctx.close();
+  }
+  // Words that lie straight on the picture (what you are landing, how you fell) are read over pale concrete and a white sky: what lies right
+  // round their letters is 3 times as dark as they are (WCAG for big print; it was 1.1 over sky)
+  {
+    const ctx = await browser.newContext({ ...phone(412, 923), deviceScaleFactor: 2 }), page = await ctx.newPage(); await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+    await page.goto(`${origin}/?app=android`, { timeout: 180000 }); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); await page.evaluate(() => document.fonts.ready);
+    const WORDS = [['#cLbl', '+2 · BS Smith Grind + FS 180', ''], ['#cVal', '1,160 × 5', ''], ['#toast', 'Slammed into a wall at 17 mph', 'bad slam'], ['#toast', 'New record, 12,400', 'good'], ['#raceHud', 'Go', '']]; let least = 99;
+    for (const bg of ['#ffffff', '#e4e8ee', '#cdb8a2', '#9fb6cc']) for (const [sel, words, cls] of WORDS) {
+      const at = await page.evaluate(([bg, sel, words, cls]) => { const e = document.querySelector(sel); let top = e; while (!['combo', 'toast', 'raceHud'].includes(top.id)) top = top.parentElement; document.getElementById('edgeTry')?.remove();
+        const D = document.createElement('div'); D.id = 'edgeTry'; D.style.cssText = `position:fixed;inset:0;z-index:9999;background:${bg}`; const q = top.cloneNode(true); q.style.cssText = 'opacity:1;transition:none'; q.classList.remove('hide'); if (cls) q.className = cls; D.append(q); document.body.append(D); document.body.classList.add('touch');
+        const w = q.matches(sel) ? q : q.querySelector(sel); if (sel === '#raceHud') w.innerHTML = `<b>${words}</b>`; else w.textContent = words; const g = sel === '#raceHud' ? w.firstChild : w, r = document.createRange(); r.selectNodeContents(g); const b = r.getBoundingClientRect(); return { clip: { x: b.left - 4, y: b.top - 4, width: b.width + 8, height: b.height + 8 }, ink: getComputedStyle(g).color }; }, [bg, sel, words, cls]);
+      const pic = (await page.screenshot({ clip: at.clip })).toString('base64');
+      const c = await page.evaluate(async ([pic, ink]) => { const I = new Image(); I.src = `data:image/png;base64,${pic}`; await I.decode(); const C = new OffscreenCanvas(I.width, I.height).getContext('2d'); C.drawImage(I, 0, 0); const d = C.getImageData(0, 0, I.width, I.height).data, W = I.width, H = I.height, [r, g, b] = ink.match(/[\d.]+/g).map(Number);
+        const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), lum = (r, g, b) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b), is = (i) => Math.abs(d[i] - r) + Math.abs(d[i + 1] - g) + Math.abs(d[i + 2] - b) < 30, L = [];
+        // (two to three of the picture's own pixels outside a letter: one pixel of the phone's)
+        for (let y = 3; y < H - 3; y++) for (let x = 3; x < W - 3; x++) { let near = 9; for (let v = -3; v <= 3; v++) for (let u = -3; u <= 3; u++) if (Math.hypot(u, v) < near && is(((y + v) * W + x + u) * 4)) near = Math.hypot(u, v); if (near >= 2 && near <= 3) { const i = (y * W + x) * 4; L.push(lum(d[i], d[i + 1], d[i + 2])); } }
+        L.sort((a, b) => a - b); const a = lum(r, g, b), m = L[L.length >> 1]; return { n: L.length, c: (Math.max(a, m) + 0.05) / (Math.min(a, m) + 0.05) }; }, [pic, at.ink]);
+      assert.ok(c.n > 200, `${words}: ${c.n} pixels round it`); if (process.env.SAY) console.log(bg, words, c.c.toFixed(2)); else assert.ok(c.c >= 3, `"${words}" on ${bg}: ${c.c.toFixed(2)}`); least = Math.min(least, c.c);
+    }
+    console.log(`readable ok: words on the picture, ${least.toFixed(1)} at least`); await ctx.close();
   }
 } finally { await browser.close(); srv.close(); }

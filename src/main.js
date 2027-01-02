@@ -1129,7 +1129,7 @@ function handle(evs) {
         sound.bail(); chase.kick(ev.speed || 0, true); g.live = null; combo.hold = false; sound.grind(false);
         const lost = combo.bail(); if (g.open) g.open.run.fall(); if (judged) judged.fall();
         const tip = fallen.fell(ev.why ? ev.why.kind : '', g.time) && tipFor(ev.why); if (tip) store.set('fallTips', fallen.seen);
-        toast(`${sayFall(ev.reason, ev.why, { speed: speedText, dist: distText })}${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad', tip ? 3200 : 1800, tip ? msg(tip[0], CTL, tip[1]) : '');
+        toast(`${sayFall(ev.reason, ev.why, { speed: speedText, dist: distText })}${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad slam', tip ? 3200 : 1800, tip ? msg(tip[0], CTL, tip[1]) : '');
         break;
       }
     }
