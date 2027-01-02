@@ -116,6 +116,16 @@ export function streak(history, todayKey) {
   return n;
 }
 
+/** The week a day is in, Monday first: [{ key, day: 'M', n: goals done of 3 (null: not played), today, to: still to come }] */
+export function weekOf(history, todayKey) {
+  const [y, m, d] = todayKey.split('-').map(Number), back = (new Date(y, m - 1, d).getDay() + 6) % 7;
+  return [...'MTWTFSS'].map((day, i) => { const key = shiftKey(todayKey, i - back), h = (history || {})[key]; return { key, day, n: h ? Math.min(3, Object.values(h.done || {}).filter(Boolean).length) : null, today: i === back, to: i > back }; });
+}
+export const weekHTML = (history, todayKey) => {
+  const W = weekOf(history, todayKey), n = W.filter((q) => q.n !== null).length;
+  return `<div class="wk" role="img" aria-label="This week: ${n} of 7 days played, ${W.reduce((a, q) => a + (q.n || 0), 0)} goals done">${W.map((q) => `<span class="${q.today ? 'now ' : ''}${q.to ? 'to ' : ''}${q.n === null ? '' : 'got'}"><b>${q.day}</b><em>${[0, 1, 2].map((i) => `<i${q.n > i ? ' class="on"' : ''}></i>`).join('')}</em></span>`).join('')}</div>`;
+};
+
 export function shiftKey(key, days) {
   const [y, m, d] = key.split('-').map(Number);
   const t = new Date(y, m - 1, d + days);

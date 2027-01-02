@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSpots } from '../src/world.js';
 import { FEATURED } from '../src/featured.js';
-import { dailyChallenge, parkGoals, dayNumber, dayKey, shiftKey, streak, rng, hashKey, trickMatches, checkGoals, shareText, SESSION_SECONDS, EPOCH } from '../src/daily.js';
+import { weekOf, weekHTML, dailyChallenge, parkGoals, dayNumber, dayKey, shiftKey, streak, rng, hashKey, trickMatches, checkGoals, shareText, SESSION_SECONDS, EPOCH } from '../src/daily.js';
 
 // the seven original city spots: pinned dailies keep their courses when special maps are added
 const spots = buildSpots().filter((s) => !s.special);
@@ -101,6 +101,15 @@ test('streaks across a month and year end', () => {
   assert.equal(streak(h, '2027-01-03'), 4, 'today not played yet still shows the streak');
   assert.equal(streak(h, '2027-01-04'), 0);
   assert.equal(streak({}, '2027-01-04'), 0);
+});
+
+test('the week of the Daily: Monday first, across a year end and a clock change, with what was done on each day', () => {
+  const h = { '2026-12-27': { done: { score: true } }, '2026-12-28': { done: { score: true, trick: true, combo: true } }, '2026-12-31': { done: {} }, '2027-01-01': { done: { trick: true, combo: false } } }, W = weekOf(h, '2027-01-01');
+  assert.deepEqual(W.map((q) => q.key), ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03']);
+  assert.deepEqual(W.map((q) => q.n), [3, null, null, 0, 1, null, null], 'the Sunday before is another week, a day without a goal still counts as played');
+  assert.deepEqual(W.map((q) => q.today), [false, false, false, false, true, false, false]); assert.deepEqual(W.map((q) => q.to), [false, false, false, false, false, true, true]);
+  for (const [day, from, to] of [['2027-01-04', '2027-01-04', '2027-01-10'], ['2027-01-10', '2027-01-04', '2027-01-10'], ['2027-03-14', '2027-03-08', '2027-03-14'], ['2028-02-29', '2028-02-28', '2028-03-05'], ['2027-11-07', '2027-11-01', '2027-11-07']]) { const w = weekOf({}, day); assert.deepEqual([w[0].key, w[6].key, w.filter((q) => q.today).length, w.find((q) => q.today).key], [from, to, 1, day]); assert.equal(new Set(w.map((q) => q.key)).size, 7); }
+  const t = weekHTML(h, '2027-01-01'); assert.match(t, /3 of 7 days played, 4 goals done/); assert.equal((t.match(/class="on"/g) || []).length, 4); assert.equal((t.match(/class="now /g) || []).length, 1); assert.match(weekHTML(undefined, '2027-01-04'), /0 of 7/);
 });
 
 test('trick goal matching edge cases', () => {
