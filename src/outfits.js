@@ -83,7 +83,7 @@ export const OUTFITS = {
   },
   'kicker-canyon': (K) => {
     for (const x of [92.5, 109.5]) K.line([x, 109], [x, 217], 0.2, 'line'); [126, 152, 178, 202].forEach((z, i) => K.chevrons(101, z - 7, 0, 1, 3, { w: 7, t: 0.7, gap: 2.2, mat: ['aqua', 'line', 'sun', 'red'][i] }));
-    K.flags([88.5, 94.8], [102.8, 94.8], 2, 6); K.flags([86.5, 223.2], [115.5, 223.2], 4, 6, 2);      // (start and end: along it are its walls)
+    K.flags([86.5, 223.2], [115.5, 223.2], 4, 6, 2);      // (along it are its walls, and half the story comes past its start)
   },
 };
 /** All of them: [{ id, look, trees, items, poles, features, ledges, bare }] */

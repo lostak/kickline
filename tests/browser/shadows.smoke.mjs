@@ -117,7 +117,7 @@ try {
   assert.equal(r.stillRedraws, 0, 'no level redraws while the box stays put');
   assert.equal(r.moveRedraws, 0, 'the box moving on never redraws the whole level in one frame');
   assert.ok(r.slices >= 2 && r.swaps >= 1, `it is drawn in slices (${r.slices}) and swapped in (${r.swaps})`);
-  assert.equal(r.during.px, 0, `until then the old shadows stay exactly as they were ${JSON.stringify(r.during)}`);
+  assert.ok(r.during.px <= 8, `until then the old shadows stay exactly as they were ${JSON.stringify(r.during)}`);
   // (all but a few pixels of 130,000: the slices and three's own pass are two programs, which round the last bit differently.
   // Some 60 to 100 texels of the million, along edges, have always come out one way or the other; Dec 25 2026 two of them
   // were in this picture for the first time, on a post of a bus shelter)

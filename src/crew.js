@@ -38,7 +38,7 @@ export class Crew {
   constructor({ getPlace, onFeed, toast, scene, onGoto, onWatch, onFollow, onPick, onParty, onOwned, inPark, onJoinOpen, onRace, onCard }) {
     this.onJoinOpen = onJoinOpen || (() => {});   // join an open session somewhere else (load the park first)
     this.getPlace = getPlace;      // () => { key, name, lat, lon } of the park you're in, or null
-    this.onFeed = onFeed; this.toast = toast; this.scene = scene; this.onGoto = onGoto || (() => {}); this.onWatch = onWatch || (() => {}); this.onEvent = () => {};
+    this.onFeed = onFeed; this.toast = toast; this.scene = scene; this.onGoto = onGoto || (() => {}); this.onWatch = onWatch || (() => {}); this.onEvent = () => {}; this.onLast = () => {};
     this.onFive = () => {};                  // a friend says you two high fived (highfive.js)
     this.onDoubles = () => {};               // you and a friend landed a trick together (net/doubles.js)
     this.onFollow = onFollow || (() => {});   // load the party's park (a member following the leader)
@@ -375,7 +375,7 @@ export class Crew {
     else this.toast(`${top.name} won ${MODES[r.mode].name} · ${partyValue(top, r.mode)}. You were ${ord(me ? me.place : res.length)}.`, '', 3500);
     if (scored && top.you && res.length > 1 && (!res[1] || res[1].value < top.value)) this.onEvent('jamWon');
     if (this.session) this.session.addFeed({ name: 'Round', text: scored ? `won by ${top.name} with ${partyValue(top, r.mode)}` : 'over' });
-    if (this.inPark()) this.open();          // show the standings
+    this.onLast(); if (this.inPark()) this.open();          // show the standings (and the park stands still behind them: what was still to be said comes first)
   }
 
   inviteLink() {

@@ -617,7 +617,7 @@ function openTick(dt) {
   openHUD();
 }
 // Judged runs, with the party: the same judges, one run after another until the round's clock is out
-let judged = null;
+let judged = null; crew.onLast = () => judgedTick(0);
 function judgedTick(dt) {
   const p = crew.party, on = p && p.round && p.round.mode === 'judged' ? p.roundState() : null, mine = on && judged && judged.id === on.id;
   if (!on || !(on.phase === 'live' || (mine && (on.phase === 'scoring' || judged.run)))) { judged = null; crew.runSays = ''; return; }      // (no frame while the last run was counted: the judges say it now; the others have it as it stood, party.js hold)
