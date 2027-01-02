@@ -38,6 +38,11 @@ export const SEEDS = {
   'wanaka': {"Nosegrind":[2,3,6],"Indy Grab":[1],"Heelflip":[1],"Air 180":[2,4],"Tre Flip":[1]},
   'reyes': {"Stalefish Grab":[1,4,7],"Hardflip":[1,2],"Manual":[1,4],"Smith Grind":[1,2],"Pop Shove-it":[1,2,7]},
   'seylynn': {"Kickflip":[1,2],"Melon Grab":[1,2],"Varial Kickflip":[1,4],"360":[1,2],"Impossible":[1,2]},
+  'etnies': {"50-50 Grind":[1,2],"Kickflip":[1,5],"Varial Kickflip":[1,5],"Manual":[1,2],"Indy Grab":[1,5]},
+  'garvanza': {"Heelflip":[1,3],"Melon Grab":[1,2],"180 Kickflip":[1],"Pop Shove-it":[1,3],"Tre Flip":[1,3]},
+  'derby': {"Air 180":[1,4],"Kickflip":[1,2],"Stalefish Grab":[1,3],"Heelflip":[1,2],"Pop Shove-it":[1,2]},
+  'stockwell': {"360":[1],"Hardflip":[1,3],"180 Kickflip":[1,7],"Indy Grab":[1],"Impossible":[1,3]},
+  'saughton': {"Method Air":[2,3],"Tre Flip":[1,8],"5-0 Grind":[2,3],"Double Kickflip":[1,8],"Air 180":[1,2]},
   'mellow': {"Smith Grind":[1,2],"Heelflip":[1],"Method Air":[1,2],"Hardflip":[1,2],"Pop Shove-it":[1]},
   'maloof': {"Heelflip":[1],"180 Kickflip":[1,2],"Impossible":[1],"Kickflip":[1],"5-0 Grind":[1,3]},
 };
