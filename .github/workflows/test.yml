@@ -33,7 +33,7 @@ jobs:
       matrix:
         smokes:
           - boot load city sw shadows
-          - rows readable speck graphics locker realism facade
+          - rows readable speck graphics locker realism facade bets
           - street phone cover
           - traffic regrind tricks teleport cloth path flick
           - build behind corners highwater lights river birds trains boats beach radio
@@ -42,7 +42,7 @@ jobs:
           - portal clip appstart rivals
           - hear lessons keymap gamepad back home
           - regain hilltown ward packs
-          - tour part pads deckroom bets
+          - tour part pads deckroom
     env:
       TZ: UTC
     steps:
