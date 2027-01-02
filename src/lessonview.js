@@ -7,6 +7,7 @@ import { buildSkater } from './render.js';
 import { film, lessons, heldAt, saidAt, rowsOf, slowAt, STAGES, lineOf } from './lessons.js';
 import { howHTML, splitName } from './moveview.js';
 import { touchInput } from './controls.js';
+import { keyed, keyName } from './keymap.js';
 import { blendFrames } from './replay.js';
 import { fmt } from './tricks.js';
 
@@ -59,7 +60,7 @@ export class LessonRoom {
   show(id) {
     const f = this.f = film(id), { name, note } = splitName(f.name), got = this.h.landed()[id]; this.t = 0; this.held = false; this.rate = 1; this.turn = 0; this.said = '';
     this.title.textContent = name; this.sub.textContent = [got ? 'In your trick book' : '', f.pts ? `${fmt(f.pts)} points` : '', note].filter(Boolean).join(' · '); this.labels();
-    const rows = rowsOf(f, this.h.touch); this.keys.replaceChildren(...rows.map((r) => { const line = el('span'); for (const [a, z, word] of r.bars) { const i = el('i', { textContent: word || '' }); i.style.left = `${(a / f.end) * 100}%`; i.style.width = `${((z - a) / f.end) * 100}%`; line.append(i); } const d = el('div', {}, el('b', { textContent: r.label }), line); r.el = d; return d; }), el('div', { id: 'lsHead', style: 'display:block;height:auto' }, this.head = el('u')));
+    const rows = rowsOf(f, this.h.touch); this.keys.replaceChildren(...rows.map((r) => { const line = el('span'); for (const [a, z, word] of r.bars) { const i = el('i', { textContent: word || '' }); i.style.left = `${(a / f.end) * 100}%`; i.style.width = `${((z - a) / f.end) * 100}%`; line.append(i); } const d = el('div', {}, el('b', { textContent: this.h.touch ? r.label : keyName(r.label) }), line); r.el = d; return d; }), el('div', { id: 'lsHead', style: 'display:block;height:auto' }, this.head = el('u')));
     this.keys.setAttribute('aria-label', rows.map((r) => `${r.label}: ${r.bars.map(([a, z]) => `${a.toFixed(1)} to ${z.toFixed(1)} s`).join(', ')}`).join('; ')); this.rows = rows;
     if (this.renderer) this.set(f); this.play(0);
   }
@@ -107,4 +108,4 @@ export class LessonRoom {
   }
 }
 /** What the game says when you go off to try one */
-export const tryLine = (l, touch) => `${splitName(l.name).name}: ${touch ? touchInput(l.input) : l.input}`;
+export const tryLine = (l, touch) => `${splitName(l.name).name}: ${touch ? touchInput(l.input) : keyed(l.input)}`;

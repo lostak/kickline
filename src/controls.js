@@ -4,6 +4,8 @@
 // comes from here; tests/controls.accuracy.test.js renders all of them in phone mode and fails on
 // any keyboard key name, and scans the sources for key hints written anywhere else.
 
+import { keyed, keyName } from './keymap.js';
+
 // on-screen name of each key's control on a phone
 export const TOUCH_NAME = {
   W: 'stick up', S: 'stick down', A: 'stick left', D: 'stick right',
@@ -23,7 +25,7 @@ export function inputParts(input, touch = false) {
   const out = []; let at = 0; const text = String(input);
   for (const m of text.matchAll(TOKENS)) {
     if (m.index > at) out.push({ cap: false, text: text.slice(at, m.index) });
-    out.push({ cap: true, text: touch ? touchInput(m[0]) : m[0] }); at = m.index + m[0].length;
+    out.push({ cap: true, text: touch ? touchInput(m[0]) : m[0].split('+').map(keyName).join('+') }); at = m.index + m[0].length;
   }
   if (at < text.length) out.push({ cap: false, text: text.slice(at) });
   return out;
@@ -110,15 +112,17 @@ const M = {
   storySpin: (c) => c.touch ? 'Ollie, then hold the stick to one side' : 'Ollie, then hold A or D',
 };
 const tenths = (s) => Math.max(0.1, Math.ceil(s * 10 - 1e-6) / 10).toFixed(1);
-export function msg(id, ctx = {}, ...a) { return M[id] ? M[id]({ touch: !!ctx.touch, app: !!ctx.app }, ...a) : ''; }
+export function msg(id, ctx = {}, ...a) { const t = M[id] ? M[id]({ touch: !!ctx.touch, app: !!ctx.app }, ...a) : ''; return ctx.touch ? t : keyed(t); }
 export const MESSAGES = Object.keys(M);
 
 // The page's own lines and titles, said for the device: data-say="id" gets that message, and on a phone a title loses
 // the key it names ("Get off your board and walk (E)").
-export const titled = (title, ctx = {}) => ctx.touch ? String(title).replace(/ \((?:[A-Z]|Space|Shift|Esc)\)$/, '') : title;
+export const titled = (title, ctx = {}) => ctx.touch ? String(title).replace(/ \((?:[A-Z]|Space|Shift|Esc)\)$/, '') : String(title).replace(/\(([A-Z]|Space)\)$/, (_, k) => `(${keyName(k)})`);
 export function dress(doc, ctx = {}) {
   for (const e of doc.querySelectorAll('[data-say]')) e.innerHTML = msg(e.dataset.say, ctx);   // (our own constant words)
-  if (ctx.touch) for (const e of doc.querySelectorAll('[title]')) e.title = titled(e.title, ctx);
+  // (the page's own words are kept: the keys in them can change)
+  for (const e of doc.querySelectorAll('[title]')) { const t = e.dataset.title || e.title, n = titled(t, ctx); if (n !== e.title) { e.dataset.title = t; e.title = n; } }
+  for (const e of doc.querySelectorAll('#tools kbd')) { e.dataset.key ||= e.textContent; e.textContent = keyName(e.dataset.key); }
 }
 
 /** Meters in a text of ours as feet, for somebody who rides in miles per hour: "An 80 m channel" -> "A 260 ft channel" */
@@ -134,6 +138,6 @@ export const said = (text) => (UNITS.feet ? inFeet(text) : text);
 // park blurbs are written for the keyboard; said for a phone where they name a key, and in feet where you ride in miles
 export function blurbFor(text, ctx = {}) {
   text = said(text);
-  if (!ctx.touch) return text;
+  if (!ctx.touch) return keyed(text);
   return String(text).replace(/hold W on the way down/g, msg('pumpBlurb', ctx));
 }

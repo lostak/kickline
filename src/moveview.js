@@ -3,6 +3,7 @@
 // Text here always wraps: nothing in these two lists may be cut. tests/moveview.accuracy.test.js and
 // tests/browser/readable.smoke.mjs hold that on phones, sideways phones and desktops.
 import { fmt } from './tricks.js';
+import { keyed } from './keymap.js';
 import { KEY_ROWS, TOUCH_ROWS, inputParts, touchInput } from './controls.js';
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18,14 +19,14 @@ export const howHTML = (input, touch) => inputParts(input, touch).map((p) => (p.
 
 /** book: moveBook(); landed: the names in your trick book; show: (row) => what its lesson is called (lessons.js), '' for none */
 export function moveListHTML(book, { touch = false, landed = {}, show = () => '' } = {}) {
-  return [...new Set(book.map((r) => r.group))].map((group) => `<h3>${esc(touch ? touchInput(group) : group)}</h3><ul class="mvs">${book.filter((r) => r.group === group).map((r) => {
+  return [...new Set(book.map((r) => r.group))].map((group) => `<h3>${esc(touch ? touchInput(group) : keyed(group))}</h3><ul class="mvs">${book.filter((r) => r.group === group).map((r) => {
     const { name, note } = splitName(r.name), id = show(r);
     return `<li${r.key && landed[r.key] ? ' class="got"' : ''}><div class="nm"><b>${esc(name)}</b>${note ? `<small>${esc(note)}</small>` : ''}</div><div class="how">${howHTML(r.input, touch)}</div><span class="pts">${r.pts ? fmt(r.pts) : ''}</span>${id ? `<button type="button" class="see" data-see="${esc(id)}" aria-label="Show me: ${esc(name)}" title="Show me"></button>` : ''}</li>`;
   }).join('')}</ul>`).join('');
 }
 
 // where a trick is done, as its heading in the list says it: "Flips (in the air)" -> "in the air"
-const whereOf = (row, touch) => { const t = splitName(row.group).note; return t ? esc(touch ? touchInput(t[0].toLowerCase() + t.slice(1)) : t[0].toLowerCase() + t.slice(1)) : ''; };
+const whereOf = (row, touch) => { const t = splitName(row.group).note; return t ? esc((touch ? touchInput : keyed)(t[0].toLowerCase() + t.slice(1))) : ''; };
 /** The way through the book (path.js) on top of the list. row: the next trick's, null when the book is full; on: it is being learned now */
 export function pathHTML(parts, row, { touch = false, on = false, need = '' } = {}) {
   const part = row && parts.find((p) => p.left.some((t) => t === row.key)), bars = `<div class="pp">${parts.map((p) => `<span class="${p === part ? 'at' : ''}${p.left.length ? '' : ' got'}"><i style="width:${Math.round(p.n / p.all * 100)}%"></i><b>${esc(p.name)}</b><small>${p.n} of ${p.all}</small></span>`).join('')}</div>`;
@@ -35,4 +36,4 @@ export function pathHTML(parts, row, { touch = false, on = false, need = '' } = 
 /** What stands under the park's name while you learn one */
 export const learnHTML = (row, touch) => `<b>${esc(splitName(row.name).name)}</b><span>${howHTML(row.input, touch)}${whereOf(row, touch) ? ` <small>${whereOf(row, touch)}</small>` : ''}</span>`;
 
-export const keyListHTML = (touch) => (touch ? TOUCH_ROWS : KEY_ROWS).map(([k, v]) => `<div><kbd>${esc(k)}</kbd><span>${esc(v)}</span></div>`).join('');
+export const keyListHTML = (touch) => (touch ? TOUCH_ROWS : KEY_ROWS).map((r) => (touch ? r : r.map(keyed))).map(([k, v]) => `<div><kbd>${esc(k)}</kbd><span>${esc(v)}</span></div>`).join('');

@@ -64,6 +64,7 @@ for the full move book. Ride with **WASD** or the arrow keys, **Space** to ollie
 - `src/edit.js` a replay cut into shots, with seven cameras, slow motion and the shapes of the video · `src/studio.js` the editor's panel
 - `src/lessons.js` "Show me": every trick of the list done on the game's own physics by the keys the list names, as a film with its keys · `src/lessonview.js` the studio it is shown in
 - `src/pads.js` the phone's stick and buttons where you want them: sizes, sides, and no two on each other · `src/padroom.js` the page to drag them on · `src/buzz.js` what you feel: pops, landings, how far you lean on a rail
+- `src/keymap.js` your own keys: which real key is which of the game's, and every line that names one · `src/keyroom.js` the page to choose them on · `src/takenkeys.js` the keys a computer uses itself
 - `src/path.js` the way through the trick list: six parts from First days to Legend, and which trick comes next for you
 - `src/part.js` your part: the best lines at a park in one video, every cut and every landing on a beat of its song · `src/partroom.js` its panel
 - `src/soundscape.js` what you hear of a place and from where: traffic, surf, leaves, birds, crickets, an echo · `src/soundstage.js` plays it

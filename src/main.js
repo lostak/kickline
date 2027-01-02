@@ -26,6 +26,7 @@ import { bridgeRoads, thinPiers } from './bridges.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
 import { GoalCard, goalLine, comboTail, KEEP_OPEN } from './phonehud.js';
 import { Buzz, motor } from './buzz.js';
+import { setKeys, theKeys, cleanKeys, gameKey } from './keymap.js';
 import { msg, dress as sayPage, blurbFor, said, UNITS, unitsOf } from './controls.js';
 import { moveListHTML, keyListHTML, pathHTML, learnHTML, splitName } from './moveview.js';
 import { NEEDS, PART_XP, stageFor, isHere, standing as partsOf, nextOf, finished } from './path.js';
@@ -88,7 +89,7 @@ import { Lineup } from './lineup.js';
 import { portalName, policyFor, setLinkMaker, linkFor, inviteHash, portalSkaterName } from './portal.js';
 import { photoCredit } from './bakedphoto.js';
 import { CrazySDK } from './crazysdk.js';
-import { route, submitFor } from './keys.js';
+import { route, submitFor, isEditing } from './keys.js';
 import { keepTaps } from './taps.js';
 import { landing, facing } from './teleport.js';
 import { AreaMap } from './areamap.js';
@@ -224,6 +225,13 @@ if (!settings.weather) settings.weather = 'live';
 if (settings.traffic === undefined) settings.traffic = true;
 if (settings.saver === undefined) settings.saver = false;
 if (settings.buzz === undefined) settings.buzz = true;
+// ---- your own keys (keymap.js): a key is turned into the game's own before anybody hears it. Not while you type, nor with Ctrl; and a menu's Space stays Space
+setKeys(cleanKeys(settings.keys)); const heardAs = {};
+for (const type of ['keydown', 'keyup']) window.addEventListener(type, (e) => {
+  const real = e.code, to = theKeys(); let k = type === 'keyup' ? heardAs[real] || real : gameKey(to, real); if (type === 'keyup') delete heardAs[real]; else if (k === real) return;
+  if (type === 'keydown') { if (isEditing(e.target) || e.ctrlKey || e.metaKey || e.altKey || ((real === 'Space' || k === 'Space') && (anyModal() || (studio && studio.play) || (room && room.play)))) return; heardAs[real] = k; if (real === 'Space') e.preventDefault(); }
+  if (k !== real) { e.real = real; Object.defineProperty(e, 'code', { value: k, configurable: true }); }
+}, true);
 const buzz = new Buzz(motor(), () => isTouch && settings.buzz, () => !!settings.saver);         // what you feel in your hands (buzz.js)
 if (!settings.cityMood) settings.cityMood = APP ? 'golden' : 'dusk';   // Kickline City's light (render.setMood)      // real sun over real places (Dec 2026)
 if (settings.autoRes === undefined) settings.autoRes = true;
@@ -2461,6 +2469,14 @@ let padRoom = null, padsAt = null;
 function padsRoom() {
   return (padsAt = padsAt || import('./padroom.js').then((m) => (padRoom = new m.PadRoom({ kept: () => settings.pads, keep: (p) => { settings.pads = p; store.set('settings', settings); }, teaching: () => !!tut && !tut.done, still: () => g.view !== 'play' || !!g.replay || paused(), closed: () => { if (padRoom.back) open('settings'); } })))).catch(() => { padsAt = null; return null; });
 }
+// the page to choose them on, and what is printed on them here (a French W key says Z)
+let keyRoom = null, keyRoomAt = null, keyLabels = null;
+function keysChanged() { keys.clear(); dirOrder.length = 0; sayPage(document, CTL); renderKeys(); drawLearn(); renderTut(); if (maker.on) $('mkTip').textContent = (maker.job && maker.job.tip) || msg('buildTip', CTL); }
+if (!isTouch && navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.getLayoutMap().then((m) => { keyLabels = m; setKeys(theKeys(), m); keysChanged(); }).catch(() => { /* (not told inside another page) */ });
+for (const [id, from] of [['sKeys', 'settings'], ['hKeys', 'help']]) $(id).onclick = async () => {
+  try { const m = await (keyRoomAt = keyRoomAt || import('./keyroom.js')); keyRoom = keyRoom || new m.KeyRoom({ keys: theKeys, labels: () => keyLabels, keep: (to) => { settings.keys = to; store.set('settings', settings); setKeys(to); keysChanged(); }, closed: () => { if (keyRoom.back) open(keyRoom.back); } }); } catch { keyRoomAt = null; return toast('That did not load', 'bad'); }
+  if ($(from).classList.contains('hide')) return; closeAll(); keyRoom.back = from; keyRoom.open();
+};
 if (isTouch && settings.pads) padsRoom().then((r) => r && r.lay());
 for (const [id, from] of [['sPads', 'settings'], ['hPads', 'help']]) $(id).onclick = async () => { const r = await padsRoom(); if (!r) return toast('That did not load', 'bad'); if ($(from).classList.contains('hide')) return; closeAll(); r.back = from === 'settings'; r.open(); };
 function resize() { scene.resize(innerWidth, innerHeight); refit(); globe.resize(); }
@@ -2638,4 +2654,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { addTrick, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { addTrick, get keyRoom() { return keyRoom; }, theKeys, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

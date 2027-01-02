@@ -37,7 +37,7 @@ jobs:
           - build behind corners highwater lights river birds trains boats beach radio
           - story globe studio web
           - party mesh lobby lines gaps overtime opens locals
-          - portal clip appstart rivals hear lessons
+          - portal clip appstart rivals hear lessons keymap
           - regain hilltown ward packs tour part pads path
     env:
       TZ: UTC
