@@ -922,7 +922,7 @@ function followParty(pl) {
 function startSpot(sp, mode) {
   saveBest();
   if (story && story.on) story.leave();
-  stopReplay(); replays.clear(); street.clear(); takes.at(level); liner.stop(); liner.tape.clear(); bestHere = 0; $('clipChip').classList.add('hide');
+  stopReplay(); replays.clear(); street.clear(); if (takes.at(level)) shelved = fromBefore(level); liner.stop(); liner.tape.clear(); bestHere = 0; $('clipChip').classList.add('hide');
   if (g.hunt && (mode !== 'free' || (g.hunt.tour ? byHand() || g.hunt.tour !== level.key || !tourHere() : g.hunt.map !== sp.id))) g.hunt = null; const hunt = g.hunt;
   if (hunt && hunt.tour) { const T = tourHere(); hunt.line = T.line(hunt.L.line); hunt.from = T.from(hunt.L.from); }
   if (hunt) sp = { ...sp, start: hunt.from };
@@ -1759,7 +1759,7 @@ function cycleCam() {
 // The last few seconds ride again from a filmer's spot, trick airs at half speed. Physics waits.
 function startReplay() {
   if (g.replay) return stopReplay();
-  const clip = replays.clip();
+  const clip = replays.clip() || (takes.ready && takes.list[0].frames);      // (nothing skated yet today: your best line from before, and from there your part)
   if (!clip) return toast('Nothing to replay yet: skate a line first');
   $('rPart').textContent = `Your part · ${takes.list.length > PART.lines ? PART.lines : takes.list.length} lines`; $('rPart').classList.toggle('hide', !takes.ready);
   g.replay = new Playback(clip); film.reset(); replayWas = null; videoReady();
@@ -1785,7 +1785,8 @@ function replayFrame(dt) {
   scene.followShadow(frame.pos);
   // the cars and the people, and what the signals showed, as they were then
   if (r.cut) replayWas = null;      // (a part: another line from here on)
-  const st = (r.scene ? r.scene.take.street : street).at(r.t); if (st) { scene.drawTraffic(st.cars, dt); scene.drawPeople(st.folk, st.balls); scene.ago = Date.now() - st.now; sound.cars(loudness(st.cars, frame.pos)); }
+  const T = r.scene ? r.scene.take.street : street, st = T ? T.at(r.t) : { now: Date.now(), cars: [], folk: [], balls: [] }; if (st) {      // (a line of another visit: nobody knows who was in the street)
+    scene.drawTraffic(st.cars, dt); scene.drawPeople(st.folk, st.balls); scene.ago = Date.now() - st.now; sound.cars(loudness(st.cars, frame.pos)); }
   const hv = r.held ? 0 : Math.hypot(frame.vel.x, frame.vel.z);
   sound.roll((frame.grounded && !frame.grind && !(frame.bail > 0)) || frame.wallride ? hv * r.rate : 0);
   sound.wind(!r.held && !frame.grounded && !frame.grind ? Math.hypot(frame.vel.x, frame.vel.y, frame.vel.z) * r.rate : 0);
@@ -1836,6 +1837,21 @@ async function editReplay() {
 // the edit came to its end, filmed or not: the editor stays open, back at the top
 function filmed() { if (clipper && clipper.on) { clipper.stop(true); document.body.classList.remove('filming'); $('rSave').textContent = 'Save video'; cutter().layout(); } cutter().ended(); }
 $('rEdit').onclick = editReplay;
+// ---- the lines of other visits to this park (album.js): off the shelf when you come, back on to it with every one that is kept
+let album = null, shelved = null, shelving = 0;
+const shelf = () => (album = album || import('./album.js').then((m) => ({ ...m, box: new m.Album() })).catch((e) => { album = null; throw e; }));
+async function fromBefore(L) {
+  if (!L || !L.key) return;
+  try {
+    const M = await shelf(), list = await M.box.get(L.key), w = L.world; if (takes.here !== L) return;
+    for (const p of list) { const t = M.openTake(p, CallSheet); if (M.stillThere(t.frames, (x, z, y) => w.height(x, z, false, y))) takes.add(t); }
+    if (list.length && takes.ready && !store.get('kept', 0) && !(story && story.on)) { store.set('kept', 1); toast('Your best lines from last time are still here. Replay cuts them into a video', 'good', 3600); }
+  } catch { /* none kept, then */ }
+}
+function shelve() {
+  const L = level, had = shelved; clearTimeout(shelving); if (!L || !L.key) return;
+  shelving = setTimeout(async () => { await had; if (takes.here !== L) return; const list = takes.list.slice(); try { const M = await shelf(); for (const t of list) t.kept = t.kept || M.packTake(t); M.box.put(L.key, list.map((t) => t.kept)); } catch { /* this visit only */ } }, 1200);
+}
 // ---- your part: the best lines here in one video, on the beat (part.js, partroom.js, fetched then)
 let room = null, roomAt = null;
 const cutter = () => (room && room.on ? room : studio && studio.on ? studio : null);      // which of the two is open
@@ -2597,7 +2613,7 @@ function frame(now) {
       const bp = held ? s : blendPose(prevPose, s, stepClock.alpha);
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
-      const snap = snapRide(view, g.time); replays.push(snap); if (takes.due && takes.tick(g.time, () => replays.f, (a, b) => street.cut(a, b), sheet) && takes.list.length === PART.least && !prog.d.parts) { prog.d.parts = 1; toast(`${PART.least} good lines kept. Replay cuts them into a video`, 'good', 3600); } if (!held) liner.ride(snap, combo.tricks.length); if (duel) duel.ride(snap);            // the last few seconds, for an instant replay (Z) and a line to skate behind
+      const snap = snapRide(view, g.time); replays.push(snap); if (takes.due && takes.tick(g.time, () => replays.f, (a, b) => street.cut(a, b), sheet)) { shelve(); if (takes.list.length === PART.least && !store.get('parts', 0)) { store.set('parts', 1); toast(`${PART.least} good lines kept. Replay cuts them into a video`, 'good', 3600); } } if (!held) liner.ride(snap, combo.tricks.length); if (duel) duel.ride(snap);            // the last few seconds, for an instant replay (Z) and a line to skate behind
       maker.ride(g.time, s, combo.tricks.length > 0); hillTick(); banked(combo.tick(dt, s.grounded && !s.grind && s.bail <= 0 && !bombing()));
       if (!maker.on) updateLine(dt); tourAt();
       g.sessionT += dt;
