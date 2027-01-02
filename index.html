@@ -500,7 +500,7 @@ body.touch #meters{bottom:calc(190px + var(--sab));width:200px}
 .keys{font-size:15px}.keys>div{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:4px 14px;padding:8px 0;border-bottom:1px solid var(--line);align-items:start}.keys>div>*{overflow-wrap:break-word;min-width:0}
 .keys kbd{justify-self:start;font:700 13px/1.35 "Chakra Petch";background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:6px;padding:2px 8px}
 @media(max-width:560px){.keys>div{grid-template-columns:minmax(0,1fr)}}
-#help .glass>.row:last-child,#moves .glass>.row:last-child{position:sticky;bottom:-22px;margin:16px -22px -22px;padding:12px 22px 16px;background:#12152b;border-top:1px solid var(--line);z-index:1}
+#help .glass,#moves .glass{scroll-padding-bottom:96px}#help .glass>.row:last-child,#moves .glass>.row:last-child{position:sticky;bottom:-22px;margin:16px -22px -22px;padding:12px 22px 16px;background:#12152b;border-top:1px solid var(--line);z-index:1}
 @media(max-height:500px){#help .glass>.row:last-child,#moves .glass>.row:last-child{padding:6px 22px}}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .set>[hidden]{display:none!important}.set{display:grid;grid-template-columns:minmax(min-content,1fr) auto;grid-auto-flow:dense;gap:0 16px;align-items:center}

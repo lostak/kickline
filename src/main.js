@@ -1861,7 +1861,7 @@ $('rMap').onclick = () => { closeAll(); showGlobe(); };
 
 // ---------------- modals ----------------
 // (a sheet opens at its top: focusing the button at the end of a long one used to scroll it there)
-function open(id) { const m = $(id); m.classList.remove('hide'); const b = m.querySelector('button'), g = m.querySelector('.glass'); if (b) b.focus({ preventScroll: true }); if (g) g.scrollTop = 0; }
+function open(id) { const m = $(id); m.classList.remove('hide'); const b = [...m.querySelectorAll('button')].find((q) => q.offsetWidth), g = m.querySelector('.glass'); if (b) b.focus({ preventScroll: true }); if (g) g.scrollTop = 0; }
 function closeAll() { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); }
 function toggle(id) { $(id).classList.contains('hide') ? (closeAll(), open(id)) : closeAll(); }
 // A menu, a map or a card is open: you hang where you are, and carry on at the same speed when it closes
@@ -1893,7 +1893,7 @@ function taught(name, fresh) {
 if (window.ResizeObserver) new ResizeObserver(() => $('hud').style.setProperty('--tl', `${document.querySelector('#hud .tl').offsetHeight}px`)).observe(document.querySelector('#hud .tl'));        // (the timer on an upright phone stands below it)
 $('hLearn').onclick = () => open('moves');
 $('pathCard').onclick = (e) => {
-  const q = e.target.closest('button'); if (!q) return; if (q.dataset.see) return showMe(q.dataset.see); if (q.dataset.past) { past = q.dataset.past; const was = course.id === past, to = nextUp(); if (was) { past = ''; learnIt(to); } else drawPath(); return; }
+  const q = e.target.closest('button'); if (!q) return; if (q.dataset.see) return showMe(q.dataset.see); if (q.dataset.past) { past = q.dataset.past; const was = course.id === past, to = nextUp(); if (was) { past = ''; learnIt(to); } else drawPath(); const b = document.querySelector('#pathCard [data-past]'); if (b) b.focus({ preventScroll: true }); return; }
   past = ''; learnIt(q.dataset.learn || ''); if (course.id && g.view === 'play') closeAll();
 };
 async function showMe(id) {
