@@ -7,6 +7,10 @@
 # usage: emulator-check.sh <apk> <name> [quality] [spot] [urlextra]
 set -uo pipefail
 trap 'android/ci/stop-emulator.sh' EXIT   # never leave a hung emulator holding the step
+# the phone itself, not the app: a slow GitHub machine's emulator can stop answering for good (five times on
+# Jan 2 2027, always the software-drawn phone). Three unanswered questions in a row end the check at once, and
+# android.yml starts it once more on a fresh emulator. An app that died on a phone that still answers never gets that.
+alive() { for k in 1 2 3; do timeout 15 adb shell true 2>/dev/null && return 0; sleep 3; done; echo "the emulator itself is gone"; echo "EMU_GONE=1" >> "${GITHUB_ENV:-/dev/null}"; exit 1; }
 APK="$1"; NAME="${2:-default}"; Q="${3:-}"; SPOT="${4:-}"; EXTRA="${5:-}"
 S=android/build/shots; mkdir -p "$S"
 timeout 120 adb install -r "$APK" || exit 1
@@ -158,7 +162,7 @@ PY
 fi
 # other graphics chosen while you ride: the game goes on while they are made (the page does it by itself 130 s in)
 if [ "$NAME" = desert ]; then
-  for i in $(seq 1 70); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLGFX {.*}' > /tmp/gfx.txt; [ -s /tmp/gfx.txt ] && break; sleep 3; done
+  for i in $(seq 1 70); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLGFX {.*}' > /tmp/gfx.txt; [ -s /tmp/gfx.txt ] && break; [ $((i % 4)) != 0 ] || alive; sleep 3; done
   sleep 6; timeout 20 adb exec-out screencap -p > "$S/$NAME-medium.png" || true
   cat /tmp/gfx.txt
   python3 - /tmp/gfx.txt <<'PY' || { echo "FAIL: changing the graphics while playing"; ok=0; }
@@ -171,7 +175,7 @@ PY
 fi
 # the locals at that town's park: two on Low, their runs filmed on the phone itself
 if [ "$NAME" = desert ]; then
-  for i in $(seq 1 40); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLLOCAL {.*}' > /tmp/local.txt; [ -s /tmp/local.txt ] && break; sleep 3; done
+  for i in $(seq 1 40); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLLOCAL {.*}' > /tmp/local.txt; [ -s /tmp/local.txt ] && break; [ $((i % 4)) != 0 ] || alive; sleep 3; done
   cat /tmp/local.txt
   python3 - /tmp/local.txt <<'PY' || { echo "FAIL: the locals at the park"; ok=0; }
 import json, sys
@@ -255,4 +259,5 @@ PY
 fi
 # what the phone had to say about it, to the end: the log above stops before the last checks
 [ $ok = 1 ] || { echo "==== at the end, process $(timeout 10 adb shell pidof com.lostak.kickline)"; timeout 30 adb logcat -d 2>/dev/null | grep -iE "kickline|chromium|AndroidRuntime|lowmemorykiller|lmkd|am_kill|am_crash|ActivityManager: (Killing|Process)" | grep -v KLSTATE | tail -400; } >> "$L"
+[ $ok = 1 ] || alive
 [ $ok = 1 ] && echo "EMULATOR PLAY CHECK PASSED ($NAME)" || { echo "EMULATOR PLAY CHECK FAILED ($NAME)"; exit 1; }
