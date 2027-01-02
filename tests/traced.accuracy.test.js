@@ -4,10 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PLACES } from '../src/tracings.js';
-import { smooth, pairs, tracedAt, buildTraced, paintOf, RISE } from '../src/traced.js';
+import { smooth, pairs, tracedAt, buildTraced, paintOf, roomRound, RISE, ROUND } from '../src/traced.js';
 import { featureBox, featureHeight, polySdf, poolSdf, rim, rimSide, World } from '../src/world.js';
 import { rampFaces, isRamp, RAMP } from '../src/rampshape.js';
-import { makeFrame, pointInPoly } from '../src/geo.js';
+import { makeFrame, pointInPoly, polyArea } from '../src/geo.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
 import { assembleLevel } from '../src/place.js';
@@ -119,4 +119,18 @@ test('paint lies where the photo has it: whole pools, every other tile of a chec
 test('a deck you ride on is poured like the ground round it, a ledge is not', () => {
   const S = PLACES.flatMap((T) => buildTraced(T).solids), area = (P) => Math.abs(P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p.x * q.z - q.x * p.z; }, 0)) / 2;
   assert.ok(S.filter((q) => q.floor).length > 20 && S.filter((q) => !q.floor).length > 60); for (const q of S) assert.equal(!!q.floor, area(q.pts) > 5);
+});
+
+test('every pool has its deck all round, inside the park, also where the line on the map was drawn through it', () => {
+  const cross = (a, b, c, d) => { const o = (p, q, s) => (q.x - p.x) * (s.z - p.z) - (q.z - p.z) * (s.x - p.x); return o(a, b, c) * o(a, b, d) < -1e-9 && o(c, d, a) * o(c, d, b) < -1e-9; }; let grew = 0;
+  for (const P of PLACES) {
+    const L = level(P.id), T = tracedAt(L.frame), R = L.poly, n = R.length;
+    for (const q of P.parts) if (q.pool) for (const p of smooth(pairs(q.pool).map((v) => T.put(v.x, v.z)), true)) {
+      assert.ok(pointInPoly(p.x, p.z, R), `${P.id}: the lip at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`); let d = 1e9; for (let i = 0; i < n; i++) { const a = R[i], b = R[(i + 1) % n], dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1))); d = Math.min(d, Math.hypot(a.x + dx * t - p.x, a.z + dz * t - p.z)); }
+      assert.ok(d > ROUND * 0.55, `${P.id}: ${d.toFixed(2)} m of deck at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`);
+    }
+    for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) if (i || j < n - 1) assert.ok(!cross(R[i], R[i + 1], R[j], R[(j + 1) % n]), `${P.id}: the outline crosses itself`);
+    const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${P.id}.json`, import.meta.url)))), was = ringOf(d.park).map((p) => L.frame.toLocal(p.lat, p.lon)), more = polyArea(R) - polyArea(was); assert.ok(more > -0.5 && more < 60, `${P.id}: ${more} m2 more`); if (more > 1) grew++;
+  }
+  assert.ok(grew >= 5 && grew <= 12, String(grew)); const sq = [{ x: 0, z: 0 }, { x: 20, z: 0 }, { x: 20, z: 20 }, { x: 0, z: 20 }]; assert.equal(roomRound(sq, { parts: [{ pool: '8,8 12,8 12,12 8,12' }], put: (x, z) => ({ x, z }) }).length, 4);
 });

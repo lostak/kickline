@@ -18,10 +18,14 @@ export const TRICKS = {
   'denver': ['Hardflip', 'Varial Kickflip', 'Method Air', 'Double Kickflip', 'Stalefish Grab'],
   'jamail': ['5-0 Grind', 'Pop Shove-it', 'Kickflip', 'Tre Flip', 'Heelflip'],
   'louisville': ['Air 180', 'Nosegrind', 'Smith Grind', 'Boardslide', 'Hardflip'],
+  'lauridsen': ['Kickflip', 'Manual', '50-50 Grind', 'Air 180', 'Heelflip'],
   'kona': ['360', 'Indy Grab', 'Melon Grab', '180 Kickflip', '5-0 Grind'],
   'pier62': ['Heelflip', '50-50 Grind', 'Manual', 'Impossible', 'Air 180'],
   'livi': ['Varial Kickflip', 'Method Air', 'Double Kickflip', 'Stalefish Grab', 'Indy Grab'],
   'bordeaux': ['Pop Shove-it', 'Kickflip', 'Tre Flip', 'Heelflip', '50-50 Grind'],
+  'prado': ['360', 'Indy Grab', 'Method Air', 'Impossible', '180 Kickflip'],
+  'madridrio': ['Tre Flip', 'Melon Grab', '5-0 Grind', 'Hardflip', 'Pop Shove-it'],
+  'faelled': ['Smith Grind', 'Stalefish Grab', 'Varial Kickflip', 'Double Kickflip', 'Nosegrind'],
   'malmo': ['Nosegrind', 'Smith Grind', 'Hardflip', 'Varial Kickflip', 'Method Air'],
   'suvilahti': ['360', 'Melon Grab', '180 Kickflip', 'Pop Shove-it', 'Kickflip'],
   'taghazout': ['50-50 Grind', 'Manual', 'Impossible', 'Air 180', 'Nosegrind'],
@@ -34,7 +38,7 @@ export const TRICKS = {
 };
 export const SCORE = [6000, 14000], COMBO = [3, 5];
 export const PLACES = [...MAPS, ...STOPS.map((q) => q.id)];
-const deal = (round) => { const r = rng((round + 5935) * 48271), a = [...PLACES]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const deal = (round) => { const r = rng((round + 30657) * 48271), a = [...PLACES]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 /** The Daily of a day from SHARED on, or null before it. real: it is at a real park (skatePlace), not a built-in map */
 export function everyDaily(key) {
   const number = dayNumber(key), n = number - dayNumber(SHARED), L = PLACES.length; if (!(n >= 0)) return null;

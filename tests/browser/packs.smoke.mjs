@@ -23,7 +23,7 @@ try {
   await page.route('**/*', (rt) => { const u = rt.request().url(); if (u.startsWith(origin) || u.startsWith('blob:') || u.startsWith('data:')) return rt.continue(); if (!u.includes('fonts.g')) asked.push(u); return rt.abort(); });
   await page.addInitScript(() => { localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'medium', appQ: 4, autoRes: false, weather: 'clear', realSun: false })); });
   await page.goto(`${origin}/?app=android`); await page.waitForFunction(() => window.__kickline, null, { timeout: 120000 });
-  const list = page.locator('#specialList .sec', { hasText: 'Real parks' }).locator('xpath=following-sibling::*[1]'); await list.waitFor(); assert.equal(await list.locator("button").count(), 22);
+  const list = page.locator('#specialList .sec', { hasText: 'Real parks' }).locator('xpath=following-sibling::*[1]'); await list.waitFor(); assert.equal(await list.locator("button").count(), 26);
   const said = await list.locator('xpath=following-sibling::p[1]').textContent(); assert.match(said, /OpenStreetMap/); assert.match(await list.locator('[data-id=venice]').textContent(), /Venice.*Real layout/);
   await list.locator('[data-id=venice]').scrollIntoViewIfNeeded(); await list.locator('[data-id=venice]').click();
   await page.waitForFunction(() => { const k = window.__kickline; return k.g.view === 'play' && k.level.key === 'venice' && k.level.geo.surround && k.scene.L.getObjectByName('hills'); }, null, { timeout: 120000 }).catch(async (e) => { throw new Error('Venice did not open: ' + await page.evaluate(() => document.getElementById('lStep').textContent + ' ' + window.__kickline.g.view) + e.message); });

@@ -8,7 +8,7 @@ import { passHTML, stampDay, stampSVG, stampSlip, tourCard } from '../src/tourui
 const ids = STOPS.map((q) => q.id), traced = (id) => PLACES.find((p) => p.id === id), spot = (l, i) => ({ x: l[i], y: l[i + 1], z: l[i + 2] });
 
 test('every real park is a stop, once, with a name and a hint of its own, and its parts are parts of that park', () => {
-  assert.deepEqual([...ids].sort(), [...PARKS].sort()); assert.deepEqual([...ids].sort(), PLACES.map((p) => p.id).sort()); assert.equal(TOTAL, 22);
+  assert.deepEqual([...ids].sort(), [...PARKS].sort()); assert.deepEqual([...ids].sort(), PLACES.map((p) => p.id).sort()); assert.equal(TOTAL, 26);
   assert.equal(new Set(STOPS.map((q) => q.name)).size, TOTAL); assert.equal(new Set(STOPS.map((q) => q.place)).size, TOTAL);
   for (const q of STOPS) {
     assert.ok(featured(q.id), q.id); assert.ok(!/[<>&"]/.test(q.name + q.hint + q.place), q.id); assert.ok(q.hint.length <= 60, `${q.id}: a hint fits its line`); assert.ok(q.over || (q.from && q.to), q.id);
@@ -49,14 +49,14 @@ test('the passport: a stamp once, with its first day, joined with the one on you
   for (const [id, d] of [['burnside', '2027-01-02'], ['denver', 'today'], ['denver', undefined]]) assert.equal(p.stamp(id, d), false); assert.equal(p.stat('stamps'), 1);
   const o = new Progress(); o.stamp('venice', '2026-12-30'); o.stamp('bondi', '2027-01-03'); const m = mergeProgress(p.d, { ...o.d, tour: { ...o.d.tour, moon: '2027-01-01', kona: 7, livi: '<b>' } }); assert.deepEqual(m.tour, { venice: '2026-12-30', bondi: '2027-01-03' }); assert.deepEqual(mergeProgress(o.d, p.d).tour, m.tour, 'either way round');
   const old = freshProgress(); delete old.tour; assert.deepEqual(mergeProgress(old, m).tour, m.tour, 'progress saved before there was a tour'); assert.deepEqual(joined(null, undefined), {});
-  let S = standing(m.tour); assert.deepEqual([S.got, S.total, S.next.id, S.day('bondi'), S.day('kona')], [2, 22, 'stoner', '2027-01-03', '']);
-  for (const id of ids) p.stamp(id, '2027-02-01'); S = standing(p.d.tour); assert.deepEqual([S.got, S.next], [22, null]);
+  let S = standing(m.tour); assert.deepEqual([S.got, S.total, S.next.id, S.day('bondi'), S.day('kona')], [2, 26, 'stoner', '2027-01-03', '']);
+  for (const id of ids) p.stamp(id, '2027-02-01'); S = standing(p.d.tour); assert.deepEqual([S.got, S.next], [26, null]);
   const A = ACHIEVEMENTS.filter((a) => a.id.startsWith('tour-')); assert.equal(A.length, 3); p.check(); for (const a of A) assert.ok(p.has(a.id), a.id); for (const g of ['deck-passport', 'wheels-jetlag']) { assert.ok(p.unlocked(GEAR.find((x) => x.id === g)), g); assert.ok(!new Progress().unlocked(GEAR.find((x) => x.id === g))); }
 });
 test('what you read: the next stop, a stamp with its day for what you have, a hint for what you have not', () => {
-  const S = standing({ venice: '2027-01-02', bondi: '2026-12-09' }), html = passHTML(S, (id) => featured(id).name, (id) => (id === 'venice' ? 2 : 0)); assert.equal(html.split('data-stamp=').length - 1, 22); assert.equal(html.split('<svg').length - 1, 2); assert.ok(html.includes('02 JAN 2027') && html.includes('09 DEC 2026') && html.includes('★★☆')); assert.equal(html.split(' next"').length - 1, 1);
-  assert.ok(html.includes(stopOf('kona').hint) && !html.includes(stopOf('venice').hint)); assert.ok(tourCard(S).includes('West LA') && tourCard(S).includes('2 of 22') && tourCard(S).includes('data-stamp="stoner"')); assert.ok(tourCard(standing()).includes('Start the tour')); assert.ok(!tourCard(standing(Object.fromEntries(ids.map((id) => [id, '2027-01-02'])))).includes('data-stamp'));
+  const S = standing({ venice: '2027-01-02', bondi: '2026-12-09' }), html = passHTML(S, (id) => featured(id).name, (id) => (id === 'venice' ? 2 : 0)); assert.equal(html.split('data-stamp=').length - 1, 26); assert.equal(html.split('<svg').length - 1, 2); assert.ok(html.includes('02 JAN 2027') && html.includes('09 DEC 2026') && html.includes('★★☆')); assert.equal(html.split(' next"').length - 1, 1);
+  assert.ok(html.includes(stopOf('kona').hint) && !html.includes(stopOf('venice').hint)); assert.ok(tourCard(S).includes('West LA') && tourCard(S).includes('2 of 26') && tourCard(S).includes('data-stamp="stoner"')); assert.ok(tourCard(standing()).includes('Start the tour')); assert.ok(!tourCard(standing(Object.fromEntries(ids.map((id) => [id, '2027-01-02'])))).includes('data-stamp'));
   assert.equal(stampDay('2027-11-30'), '30 NOV 2027'); assert.equal(stampDay('x'), ''); assert.equal(stampSVG('moon', '2027-01-01'), ''); for (const id of ids) { const v = stampSVG(id, '2027-01-02'); assert.ok(v.split('<path').length > 2 && !/NaN|undefined/.test(v), id); }
-  const slip = stampSlip(stopOf('venice'), S, '2027-01-02'); assert.match(slip, /Venice Beach · 2 of 22/); assert.ok(slip.includes('02 JAN 2027') && slip.includes(`data-stamp="${S.next.id}">Next stop: ${S.next.place}<`), slip.slice(-200)); assert.match(stampSlip(stopOf('venice'), { got: 22 }, '2027-01-02'), /All 22 stamps.*data-pass/);
+  const slip = stampSlip(stopOf('venice'), S, '2027-01-02'); assert.match(slip, /Venice Beach · 2 of 26/); assert.ok(slip.includes('02 JAN 2027') && slip.includes(`data-stamp="${S.next.id}">Next stop: ${S.next.place}<`), slip.slice(-200)); assert.match(stampSlip(stopOf('venice'), { got: 26 }, '2027-01-02'), /All 26 stamps.*data-pass/);
   const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8'); for (const id of ['tourCard', 'passport', 'passList', 'tTour']) assert.ok(page.includes(`id="${id}"`), id);
 });

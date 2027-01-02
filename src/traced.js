@@ -40,6 +40,27 @@ export function tracedAt(frame) {
   return null;
 }
 
+// a pool needs this much concrete round its coping, m
+export const ROUND = 1.1;
+const near = (P, p) => { let best = null; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1))), x = a.x + dx * t, z = a.z + dz * t, d = Math.hypot(p.x - x, p.z - z); if (!best || d < best.d) best = { d, i, t, x, z }; } return best; };
+const signed = (P) => P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p.x * q.z - q.x * p.z; }, 0), inside = (P, p) => { let on = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i].z > p.z) !== (P[j].z > p.z) && p.x < ((P[j].x - P[i].x) * (p.z - P[i].z)) / (P[j].z - P[i].z) + P[i].x) on = !on; return on; };
+/** The park's outline on the map, let out where a pool comes up to it or over it (somebody drew the line by eye), so that there is a deck all round. */
+export function roomRound(ring, T) {
+  let R = ring.filter((p, i) => { const q = ring[(i + 1) % ring.length]; return Math.hypot(p.x - q.x, p.z - q.z) > 1e-3; }); if (R.length < 3) return ring; if (signed(R) < 0) R.reverse();
+  for (const q of T.parts) {
+    if (!q.pool) continue; const line = smooth(pairs(q.pool).map((p) => T.put(p.x, p.z)), true), n = line.length; if (signed(line) < 0) line.reverse(); if (!line.some((p) => inside(R, p))) continue;
+    // the rim of that deck, going the way the outline goes, without the loops it makes in a cape
+    const deck = line.map((p, i) => { const a = line[(i + n - 1) % n], b = line[(i + 1) % n], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { x: p.x + ((b.z - a.z) / l) * ROUND, z: p.z - ((b.x - a.x) / l) * ROUND }; }).filter((p) => !inside(line, p) && near(line, p).d > ROUND * 0.9);
+    const m = deck.length, out = deck.map((p) => !inside(R, p)), first = out.findIndex((v, i) => v && !out[(i + m - 1) % m]); if (first < 0) continue;
+    for (let k = 0; k < m;) {
+      const i = (first + k) % m; if (!out[i]) { k++; continue; } const run = []; while (k < m && out[(first + k) % m]) run.push(deck[(first + k++) % m]); if (run.every((p) => inside(R, p) || near(R, p).d < 0.02)) continue;
+      const a = near(R, run[0]), b = near(R, run[run.length - 1]), N = R.length, keep = []; if (a.i === b.i && a.t <= b.t) { for (let j = 1; j <= N; j++) keep.push(R[(b.i + j) % N]); } else for (let j = 1; ; j++) { const v = (b.i + j) % N; keep.push(R[v]); if (v === a.i || j > N) break; }
+      R = [...keep, { x: a.x, z: a.z }, ...run, { x: b.x, z: b.z }];
+    }
+  }
+  return R;
+}
+
 /** The paint of a traced park as shapes in its frame: [{ c, pts }], one over the other. */
 export function paintOf(T) {
   const { put = (x, z) => ({ x, z }) } = T, out = [], pools = T.parts.filter((q) => q.pool), add = (c, pts) => out.push({ c, pts: pts.map((p) => put(p.x, p.z)) });

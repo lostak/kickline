@@ -22,7 +22,7 @@ jobs:
         run: npm test
       - name: Bundle builds (every import in src/main.js resolves)
         run: npm run build
-  # every page test of `npm run test:browser`, on six machines at once (tests/ci.test.js: none is left out): on GitHub's slowest one a group of ten ran out of its time
+  # every page test of `npm run test:browser`, on seven machines at once (tests/ci.test.js: none is left out): on GitHub's slowest one a group of nine or ten ran out of its time
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -35,7 +35,8 @@ jobs:
           - build behind corners highwater lights river birds trains boats beach radio
           - story globe studio
           - party mesh lobby lines gaps overtime locals
-          - portal clip appstart rivals regain hilltown ward packs tour
+          - portal clip appstart rivals
+          - regain hilltown ward packs tour
     env:
       TZ: UTC
     steps:

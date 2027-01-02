@@ -50,7 +50,7 @@ import { searchTrees, pixelReader, makeBlocker } from './canopy.js';
 import { drivesLeft } from './drive.js';
 import { crossingsOf, gatesOf, keepsLeft, trainsAt, waitsOf } from './trainlines.js';
 import { findStart, goodStart } from './startspot.js';
-import { tracedAt } from './traced.js';
+import { roomRound, tracedAt } from './traced.js';
 import { styleAt } from './plaza.js';
 import { mixAt } from './carkinds.js';
 import { nearWay } from './townways.js';
@@ -171,6 +171,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   if (moved) { const w = moved.w / 2, d = moved.d / 2; poly = [[-w, -d], [w, -d], [w, d], [-w, d]].map(([x, z]) => ({ x: x + moved.x, z: z + moved.z })); lidar = null; }
   // under a building: its floor goes on to the walls, with no lawn in the corners
   if (footprintReal && around.some((el) => { const t = el.tags || {}; if (!t.building || t.building === 'no' || t.building === 'roof' || `${el.type}/${el.id}` === id) return false; const p = ringOf(el).map((q) => frame.toLocal(q.lat, q.lon)); return p.length > 2 && pointInPoly(0, 0, p) && !!undercroft({ pts: p, h: 99 }, poly); })) poly = hullOf(poly);
+  const traced = tracedAt(frame); if (traced && footprintReal && !moved) poly = roomRound(poly, traced);
   const rect = inscribedRect(poly);
   const seed = hashStr(id || `${lat.toFixed(5)},${lon.toFixed(5)}`);
 
@@ -238,7 +239,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     mapped.push({ kind, pts, tags: el.tags, area: pts.length > 2 ? polyArea(pts) : 0, incline: el.tags.incline, height: parseFloat(el.tags.height) || undefined });
   }
   const equipment = equipmentFromTags(parkTags);
-  const traced = tracedAt(frame); if (traced) surf = null;
+  if (traced) surf = null;
   const park = buildPark({ traced, seed, rect, mapped, equipment, blocked, lidarRelief, style: styleAt(lat, lon) });
 
   // buildings become solid walls, trees are scenery
