@@ -27,7 +27,7 @@ async function overpass(q, tries = 4) {
   for (let attempt = 0; attempt < tries; attempt++) {
     const k = (first + attempt) % MIRRORS.length, url = MIRRORS[k];
     try {
-      const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'kickline-bake/1.0 (github.com/lostak/kickline)' }, signal: AbortSignal.timeout(90000) });
+      const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'park-bake/1.0' }, signal: AbortSignal.timeout(90000) });
       if (res.ok) { const j = await res.json(); first = k; return j; }
       console.log(`  ${url} -> ${res.status}`);
     } catch (e) { console.log(`  ${url} -> ${e.message}`); }

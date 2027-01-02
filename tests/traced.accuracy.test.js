@@ -80,7 +80,7 @@ test('pools are as deep as traced, never run into one another, and the floor is 
     });
     // steps are an ollie high, each of them
     for (const q of T.parts) if (q.steps && !q.h) near(RISE, 0.155, 0.03, 'a step');
-    assert.ok(w.rails.length > 1, T.id);
+    assert.ok(w.rails.length >= Math.min(2, T.parts.length), T.id);      // (the oldest ones are one long run and nothing else)
   }
 });
 

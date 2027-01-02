@@ -12,6 +12,7 @@ const FROM = {
   louisville: ['USW00093821', 2024], kona: ['USW00053860', 2024], pier62: ['USW00094728', 2024], livi: ['UKE00105888', 2024], bordeaux: ['FR000007510', 2021], malmo: ['SWE00137494', 2023], suvilahti: ['FIE00142080', 2024], taghazout: ['MOM00060220', 2020, ['MOM00060220', 2025]],
   '7hills': ['JOM00040265', 2019], komazawa: ['JA000047662', 2019, ['JA000047670', 2025]], monster: ['ASN00066124', 2024], bondi: ['ASN00066037', 2023], riverslide: ['ASN00086038', 2020], prado: ['FR000007650', 2023], faelled: ['SWE00137534', 2023], madridrio: ['SPE00120296', 2023], lauridsen: ['USW00014933', 2024], rom: ['UKE00107650', 2024], plainpalais: ['SZ000008440', 2024], petrusse: ['GME00127246', 2024], cunningham: ['USW00023293', 2024], vicpark: ['NZM00093110', 2022, ['NZM00093110', 2025]],
   potrero: ['USW00023272', 2022], encinitas: ['USW00003177', 2021], marbella: ['SPE00155991', 2023], maroubra: ['ASN00066037', 2024], eastcoast: ['SNM00048698', 2015], wanaka: ['GSOD:93831099999', 2023], reyes: ['CIM00085577', 2019], maloof: ['SF000068438', 2016],
+  etnies: ['USW00093184', 2023], garvanza: ['USW00093134', 2023], derby: ['USW00023277', 2023], stockwell: ['UKE00107650', 2023], saughton: ['UKE00105888', 2023], seylynn: ['CAN01108446', 2023], mellow: ['GME00127930', 2023],
 };
 const TMP = process.env.GHCN || '/tmp/ghcn'; mkdirSync(TMP, { recursive: true });
 const days = Array.from({ length: 366 }, (_, i) => new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(5, 10).replace('-', ''));

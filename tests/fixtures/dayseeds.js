@@ -37,5 +37,7 @@ export const SEEDS = {
   'eastcoast': {"360":[1],"Impossible":[1],"Melon Grab":[1],"Double Kickflip":[1],"50-50 Grind":[1]},
   'wanaka': {"Nosegrind":[2,3,6],"Indy Grab":[1],"Heelflip":[1],"Air 180":[2,4],"Tre Flip":[1]},
   'reyes': {"Stalefish Grab":[1,4,7],"Hardflip":[1,2],"Manual":[1,4],"Smith Grind":[1,2],"Pop Shove-it":[1,2,7]},
+  'seylynn': {"Kickflip":[1,2],"Melon Grab":[1,2],"Varial Kickflip":[1,4],"360":[1,2],"Impossible":[1,2]},
+  'mellow': {"Smith Grind":[1,2],"Heelflip":[1],"Method Air":[1,2],"Hardflip":[1,2],"Pop Shove-it":[1]},
   'maloof': {"Heelflip":[1],"180 Kickflip":[1,2],"Impossible":[1],"Kickflip":[1],"5-0 Grind":[1,3]},
 };
