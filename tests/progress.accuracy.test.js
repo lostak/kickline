@@ -2,6 +2,7 @@
 // what each game event counts, achievement boundaries, and merging device + account saves.
 // Level maths by hand: XP from level n to n+1 is 150 + 90(n − 1), so reaching level n takes
 // 150(n − 1) + 45(n − 1)(n − 2) in total: L2 150, L3 390, L5 1,140, L10 4,590, L39 68,970, L40 72,540.
+import { CITY } from '../src/contest.js';
 import { MAPS as OVER_MAPS, STARS } from '../src/overtime.js';
 import { GAPS, GAP_MAPS } from '../src/gaps.js';
 import { STOPS } from '../src/tour.js';
@@ -87,6 +88,7 @@ test('achievement boundaries: goal − 1 does not earn it, the goal does (every 
     else if (k === 'medals') for (const q of STOPS.slice(0, v)) p.d.opens[q.id] = [3, 70];
     else if (k === 'rankTop') p.d.opens = Object.fromEntries(STOPS.slice(0, v > 4 ? (v > 10 ? 10 : 9) : v > 3 ? 8 : 1).map((q) => [q.id, [v > 4 ? 1 : 4, 70]]));
     else if (k === 'titles') p.d.finals = v ? { '2027-01': [1, 80] } : {};
+    else if (k === 'cityMedals' || k === 'cityGolds') for (const id of CITY.slice(0, v)) p.d.opens[id] = [k === 'cityGolds' ? 1 : 3, 50];
     else if (k === 'golds') for (const q of STOPS.slice(0, v)) p.d.opens[q.id] = [1, 80];
     else if (k === 'gaps') { let n = v; for (const m of GAP_MAPS) for (const q of GAPS[m]) if (n-- > 0) (p.d.gaps[m] = p.d.gaps[m] || []).push(q.id); }
     else if (k === 'rivals') p.d.rivals = Object.fromEntries(RIVALS.slice(0, v).map((r) => [r.id, 1]));
@@ -194,6 +196,6 @@ test('gear catalogue: every slot has a starter, level gear sits within 1..40, de
   for (const slot of SLOTS) assert.ok(GEAR.some((g) => g.slot === slot && g.unlock.level === 1), slot);
   for (const g of GEAR) if (g.unlock.level) assert.ok(g.unlock.level >= 1 && g.unlock.level <= MAX_LEVEL, g.id);
   for (const slot of SLOTS) assert.equal(gearById(DEFAULT_LOOK[slot]).unlock.level, 1, slot);
-  const stats = new Set([...Object.keys(freshProgress().stats), 'parks', 'stars', 'fullParks', 'pockets', 'owned', 'book', 'circuit', 'rivals', 'gaps', 'overtime', 'stamps', 'medals', 'golds', 'rankTop', 'titles']);
+  const stats = new Set([...Object.keys(freshProgress().stats), 'parks', 'stars', 'fullParks', 'pockets', 'owned', 'book', 'circuit', 'rivals', 'gaps', 'overtime', 'stamps', 'medals', 'golds', 'cityMedals', 'cityGolds', 'rankTop', 'titles']);
   for (const a of ACHIEVEMENTS) assert.ok(stats.has(a.stat), `${a.id} tracks unknown stat ${a.stat}`);
 });

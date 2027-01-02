@@ -45,7 +45,7 @@ import { GAPS, GAP_MAPS, CITY_GAPS, cleared as gapsOver, gapAt, standing as gapS
 import { gapCard, gapList, gapSays, gapsOnMap } from './gapui.js';
 import { Overtime, standing as overStanding, nameOf as overName, MAPS as OVER_MAPS, clockText, CAP } from './overtime.js';
 import { overCard, overList, overResult, clockFace, runLines, runMini } from './overtimeui.js';
-import { Open, RUNS, Runs, SECS, nameOf as openName, standing as openStanding } from './contest.js';
+import { Open, isCity, isOpen, RUNS, Runs, SECS, nameOf as openName, standing as openStanding } from './contest.js';
 import { openCard, openClock, openLines, openList, openMini, openResult, rankTable } from './contestui.js';
 import { Final, climbed, finalAt, finalNow, rankOf } from './ranking.js';
 import { cardHTML, listHTML, resultText, starRow, goalsHTML } from './circuitui.js';
@@ -75,7 +75,7 @@ import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
 import { Birds, birdMax, BIRDS } from './birds.js';
 import { footNet, pavement, People, bump } from './people.js';
-import { Hangout, HANG } from './hangout.js';
+import { Hangout, HANG, STANDS_FULL, sitters } from './hangout.js';
 import { makeBlocker } from './canopy.js';
 import { corners as footprint, dressSolids } from './dressing.js';
 import { seedFor, mixAt } from './carkinds.js';
@@ -605,12 +605,12 @@ function endOver() {
 }
 // The Opens (contest.js): three judged runs against seven rivals, at the parks of the World Tour
 const openNow = () => openStanding(prog.d.opens), finalIs = () => finalNow(prog.d.opens, prog.d.finals, dayKey());
-function playOpen(id, month = '') { const no = g.view === 'play' && notNow(); if (!stopOf(id)) return; if (no) return toast(no); closeAll(); g.hunt = null; g.finale = month; if (g.view === 'play' && level && level.key === id) return startSpot(level.spot, 'open'); return skatePlace(trip(featured(id)), 'open'); }
+function playOpen(id, month = '') { const no = g.view === 'play' && notNow(); if (!isOpen(id)) return; if (no) return toast(no); closeAll(); g.hunt = null; g.finale = month; if (isCity(id)) return openCity(id, 'open'); if (g.view === 'play' && level && level.key === id) return startSpot(level.spot, 'open'); return skatePlace(trip(featured(id)), 'open'); }
 // The Final of the month (ranking.js): in its city, for the best eight of the ranking
 function playFinal() { const F = finalIs(); if (!F.month || !F.in) return showOpens(); playOpen(F.park, F.month); }
 function showOpens() { $('openList').innerHTML = rankTable(finalIs()) + openList(openNow()); open('opens'); }
 document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-open],[data-opens],[data-final]'); if (!b) return; if ('final' in b.dataset) playFinal(); else if (b.dataset.open) playOpen(b.dataset.open); else showOpens(); });
-$('tOpen').onclick = () => { toolSheet(false); if (watch.on) endWatch(); if (g.view === 'play' && tourHere()) playOpen(level.key); else showOpens(); };
+$('tOpen').onclick = () => { toolSheet(false); if (watch.on) endWatch(); if (g.view === 'play' && (tourHere() || (level.key === 'city' && isCity(level.spot.id)))) playOpen(placeKey()); else showOpens(); };
 function openTick(dt) {
   const O = g.open, R = O.run; if (R.over) return; const sec = Math.ceil(R.left), what = R.tick(dt, combo.tricks.length > 0 || !s.grounded || !!s.grind || !!s.lip || !!s.manual);
   if (what === 'over') return endRun(); if (what === 'horn') { toast('Time! Land it', 'bad', 2400); sound.count(true); } else if (R.left > 0 && R.left < 5 && Math.ceil(R.left) < sec) sound.count(false);
@@ -633,7 +633,7 @@ function endRun() {
   if (O.done) { const first = O.month ? prog.finaled(O.month, O.place, O.best) : prog.opened(O.id, O.place, O.best); saveProgress(); syncProgress(); progTick(0); if (O.place === 1) sound.goal(); if (first && O.place <= 3) cg.happytime(); }
   const rose = O.done && !O.month ? climbed(was, rankOf(prog.d.opens)) : ''; $('rTitle').textContent = `${O.title} · ${O.done ? (O.month ? stopOf(O.id).place : 'final') : `run ${O.n} of ${RUNS}`}`; $('rScore').textContent = O.run.score.toFixed(1); $('rBody').innerHTML = openResult(O, had, rose); $('rShare').classList.add('hide'); $('rCopy').classList.add('hide');
   if (fans) { const k = Math.min(1, O.run.score / 80); if (k > 0.15) { fans.cheer(k, s.pos); sound.crowd(k); } }
-  const S = openNow(), to = O.done && O.place <= 3 && S.next !== O.id ? S.next : ''; resultNext('open', to, to && openName(to)); if (!O.done) { $('rAgain').textContent = `Start run ${O.n + 1}`; $('rAgain').classList.add('go'); } open('result'); if (O.done) portalBreak();
+  const all = openNow(), S = isCity(O.id) ? all.city : all, to = O.done && O.place <= 3 && S.next !== O.id ? S.next : ''; resultNext('open', to, to && openName(to)); if (!O.done) { $('rAgain').textContent = `Start run ${O.n + 1}`; $('rAgain').classList.add('go'); } open('result'); if (O.done) portalBreak();
 }
 // the button to what comes next on the card after a run. kind: 'stop' | 'rival' | 'over' | 'open'; to: which, or nothing to hide it
 function resultNext(kind, to, text) { const b = $('rNext'); for (const k of ['stop', 'rival', 'over', 'open']) delete b.dataset[k]; $('rAgain').textContent = 'Skate again'; $('rAgain').classList.remove('go'); b.classList.toggle('hide', !to); if (to) { b.dataset[kind] = to; b.textContent = text; } }
@@ -708,7 +708,7 @@ function renderPanel() {
   if (home) {
     const c = stopAt(circuitNow().next), r = rivalAt(rivalsNow().next), o = overNow(), G = gapsNow();
     home.draw({ real: FEATURED.filter((f) => packed(f.id)), city: cityList, best: stats.best, been: prog.d.parks, stamp: tourNow().day, last: store.get('last', ''), day: Math.floor(Date.now() / 86400000), text: (b) => blurbFor(b, CTL), credit: APP_CREDIT, foot: appFoot,
-      next: { dailyCard: daily.spotId, circuitCard: c && c.spotId, rivalCard: r && r.map, tourCard: (tourNow().next || {}).id, overCard: o.next || o.where, openCard: openNow().next, gapCard: GAP_MAPS.find((m) => G.at(m).length < GAPS[m].length) } });
+      next: { dailyCard: daily.spotId, circuitCard: c && c.spotId, rivalCard: r && r.map, tourCard: (tourNow().next || {}).id, overCard: o.next || o.where, openCard: openNow().offer, gapCard: GAP_MAPS.find((m) => G.at(m).length < GAPS[m].length) } });
   } else $('specialList').innerHTML = `<div class="cts">${cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('')}</div>`;
   storyCard(); drawSaver(); builtList();
   document.querySelectorAll('[data-city]').forEach((b) => { b.onclick = () => { g.hunt = null; openCity(b.dataset.city); }; });
@@ -948,7 +948,7 @@ function startSpot(sp, mode) {
   if (mode !== 'daily') g.stop = 0;
   const stop = g.stop ? stopAt(g.stop) : null, got = stop ? prog.d.circuit[stop.stop] || [] : [];
   g.daily = mode === 'daily' ? { ch: stop || daily, stop, had: got.length, done: Object.fromEntries(got.map((id) => [id, true])), t: SESSION_SECONDS, over: false } : null;
-  g.over = mode === 'over' ? { run: new Overtime(), had: prog.d.overtime[placeKey()] || 0 } : null; if (mode === 'open') { if (g.open && g.open.id === level.key && !g.open.done && g.open.run.over) g.open.next(); else g.open = g.finale && finalAt(g.finale) === level.key ? new Final(g.finale, prog.d.opens) : new Open(level.key); if (!g.open.month) g.finale = ''; g.open.cls = g.open.lines = g.open.mini = null; } else g.open = null;
+  g.over = mode === 'over' ? { run: new Overtime(), had: prog.d.overtime[placeKey()] || 0 } : null; if (mode === 'open') { if (g.open && g.open.id === placeKey() && !g.open.done && g.open.run.over) g.open.next(); else g.open = g.finale && finalAt(g.finale) === level.key ? new Final(g.finale, prog.d.opens) : new Open(placeKey()); if (!g.open.month) g.finale = ''; g.open.cls = g.open.lines = g.open.mini = null; } else g.open = null;
   $('timer').className = 'num'; $('otPop').className = ''; $('hCenter').classList.toggle('ot', !!g.over || !!g.open);
   g.recap = { t0: performance.now(), xp: prog.xp, stars: prog.stat('stars'), name: sp.name || level.name };
   g.park = null;
@@ -974,7 +974,7 @@ function startSpot(sp, mode) {
   $('touch').classList.toggle('hide', !isTouch); if (padRoom) padRoom.lay();
   chase.reset(); edges.clear(); stepClock.reset(); prevPose = stillView = null;
   sound.wake(settings.sound);
-  setHash(stop ? 'stop-' + stop.stop : mode === 'duel' ? 'vs-' + g.rival.id : mode === 'over' && OVER_MAPS.includes(placeKey()) ? 'overtime-' + placeKey() : mode === 'open' ? (g.open.month ? 'final' : 'open-' + level.key) : mode === 'daily' || mode === 'story' ? mode : byHand() ? sp.id : featured(level.key) ? level.key : '');
+  setHash(stop ? 'stop-' + stop.stop : mode === 'duel' ? 'vs-' + g.rival.id : mode === 'over' && OVER_MAPS.includes(placeKey()) ? 'overtime-' + placeKey() : mode === 'open' ? (g.open.month ? 'final' : 'open-' + placeKey()) : mode === 'daily' || mode === 'story' ? mode : byHand() ? sp.id : featured(level.key) ? level.key : '');
   if (mode === 'duel') toast('Your set: land any trick', 'good', 2600); else if (mode === 'over') toast('Every trick winds the clock up. New ones are worth the most', 'good', 3200); else if (mode === 'open') toast(`${g.open.month ? `${g.open.title} · ` : ''}Run ${g.open.n + 1} of ${RUNS} · ${SECS} seconds`, 'good', 2400); else if (hunt) toast(hunt.tour ? `${hunt.q.name}: ${hunt.q.hint.charAt(0).toLowerCase()}${hunt.q.hint.slice(1)}` : said(hunt.q.hint), 'good', 3600); else if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
 }
 
@@ -1507,15 +1507,16 @@ function trainTick() {
   if (s.bail > 0 || g.view !== 'play' || tow) return; const h = hitCar(solidCars(T.lines, t, s.pos.x, s.pos.z), s.pos, s.pos.y, (c) => c.y - 0.3); if (h) runInto(h);
 }
 // Who watches a contest (crowd.js): along the edge of the park, and the judges at their table. They come with the contest and go with it
+const boxOf = ([x0, x1, z0, z1]) => [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }];
 let fans = null, fansMod = null;
 function fansTick(dt) {
-  const L = level, geo = L && L.geo, want = g.mode === 'open' && g.open && settings.traffic !== false && geo && geo.poly;
+  const L = level, geo = L && (L.geo || L.town), want = g.mode === 'open' && g.open && settings.traffic !== false && geo && (geo.poly || (isCity(g.open.id) && boxOf(L.spot.bounds)));
   if (!want) { if (fans) { fans = null; scene.setDesk(null); } return null; }
   if (!fans || fans.of !== L || fans.title !== g.open.title) {
     if (!fansMod) { fansMod = import('./crowd.js').then((m) => { fansMod = m; }).catch(() => {}); return null; } if (fansMod.then) return null;
-    const W = L.world, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).concat(geo.sites || []).map((b) => b.pts), ...(geo.dressing || []).filter((q) => q.t !== 'path').map(footprint)], segs: (geo.roads || []).flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.5 }))) }), trees = [...(geo.trees || []), ...(geo.lamps || [])];
+    const W = L.world, solid = makeBlocker({ polys: [want, ...(geo.outfits ? [...W.spots, ...W.pockets].filter((q) => q !== L.spot).map((q) => boxOf(q.bounds)) : []), ...(geo.buildings || []).concat(geo.sites || []).map((b) => b.pts), ...(geo.dressing || []).filter((q) => q.t !== 'path').map(footprint)], segs: (geo.roads || []).flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.5 }))) }), trees = [...(geo.trees || []), ...(geo.lamps || []), ...(geo.outfits || []).flatMap((o) => o.poles)], rows = (geo.outfits || []).filter((o) => o.id === L.spot.id).flatMap((o) => o.items.filter((q) => q.t === 'stands'));
     const free = (x, z) => !solid(x, z) && !(W.water && W.water(x, z) > -1) && Math.abs(W.height(x + 0.5, z) - W.height(x - 0.5, z)) < 0.3 && Math.abs(W.height(x, z + 0.5) - W.height(x, z - 0.5)) < 0.3 && !trees.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 0.8);
-    fans = new fansMod.Crowd({ id: L.key, poly: geo.poly, start: L.spot.start, free, ground: (x, z) => W.height(x, z), quality: tier(settings, 'life') }); fans.of = L; fans.title = g.open.title;
+    fans = new fansMod.Crowd({ id: placeKey(), poly: want, seated: sitters(rows, undefined, STANDS_FULL), start: L.spot.start, free, ground: (x, z) => W.height(x, z), quality: tier(settings, 'life') }); fans.of = L; fans.title = g.open.title;
     if (fans.desk) scene.setDesk({ desk: fans.desk, name: g.open.title, foot: (x, z) => W.height(x, z), tone: fans.all.length });
   }
   return fans.step(dt, s.pos);
@@ -2456,7 +2457,7 @@ function fromHash(e) {
   if (/^stop-\d{1,2}$/.test(h)) return playStop(+h.slice(5));
   if (/^overtime-[\w-]+$/.test(h)) return playOver(h.slice(9));
   if (h === 'final') return playFinal();
-  if (/^open-[\w-]+$/.test(h) && stopOf(h.slice(5))) return playOpen(h.slice(5));
+  if (/^open-[\w-]+$/.test(h) && isOpen(h.slice(5))) return playOpen(h.slice(5));
   if (/^vs-[a-z]+$/.test(h)) return playRival(RIVALS.findIndex((r) => r.id === h.slice(3)) + 1 || 1);
   const sk = parseSkaterHash('#' + h);
   if (sk) { crew.ready.then(() => openProfile(sk)); return; }

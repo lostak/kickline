@@ -4,7 +4,7 @@ import { spinDegrees, inBook } from './tricks.js';
 import { standing, stopAt } from './circuit.js';
 import { TOTAL as STAMPS, joined as joinedStamps, standing as tourStanding, stopOf } from './tour.js';
 import { joined as joinedRuns, standing as overStanding, starsFor, secsOf } from './overtime.js';
-import { joined as joinedOpens, standing as openStanding } from './contest.js';
+import { CITY, isCity, joined as joinedOpens, standing as openStanding } from './contest.js';
 import { joinedFinals, rankOf, titlesOf } from './ranking.js';
 import { RIVALS, standing as rivalStanding } from './rivals.js';
 import { GAPS, gapAt, gapTotal, joined as joinedGaps, standing as gapStanding } from './gaps.js';
@@ -89,6 +89,8 @@ export const ACHIEVEMENTS = [
   A('open-1', 'On the Box', 'Win a medal at an Open.', 'medals', 1, 200),
   A('open-10', 'Crowd Favorite', 'Win medals at 10 Opens.', 'medals', 10, 1200, 'wheels-medal'),
   A('open-gold', 'Gold Everywhere', 'Win every Open of the World Tour.', 'golds', STAMPS, 4000, 'deck-open'),
+  A('city-1', 'Hometown Medal', 'Win a medal in the City Series.', 'cityMedals', 1, 100),
+  A('city-gold', 'This Is My City', 'Win all eleven Opens of the City Series.', 'cityGolds', CITY.length, 2500, 'deck-city'),
   A('rank-8', 'Top Eight', 'Be among the best eight of the world ranking.', 'rankTop', 4, 500),
   A('final-1', 'Champion', 'Win a Final.', 'titles', 1, 1500, 'hat-final'),
   A('rank-1', 'World Number One', 'Lead the world ranking.', 'rankTop', 11, 3000, 'deck-world'),
@@ -180,6 +182,7 @@ export const GEAR = [
   G('deck-passport', 'deck', 'Passport', '#16264f', { ach: 'tour-22' }, { pattern: 'globe', glow: 0.35 }),
   G('wheels-jetlag', 'wheels', 'Jet Lag', '#3fd0ff', { ach: 'tour-11' }, { glow: 0.4 }),
   G('wheels-medal', 'wheels', 'Medal', '#ffc93c', { ach: 'open-10' }, { glow: 0.5 }),
+  G('deck-city', 'deck', 'Kickline City', '#ff8a3c', { ach: 'city-gold' }, { pattern: 'skyline', glow: 0.35 }),
   G('deck-open', 'deck', 'The Open', '#8c1d2f', { ach: 'open-gold' }, { pattern: 'stars', glow: 0.45 }),
   G('deck-world', 'deck', 'Number One', '#f4f1e6', { ach: 'rank-1' }, { pattern: 'globe', glow: 0.5 }),
   G('hat-final', 'hat', 'Champion', '#e0b12e', { ach: 'final-1' }),
@@ -303,6 +306,8 @@ export class Progress {
     if (k === 'medals') return openStanding(this.d.opens).medals;
     if (k === 'rankTop') return this.d.opens && Object.keys(this.d.opens).length ? RIVALS.length + 2 - rankOf(this.d.opens) : 0;      // how many of the eleven you are level with or ahead of, you among them
     if (k === 'titles') return titlesOf(this.d.finals);
+    if (k === 'cityMedals') return openStanding(this.d.opens).city.medals;
+    if (k === 'cityGolds') return openStanding(this.d.opens).city.golds;
     if (k === 'golds') return openStanding(this.d.opens).golds;
     if (k === 'rivals') return rivalStanding(this.d.rivals).beaten;
     if (k === 'fullParks') return Object.values(this.d.stars).filter((ids) => ids.length >= 3).length;
@@ -348,7 +353,7 @@ export class Progress {
   stamp(id, day) { if (!stopOf(id) || tourStanding(this.d.tour).day(id)) return false; this.d.tour = joinedStamps(this.d.tour, { [id]: day }); if (!this.d.tour[id]) return false; this.addXp(150); return true; }
   // a contest skated to the end (contest.js): true when that is a better place than you had there
   opened(id, place, score) {
-    const had = openStanding(this.d.opens).at(id), was = had ? had[0] : 9, pay = (p) => (p === 1 ? 400 : p === 2 ? 250 : p === 3 ? 150 : p <= 8 ? 40 : 0);
+    const had = openStanding(this.d.opens).at(id), was = had ? had[0] : 9, pay = (p) => (p === 1 ? 400 : p === 2 ? 250 : p === 3 ? 150 : p <= 8 ? 40 : 0) * (isCity(id) ? 0.5 : 1);
     this.d.opens = joinedOpens(this.d.opens, { [id]: [place, score] }); if (place < was) this.addXp(pay(place) - pay(was)); else this.touch(); return place < was;
   }
   // a Final skated to the end (ranking.js): true when that is a better place than you had that month

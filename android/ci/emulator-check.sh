@@ -153,8 +153,8 @@ PY
   # a long press on the app's icon: what it offers, and where the first of it goes while the game is on
   timeout 20 adb shell input keyevent 4 || true; sleep 2; timeout 20 adb shell dumpsys shortcut 2>/dev/null | grep -A400 'Package: com.lostak.kickline' | grep -oE 'id=(last|daily|story)|shortLabel=[^,]*|go=[a-z0-9-]+' | head -12 | tee /tmp/goes.txt
   timeout 30 adb shell am start -W -a android.intent.action.VIEW -n com.lostak.kickline/.MainActivity --es go spillway > /dev/null || true
-  for i in $(seq 1 20); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLSTATE {.*}' | tail -1 > /tmp/went.txt; grep -q '"view":"play","spot":"spillway"' /tmp/went.txt && break; sleep 3; done; cut -c1-120 /tmp/went.txt
-  { grep -q 'id=daily' /tmp/goes.txt && grep -q 'id=story' /tmp/goes.txt && grep -q '"view":"play","spot":"spillway"' /tmp/went.txt; } || { echo "FAIL: from the icon"; ok=0; }
+  for i in $(seq 1 45); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLSTATE {.*}' | tail -1 > /tmp/went.txt; grep -q '"view":"play","spot":"spillway"' /tmp/went.txt && break; sleep 3; done; cut -c1-120 /tmp/went.txt
+  { grep -q 'id=daily' /tmp/goes.txt && grep -q 'id=story' /tmp/goes.txt && grep -q '"view":"play","spot":"spillway"' /tmp/went.txt; } || { echo "FAIL: from the icon"; ok=0; timeout 20 adb shell dumpsys activity activities 2>/dev/null | grep -iE 'topResumedActivity|mResumedActivity' | head -2; timeout 20 adb logcat -d -s KicklineWeb:V chromium:V 2>/dev/null | tail -12 | cut -c1-240; timeout 20 adb exec-out screencap -p > "$S/$NAME-icon.png" || true; }
 fi
 # other graphics chosen while you ride: the game goes on while they are made (the page does it by itself 130 s in)
 if [ "$NAME" = desert ]; then

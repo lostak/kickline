@@ -44,8 +44,9 @@ export function judgesAt(desk, ground = () => 0) {
   return desk ? desk.seats.map(([x, z], i) => { const foot = ground(x, z), L = personLook(77031, i); return { ...L, scale: 0.97, look: { ...L.look, bag: false }, x, z, y: foot + DESK.seat, foot, dx: Math.sin(desk.yaw), dz: Math.cos(desk.yaw), v: 0, phase: i, amp: 0, alarm: 0, sit: 1, up: 0, wait: 0, eager: 0.9, judge: 1 }; }) : [];
 }
 export class Crowd {
-  constructor({ id, poly, start, free, ground = () => 0, quality = 'medium' }) {
-    this.most = CROWD.most[quality] || CROWD.most.medium; this.desk = deskAt(poly, start, free); this.judges = judgesAt(this.desk, ground); this.all = standers(id, poly, free, ground, this.desk); this.list = []; this.ask = 0; this.t = 0;
+  // seated: more of them, on the stands of a city park (hangout.js sitters)
+  constructor({ id, poly, start, free, seated = [], ground = () => 0, quality = 'medium' }) {
+    this.most = CROWD.most[quality] || CROWD.most.medium; this.desk = deskAt(poly, start, free); this.judges = judgesAt(this.desk, ground); this.all = [...standers(id, poly, free, ground, this.desk), ...seated.map((q, k) => ({ ...q, play: 1, up: 0, wait: 0, eager: dice(seedOf(id), 2300 + k) }))]; this.list = []; this.ask = 0; this.t = 0;
   }
   /** power 0..1: what share of those who stand near `at` put their hands up, and how long */
   cheer(power, at) {

@@ -20,13 +20,14 @@ const SEATS = {
   beachchair: [[0, 0.03, 0]],
   stands: [0.7, 0, -0.72].flatMap((z, row) => [-2.1, -1.26, -0.42, 0.42, 1.26, 2.1].map((x) => [x, z - 0.08, 0, row * 0.42])),      // (and how much higher the row is)
 };
-/** Everybody who sits: [{ x, z, y: the seat's height, foot: the ground's, dx, dz, look, scale, sit: 1, … }], as people.js has its walkers. ground(x, z): the bare land */
-export function sitters(dressing = [], ground = () => 0) {
+export const STANDS_FULL = 0.96;      // of them at a contest
+/** Everybody who sits: [{ x, z, y: the seat's height, foot: the ground's, dx, dz, look, scale, sit: 1, … }], as people.js has its walkers. ground(x, z): the bare land. full: those who come on top of them when so many of the seats are taken */
+export function sitters(dressing = [], ground = () => 0, full = 0) {
   const out = [];
   for (const q of dressing) {
     const S = SEATS[q.t]; if (!S) continue; const n = place(q), c = Math.cos(q.yaw), s = Math.sin(q.yaw), foot = ground(q.x, q.z) + (q.up || 0);
     S.forEach(([a, b, turn, high = 0], i) => {
-      if (dice(n, i) >= SHARE[q.t]) return; const f = q.yaw + turn + (dice(n, i + 20) - 0.5) * 0.3;
+      const k = dice(n, i); if (full ? k < SHARE[q.t] || k >= full : k >= SHARE[q.t]) return; const f = q.yaw + turn + (dice(n, i + 20) - 0.5) * 0.3;
       out.push({ ...personLook(n >>> 0, i), x: q.x + a * c + b * s, z: q.z - a * s + b * c, y: foot + high + SEAT[q.t], foot: foot + high, dx: Math.sin(f), dz: Math.cos(f), v: 0, phase: dice(n, i + 40) * 6.28, amp: 0, alarm: 0, sit: 1, here: null });
     });
   }
