@@ -605,7 +605,12 @@ function endOver() {
 }
 // The Opens (contest.js): three judged runs against seven rivals, at the parks of the World Tour
 const openNow = () => openStanding(prog.d.opens), finalIs = () => finalNow(prog.d.opens, prog.d.finals, dayKey());
-function playOpen(id, month = '') { const no = g.view === 'play' && notNow(); if (!isOpen(id)) return; if (no) return toast(no); closeAll(); g.hunt = null; g.finale = month; if (isCity(id)) return openCity(id, 'open'); if (g.view === 'play' && level && level.key === id) return startSpot(level.spot, 'open'); return skatePlace(trip(featured(id)), 'open'); }
+function playOpen(id, month = '') { const no = g.view === 'play' && notNow(); if (!isOpen(id)) return; if (no) return toast(no); closeAll(); g.hunt = null; g.finale = month; if (isCity(id)) return cityOpen(id); if (g.view === 'play' && level && level.key === id) return startSpot(level.spot, 'open'); return skatePlace(trip(featured(id)), 'open'); }
+// (in the city already: it stands as it is, and a slow phone need not build all of it again)
+function cityOpen(id) {
+  if (g.view !== 'play' || !city || level !== city) return openCity(id, 'open'); const sp = city.world.spot(id), other = sp.id !== level.spot.id; opened = { again: () => openCity(level.spot.id, 'open') }; startSpot(sp, 'open');
+  if (other) { prog.visit('city:' + id); crew.arrived({ key: 'city:' + id, name: sp.name, lat: 0, lon: 0, spot: id }, 'open'); }
+}
 // The Final of the month (ranking.js): in its city, for the best eight of the ranking
 function playFinal() { const F = finalIs(); if (!F.month || !F.in) return showOpens(); playOpen(F.park, F.month); }
 function showOpens() { $('openList').innerHTML = rankTable(finalIs()) + openList(openNow()); open('opens'); }
