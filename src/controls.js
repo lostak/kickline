@@ -4,7 +4,7 @@
 // comes from here; tests/controls.accuracy.test.js renders all of them in phone mode and fails on
 // any keyboard key name, and scans the sources for key hints written anywhere else.
 
-import { keyed, keyName } from './keymap.js';
+import { keyed, keyName, capOf } from './keymap.js';
 
 // on-screen name of each key's control on a phone
 export const TOUCH_NAME = {
@@ -25,7 +25,7 @@ export function inputParts(input, touch = false) {
   const out = []; let at = 0; const text = String(input);
   for (const m of text.matchAll(TOKENS)) {
     if (m.index > at) out.push({ cap: false, text: text.slice(at, m.index) });
-    out.push({ cap: true, text: touch ? touchInput(m[0]) : m[0].split('+').map(keyName).join('+') }); at = m.index + m[0].length;
+    out.push({ cap: true, text: touch ? touchInput(m[0]) : capOf(m[0]) }); at = m.index + m[0].length;
   }
   if (at < text.length) out.push({ cap: false, text: text.slice(at) });
   return out;
@@ -38,6 +38,9 @@ export const KEY_ROWS = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← 
   ['I, L, J in a manual', 'Flatland: I with a direction for a one-foot, a casper, a railstand, a handstand or a space walk, L to pivot, J to swap ends'], ['Space in the air on foot', 'Caveman: jump onto the board'],
   ['E', 'Step off your board and walk (W walk, F run, Space hop, climb out of pools); E again to ride'],
 ];
+
+// (without what only a keyboard has, for a gamepad: the arrows)
+export const padRow = (t) => t.replace(/ \/ [↑↓←→ ]+/, '').replace(/^A D/, 'A or D').replace(' (stick to a corner on a phone)', '');
 
 // ...and on a phone.
 export const TOUCH_ROWS = [

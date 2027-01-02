@@ -50,7 +50,6 @@
 <link rel="modulepreload" href="src/camera.js">
 <link rel="modulepreload" href="src/share.js">
 <link rel="modulepreload" href="src/spectate.js">
-<link rel="modulepreload" href="src/takenkeys.js">
 <link rel="modulepreload" href="src/keymap.js">
 <link rel="modulepreload" href="src/tutorial.js">
 <link rel="modulepreload" href="src/circuit.js">
@@ -322,9 +321,9 @@
 <link rel="modulepreload" href="src/areamap.js">
 <link rel="modulepreload" href="src/make.js">
 <link rel="modulepreload" href="src/replay.js">
-<link rel="modulepreload" href="src/edit.js">
+<link rel="modulepreload" href="src/tape.js">
 <link rel="modulepreload" href="src/clip.js">
-<link rel="modulepreload" href="src/part.js">
+<link rel="modulepreload" href="src/takes.js">
 <link rel="modulepreload" href="src/streettape.js">
 <link rel="modulepreload" href="src/linequeue.js">
 <link rel="modulepreload" href="src/appupdate.js">
@@ -481,7 +480,7 @@ body.replaying #tReplay{border-color:var(--lime);color:var(--lime)}
 #tbtns .ol{grid-column:1/4;grid-row:3;border-radius:32px;background:rgba(200,255,46,.85);color:#14160a;font-size:16px}
 #tbtns button.on{background:var(--lime);color:#14160a}
 body.touch #tools{bottom:auto;top:calc(96px + var(--sat));right:calc(8px + var(--sar));flex-direction:column;max-width:none;gap:4px}
-body.touch #tools kbd{display:none}body.touch .hands,body:not(.touch) .thumbs{display:none!important}
+body.touch #tools kbd{display:none}body.touch .hands,body:not(.touch) .thumbs{display:none!important}body:not(.touch):not(.pad) .feel{display:none!important}body.pad #touch{visibility:hidden}body.pad :is(button,a,input,select,[tabindex]):focus{outline:3px solid var(--lime)!important;outline-offset:2px}
 body.touch #hud .tc{top:calc(96px + var(--sat));min-width:0;width:min(230px,58vw)}
 /* portrait phones: the session pill sits under the place card, left of the tool column, and the run clock steps down to make room (it used to sit across the clock) */
 @media (orientation:portrait){body.touch #hud #meters,body.touch #meters{bottom:calc(224px + var(--sab))}body.touch #crewTag{top:calc(82px + var(--sat));max-width:calc(100vw - 92px - var(--sal) - var(--sar));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body.touch #hud:has(#crewTag:not(.hide)) .tc{top:calc(112px + var(--sat))}body.touch #reactBar{top:calc(112px + var(--sat))}body.touch #rbList{max-width:calc(100vw - 136px - var(--sal) - var(--sar))}}
@@ -854,7 +853,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
   <h2>Controls</h2>
   <div class="keys" id="keyList"></div>
   <p data-say="help" style="color:var(--dim);font-size:14px"></p>
-  <p style="color:var(--dim);font-size:14px">With a gamepad: left stick, A ollie, X flip, B shove, Y special, RB/RT grab.</p>
+  <p style="color:var(--dim);font-size:14px">A gamepad works too, in the menus as well. Pick it up, and every hint names its buttons.</p>
   <div class="row"><button class="btn go" data-close>Got it</button><button class="btn hands" id="hKeys" type="button">Change the keys</button><button class="btn thumbs" id="hPads" type="button">Move the buttons</button><button class="btn" id="hTut" type="button">Tutorial</button><button class="btn" onclick="document.getElementById('help').classList.add('hide');document.getElementById('moves').classList.remove('hide')">Trick list</button><button class="btn" id="hSet" type="button">Settings</button></div>
 </div></div>
 
@@ -914,7 +913,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
     <label for="sSteer">Steering response<small>Higher turns and spins faster.</small></label><input type="range" id="sSteer" min="0.6" max="1.6" step="0.1">
     <label for="sKeys" class="hands">Keys<small>Choose your own: every hint in the game names the ones you chose.</small></label><button type="button" class="btn hands" id="sKeys">Change</button>
     <label for="sPads" class="thumbs">Stick and buttons<small>Put them where your thumbs are: move them, make them bigger, swap the sides.</small></label><button type="button" class="btn thumbs" id="sPads">Arrange</button>
-    <label for="sBuzz" class="thumbs">Vibration<small>Feel the pop, the landing and how far you lean on a rail.</small></label><input type="checkbox" id="sBuzz" class="thumbs">
+    <label for="sBuzz" class="feel">Vibration<small>Feel the pop, the landing and how far you lean on a rail.</small></label><input type="checkbox" id="sBuzz" class="feel">
     <label for="sFov">Field of view</label><input type="range" id="sFov" min="55" max="100" step="5">
     <label for="sBeacons">Line beacons</label><input type="checkbox" id="sBeacons">
     <label for="sSound">Sound</label><input type="checkbox" id="sSound">

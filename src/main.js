@@ -26,7 +26,7 @@ import { bridgeRoads, thinPiers } from './bridges.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
 import { GoalCard, goalLine, comboTail, KEEP_OPEN } from './phonehud.js';
 import { Buzz, motor } from './buzz.js';
-import { setKeys, theKeys, cleanKeys, gameKey } from './keymap.js';
+import { setKeys, theKeys, cleanKeys, gameKey, setPad } from './keymap.js';
 import { msg, dress as sayPage, blurbFor, said, UNITS, unitsOf } from './controls.js';
 import { moveListHTML, keyListHTML, pathHTML, learnHTML, splitName } from './moveview.js';
 import { NEEDS, PART_XP, stageFor, isHere, standing as partsOf, nextOf, finished } from './path.js';
@@ -100,7 +100,7 @@ import { PocketTour } from './pocketspots.js';
 import { ownSigns, useSigns } from './facade.js';
 import { standing } from './spotbest.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
-import { PART, Takes } from './part.js';
+import { PART, Takes } from './takes.js';
 import { Coach, needleOf, sayFall, tipFor } from './fall.js';
 import { StreetTape } from './streettape.js';
 import { CallSheet, clipSounds } from './clip.js';
@@ -228,11 +228,12 @@ if (settings.buzz === undefined) settings.buzz = true;
 // ---- your own keys (keymap.js): a key is turned into the game's own before anybody hears it. Not while you type, nor with Ctrl; and a menu's Space stays Space
 setKeys(cleanKeys(settings.keys)); const heardAs = {};
 for (const type of ['keydown', 'keyup']) window.addEventListener(type, (e) => {
+  if (!e.isTrusted) return;                                  // (a gamepad's button is the game's own key already)
   const real = e.code, to = theKeys(); let k = type === 'keyup' ? heardAs[real] || real : gameKey(to, real); if (type === 'keyup') delete heardAs[real]; else if (k === real) return;
   if (type === 'keydown') { if (isEditing(e.target) || e.ctrlKey || e.metaKey || e.altKey || ((real === 'Space' || k === 'Space') && (anyModal() || (studio && studio.play) || (room && room.play)))) return; heardAs[real] = k; if (real === 'Space') e.preventDefault(); }
   if (k !== real) { e.real = real; Object.defineProperty(e, 'code', { value: k, configurable: true }); }
 }, true);
-const buzz = new Buzz(motor(), () => isTouch && settings.buzz, () => !!settings.saver);         // what you feel in your hands (buzz.js)
+const buzz = new Buzz((p) => (padOn ? GPM.rumble(thePad(), p) : motor()(p)), () => (isTouch || padOn) && settings.buzz, () => !!settings.saver);         // what you feel in your hands (buzz.js)
 if (!settings.cityMood) settings.cityMood = APP ? 'golden' : 'dusk';   // Kickline City's light (render.setMood)      // real sun over real places (Dec 2026)
 if (settings.autoRes === undefined) settings.autoRes = true;
 // High is for every device now that it fits itself to them (perf.js Fit). Phone browsers used to be started
@@ -646,7 +647,7 @@ function duelInput(inp) {
   edges.clear(); return { ...emptyInput(), brake: !!s.grounded };
 }
 function duelBar() {
-  const d = duel.says(), how = duel.how(), html = skateBar(duel.g, 'me', d, { more: how && !duel.filming ? `<div class="sk-m">${howTo(how, isTouch)}<button class="btn sk-b" type="button" id="skAgain">Show me</button></div>` : '' });
+  const d = duel.says(), how = duel.how(), html = skateBar(duel.g, 'me', d, { more: how && !duel.filming ? `<div class="sk-m">${howTo(how, CTL.touch)}<button class="btn sk-b" type="button" id="skAgain">Show me</button></div>` : '' });
   if (html === duelTold) return; duelTold = html; $('hCenter').classList.add('skgame'); $('skBar').innerHTML = html; crew.skHTML = '';
   const b = $('skAgain'); if (b) b.onclick = () => { if (duel && duel.again()) { b.blur(); duelCam.off = false; } };
 }
@@ -1292,7 +1293,25 @@ addEventListener('keyup', (e) => { keys.delete(e.code); const i = dirOrder.index
 addEventListener('blur', () => { keys.clear(); dirOrder.length = 0; edges.clear(); });
 
 const has = (...ks) => ks.some((k) => keys.has(k));
-let prevPad = {};
+// ---- a gamepad (gamepad.js): looked at once a picture. In the park a button is a key of the game's or a trick; with a card open it moves through the card
+let padOn = false, padWas = null, padNow = null, padWait = false, padLook = 0, padAt = 0; const padStep = { d: '', at: 0 }, padRoot = () => [...document.querySelectorAll('.modal:not(.hide)')].at(-1)?.querySelector('.glass') || (studio && studio.play && $('studio')) || (room && room.play && $('partRoom')) || (g.view === 'globe' ? $('map') : null);
+let GPM = null, gpmAt = null, padMenu = null;                       // (fetched when there is one)
+const thePad = () => (navigator.getGamepads ? [...navigator.getGamepads()].find((p) => p && p.connected !== false && p.buttons.length > 9) : null);
+function usePad(p) { if (!!p === padOn) return; padOn = !!p; setPad(p ? GPM.namesOf(GPM.makeOf(p.id)) : null); CTL.touch = isTouch && !padOn; document.body.classList.toggle('pad', padOn); if (tut) tut.touch = CTL.touch; keysChanged(); }
+function padKey(code) { for (const type of ['keydown', 'keyup']) document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code === 'Escape' ? code : '', bubbles: true, cancelable: true })); }
+for (const n of ['keydown', 'pointerdown']) addEventListener(n, (e) => { if (padOn && e.isTrusted && (n === 'keydown' || e.pointerType === 'touch')) usePad(null); }, true);
+function padTick(now, dt) {
+  const p = thePad(); if (!p) { padWas = padNow = null; if (padOn) usePad(null); return; }
+  if (!GPM) { gpmAt = gpmAt || import('./gamepad.js').then((m) => { GPM = m; padMenu = new m.PadMenu(document, padRoot); }).catch(() => { gpmAt = null; }); return; }
+  const { GP, PARK, BUILD, WATCH, readPad, ridePad, stepOf } = GPM, r = readPad(p, padWas); padWas = r; if (r.moved && !padOn) usePad(p); padNow = null; padAt = now / 1000; if (!padOn) return;
+  const menu = padRoot(); if (menu) {
+    padWait = true; padLook = 0; const d = stepOf(r, padStep, padAt); if (d) padMenu.go(d); if (Math.abs(r.ly) > 0.05) padMenu.scroll(r.ly * dt * 1100);
+    if (r.fresh.includes(0)) padMenu.press(); else if (r.fresh.includes(1) || r.fresh.includes(9)) { if (g.view !== 'globe' || anyModal()) padKey('Escape'); } return;
+  }
+  if (padWait) { if (r.down.length) return; padWait = false; }                // (the button that closed a card doesn't ollie too)
+  const as = maker.on ? BUILD : g.replay ? WATCH : PARK; for (const i of r.fresh) if (as[i]) padKey(as[i]); if (g.replay || g.view !== 'play') return;
+  padNow = r; if (!maker.on && !paused()) edges.push(...ridePad(r).edges); padLook += (r.lx * GP.look - padLook) * Math.min(1, dt * 7); if (Math.abs(padLook) < 0.002) padLook = 0;
+}
 let steerNow = 0;
 function readInput(dt = 0) {
   const inp = emptyInput();
@@ -1310,18 +1329,8 @@ function readInput(dt = 0) {
   inp.ollie = inp.ollie || tState.ollie; inp.grab = inp.grab || tState.grab; inp.special = inp.special || tState.special;
   if (tState.dir !== 'n') inp.dir = tState.dir;
   if (tState.diag) inp.diag = tState.diag;
-  // gamepad: left stick rides and picks direction; A ollie, X flip, B shove, Y special, RB/RT grab
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-  const p = pads && [...pads].find(Boolean);
-  if (p) {
-    const ax = p.axes[0] || 0, ay = p.axes[1] || 0, b = (i) => p.buttons[i] && p.buttons[i].pressed;
-    if (Math.abs(ax) > 0.15) { inp.steer = ax; analog = true; }
-    inp.push = inp.push || ay < -0.5; inp.brake = inp.brake || ay > 0.5;
-    if (Math.hypot(ax, ay) > 0.5) inp.dir = Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? 'r' : 'l') : ay < 0 ? 'u' : 'd';
-    if (Math.abs(ax) > 0.4 && Math.abs(ay) > 0.4) inp.diag = diagOf(ay < 0, ay > 0, ax < 0, ax > 0);
-    inp.ollie = inp.ollie || b(0); inp.slide = inp.slide || b(4) || b(6); inp.grab = inp.grab || b(5) || b(7); inp.special = inp.special || b(3);
-    [[2, 'flip'], [1, 'shove'], [3, 'special'], [5, 'grab'], [7, 'grab']].forEach(([i, k]) => { if (b(i) && !prevPad[i]) edges.push(k); prevPad[i] = b(i); });
-  }
+  // gamepad (gamepad.js)
+  if (padNow) { const r = GPM.ridePad(padNow); if (r.steer) { inp.steer = r.steer; analog = true; } for (const k of ['push', 'brake', 'ollie', 'slide', 'grab', 'special']) inp[k] = inp[k] || r[k]; if (r.dir !== 'n') inp.dir = r.dir; if (r.diag) inp.diag = r.diag; }
   // keys lean into a turn on the ground instead of snapping to full lock (see feel.js)
   steerNow = rampSteer(steerNow, inp.steer, dt, { air: !!(s && !s.grounded), analog });
   inp.steer = steerNow * settings.steer;
@@ -1668,7 +1677,7 @@ function buildFor(job) {
   c.addEventListener('pointercancel', () => { d = null; });
 }
 // the stick or the keys, as a push: x right, y away from you
-const push2 = () => ({ x: tState.x || (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), y: tState.y || (has('KeyW', 'ArrowUp') ? 1 : 0) - (has('KeyS', 'ArrowDown') ? 1 : 0) });
+const push2 = () => ({ x: (padNow && padNow.x) || tState.x || (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), y: (padNow && -padNow.y) || tState.y || (has('KeyW', 'ArrowUp') ? 1 : 0) - (has('KeyS', 'ArrowDown') ? 1 : 0) });
 // ---------------- the map (areamap.js): tap a point and you're there ----------------
 const carSpots = () => ((live && live.st ? live.st.cars : cars && cars.cars) || []).map((c) => ({ x: c.x, z: c.z, r: 4 }));
 const area = new AreaMap($('areaC'), (x, z) => teleportTo(x, z));
@@ -1878,9 +1887,9 @@ function anyModal() { return [...document.querySelectorAll('.modal')].some((m) =
 document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m || e.target.hasAttribute('data-close')) { m.classList.add('hide'); if (m.id === 'result') showGlobe(); } }));
 
 function renderKeys() {
-  $('keyList').innerHTML = keyListHTML(isTouch);
+  $('keyList').innerHTML = keyListHTML(CTL.touch);
   $('moveCount').textContent = `${prog.stat('book')} of ${bookNames().length} landed`;
-  $('moveList').innerHTML = moveListHTML(moveBook(), { touch: isTouch, landed: prog.d.book, show: idOf }); drawPath();
+  $('moveList').innerHTML = moveListHTML(moveBook(), { touch: CTL.touch, landed: prog.d.book, show: idOf }); drawPath();
 }
 // "Show me": any trick of the list done for you, with its keys (lessons.js, lessonview.js, fetched then)
 // The way through it (path.js): the next one for you on top of the list, and the one you are learning under the park's name until you land it
@@ -1890,9 +1899,9 @@ const canHere = (id) => isHere(stageFor(id), g.view === 'play' && level ? level.
 const nextUp = () => (course.id && !past ? course.id : nextOf(prog.d.book, { past, can: canHere }));
 function learnIt(id, on = true) { course.id = id; course.on = !!id && on; store.set('learning', { id: course.id, on: course.on }); drawLearn(); }
 function drawLearn() {
-  const row = course.id && rowOf(course.id), b = $('hLearn'); b.classList.toggle('hide', !row || g.mode !== 'free' || !!(story && story.run)); if (row) b.innerHTML = learnHTML(row, isTouch); drawPath();
+  const row = course.id && rowOf(course.id), b = $('hLearn'); b.classList.toggle('hide', !row || g.mode !== 'free' || !!(story && story.run)); if (row) b.innerHTML = learnHTML(row, CTL.touch); drawPath();
 }
-function drawPath() { const id = nextUp(), row = rowOf(id); $('pathCard').innerHTML = pathHTML(partsOf(prog.d.book), row, { touch: isTouch, on: !!id && id === course.id, need: NEEDS[stageFor(id)] || '' }); }
+function drawPath() { const id = nextUp(), row = rowOf(id); $('pathCard').innerHTML = pathHTML(partsOf(prog.d.book), row, { touch: CTL.touch, on: !!id && id === course.id, need: NEEDS[stageFor(id)] || '' }); }
 function taught(name, fresh) {
   const whole = finished(prog.d.book, fresh); for (const p of whole) prog.addXp(PART_XP);
   const said = whole.length ? `${whole[0]}: every trick landed! +${PART_XP} XP` : ''; if (!course.id || !inBook(name).includes(course.id)) { if (said) toast(said, 'good', 3000); return !!said; }
@@ -1906,8 +1915,8 @@ $('pathCard').onclick = (e) => {
 };
 async function showMe(id) {
   try { const m = await (schoolAt = schoolAt || import('./lessonview.js')); school = school || new m.LessonRoom({
-    touch: isTouch, look: () => prog.look(), landed: () => prog.d.book, playing: () => g.view === 'play' && !g.replay, closed: () => $('moves').classList.remove('hide'),
-    tryIt: (l) => { learnIt(l.id, l.id === course.id ? course.on : false); toast(m.tryLine(l, isTouch), 'good', 5000); },
+    get touch() { return CTL.touch; }, look: () => prog.look(), landed: () => prog.d.book, playing: () => g.view === 'play' && !g.replay, closed: () => $('moves').classList.remove('hide'),
+    tryIt: (l) => { learnIt(l.id, l.id === course.id ? course.on : false); toast(m.tryLine(l, CTL.touch), 'good', 5000); },
   }); } catch { schoolAt = null; return toast('That did not load', 'bad'); }
   if ($('moves').classList.contains('hide')) return; $('moves').classList.add('hide'); school.open(id);
 }
@@ -1960,7 +1969,7 @@ function bindSettings() {
 function startTutorial() {
   firstTip = false;
   closeAll();
-  tut = new Tutorial(isTouch);
+  tut = new Tutorial(CTL.touch);
   openCity('harbor-plaza', 'free');
   renderTut();
 }
@@ -2239,7 +2248,7 @@ function updatePlayCamera(dt, s, inp = null) {
     if (r && r.hold) return;                      // a missed update or two: hold the view
     endWatch(r && r.stopped);
   }
-  const c = chase.update(dt, s, level.world, { mode: g.camMode, fov: settings.fov, touch: isTouch });
+  const c = chase.update(dt, s, level.world, { mode: g.camMode, fov: settings.fov, touch: isTouch, look: padLook });
   cam.position.set(c.pos.x, c.pos.y, c.pos.z);
   if (Math.abs(cam.fov - c.fov) > 0.01) { cam.fov = c.fov; cam.updateProjectionMatrix(); }
   cam.lookAt(c.look.x, c.look.y, c.look.z);
@@ -2539,7 +2548,7 @@ function frame(now) {
   if (save && !cap.ok(now, SAVER.FPS)) { autoCap.light(now - lastBeat); lastBeat = now; requestAnimationFrame(frame); return; }
   lastBeat = now;
   if (PORTAL) portalTick();
-  const raw = now - last; drain.tick(raw / 1000);
+  const raw = now - last; drain.tick(raw / 1000); padTick(now, Math.min(0.05, Math.max(0, raw / 1000)));
   // rAF's timestamp is the frame's start, which can be a little BEFORE the performance.now() taken at
   // load: never feed a negative step to the camera (it turned its position into NaN for good)
   const dt = Math.max(0, Math.min(0.05, raw / 1000)); last = Math.max(last, now);
@@ -2609,7 +2618,7 @@ function frame(now) {
     scene.updateSkater(view, skDt); shine(still ? 0 : dt, view);
     maker.tick(now); if (maker.go) toBuilt();                                 // (also with a menu open: friends are still building)
     // (friends see you stand still, not coast on and snap back)
-    crew.extra = duel ? duel.tick(still ? 0 : dt, s) : liner.tick(still ? 0 : dt, tState.push || tState.ollie || has('KeyW', 'ArrowUp', 'Space'));
+    crew.extra = duel ? duel.tick(still ? 0 : dt, s) : liner.tick(still ? 0 : dt, tState.push || tState.ollie || (padNow && (padNow.y < -0.5 || padNow.down.includes(0))) || has('KeyW', 'ArrowUp', 'Space'));
     const also = crew.also = localsTick(still ? 0 : dt, view);
     if (!crew.session && (crew.extra || also || liner.drawn)) scene.updateGhosts([...(crew.extra ? [crew.extra] : []), ...(also || [])], still ? 0 : dt, level.world); liner.drawn = !!(crew.extra || also); if (!still) hearTick(dt, ridersHeard([...crew.liveGhosts(level.world), ...(crew.extra ? [crew.extra] : []), ...(also || [])]));
     if (crew.session && crew.session.friends && !liner.can()) crew.session.shareLine(liner.mine());
@@ -2654,4 +2663,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { addTrick, get keyRoom() { return keyRoom; }, theKeys, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { addTrick, chase, get padOn() { return padOn; }, get keyRoom() { return keyRoom; }, theKeys, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

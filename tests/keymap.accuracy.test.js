@@ -2,7 +2,8 @@
 // line of the game that names a key names yours.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { ACTIONS, CODES, MIRROR, gameKey, realKey, cleanKeys, choose, mirrored, refused, nameOf, setKeys, keyName, keyed, doesWhat } from '../src/keymap.js';
+import { ACTIONS, CODES, MIRROR, gameKey, realKey, cleanKeys, choose, mirrored, nameOf, setKeys, keyName, keyed, doesWhat } from '../src/keymap.js';
+import { refused } from '../src/keyroom.js';
 import { msg, MESSAGES, KEY_ROWS, inputParts, titled, blurbFor } from '../src/controls.js';
 import { moveListHTML, keyListHTML } from '../src/moveview.js';
 import { moveBook } from '../src/tricks.js';

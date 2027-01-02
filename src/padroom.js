@@ -59,9 +59,10 @@ export class PadRoom {
       if (e.target !== R) return; const at = this.rects(); let best = null, far = 22; for (const k of PIECES) { const q = at[k]; if (!q) continue; const x = Math.max(q.x - e.clientX, 0, e.clientX - q.x - q.w), y = Math.max(q.y - e.clientY, 0, e.clientY - q.y - q.h), m = Math.hypot(x, y); if (m < far) { far = m; best = k; } }
       if (!best) return; R.setPointerCapture(e.pointerId); d = { k: best, x: e.clientX, y: e.clientY, from: this.at[best] || [0, 0] }; this.el(best).classList.add('held');
     });
-    R.addEventListener('pointermove', (e) => { if (!d) return; const b = this.base[d.k], A = areaOf(this.view()), q = settle({ ...b, x: b.x + d.from[0] + e.clientX - d.x, y: b.y + d.from[1] + e.clientY - d.y }, A, []); this.at[d.k] = [q.x - b.x, q.y - b.y]; this.put(); });
-    const up = () => {
-      if (!d) return; const k = d.k, b = this.base[k], m = this.at[k]; this.el(k).classList.remove('held'); d = null; const rest = this.rects(), solid = [...this.solid(), ...PIECES.filter((q) => q !== k && rest[q]).map((q) => rest[q])], q = settle({ ...b, x: b.x + m[0], y: b.y + m[1] }, areaOf(this.view()), solid);
+    const move = (e) => { if (!d) return; const b = this.base[d.k], A = areaOf(this.view()), q = settle({ ...b, x: b.x + d.from[0] + e.clientX - d.x, y: b.y + d.from[1] + e.clientY - d.y }, A, []); this.at[d.k] = [q.x - b.x, q.y - b.y]; this.put(); }; R.addEventListener('pointermove', move);
+    const up = (e) => {
+      if (!d) return; if (e.type === 'pointerup') move(e);               // (a slow phone skips the last steps of a drag)
+      const k = d.k, b = this.base[k], m = this.at[k]; this.el(k).classList.remove('held'); d = null; const rest = this.rects(), solid = [...this.solid(), ...PIECES.filter((q) => q !== k && rest[q]).map((q) => rest[q])], q = settle({ ...b, x: b.x + m[0], y: b.y + m[1] }, areaOf(this.view()), solid);
       // where every piece is now is what is kept: the next one that moves pushes none of them about
       this.at[k] = q ? [q.x - b.x, q.y - b.y] : [0, 0]; const W = this.p[this.way]; for (const n of PIECES) { const a = this.at[n]; if (a && (Math.abs(a[0]) > 1 || Math.abs(a[1]) > 1)) W[n] = a.map(Math.round); else delete W[n]; } this.lay(); this.save();
     };

@@ -75,7 +75,7 @@ export class ChaseCam {
   // returns { pos, look, fov, heading (0..1 for the direction arrow), rider (draw the rider?) }
   // (up on a bridge, its deck is the ground: world.js height)
   update(dt, s, world, opt) { const was = world.eye; world.eye = s.pos.y; try { return this.follow(dt, s, world, opt); } finally { world.eye = was; } }
-  follow(dt, s, world, { mode = 0, fov = 70, touch = false } = {}) {
+  follow(dt, s, world, { mode = 0, fov = 70, touch = false, look: round = 0 } = {}) {
     const hv = Math.hypot(s.vel.x, s.vel.z);
     const vert = !!((s.air && s.air.vert) || s.lip);
     // heading: where the board points (honouring fakie), toward the travel line once there's speed;
@@ -88,7 +88,8 @@ export class ChaseCam {
     if (!grounded) aim = hv > 1 ? Math.atan2(s.vel.x, s.vel.z) : this.aim.x;
     if (vert || s.bail > 0 || isNatas(s)) aim = this.aim.x;
     followScalar(this.aim, aim, dt, AIM_K, AIM_ACC, grounded ? AIM_RATE : AIM_RATE_AIR, true);
-    const f = this.dir;
+    // (looking round with a gamepad's other stick)
+    const f = round ? { x: Math.sin(this.aim.x + round), z: Math.cos(this.aim.x + round) } : this.dir;
     // where it wants to be
     const dist = mode < 2 ? chaseDistance([4.6, 9][mode], hv) : [4.6, 9, 3.2, 0][mode], hgt = [2.1, 4.2, 0.55, 1.55][mode];
     const want = mode === 3

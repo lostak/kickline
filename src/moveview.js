@@ -3,8 +3,8 @@
 // Text here always wraps: nothing in these two lists may be cut. tests/moveview.accuracy.test.js and
 // tests/browser/readable.smoke.mjs hold that on phones, sideways phones and desktops.
 import { fmt } from './tricks.js';
-import { keyed } from './keymap.js';
-import { KEY_ROWS, TOUCH_ROWS, inputParts, touchInput } from './controls.js';
+import { keyed, onPad } from './keymap.js';
+import { padRow, KEY_ROWS, TOUCH_ROWS, inputParts, touchInput } from './controls.js';
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -36,4 +36,4 @@ export function pathHTML(parts, row, { touch = false, on = false, need = '' } = 
 /** What stands under the park's name while you learn one */
 export const learnHTML = (row, touch) => `<b>${esc(splitName(row.name).name)}</b><span>${howHTML(row.input, touch)}${whereOf(row, touch) ? ` <small>${whereOf(row, touch)}</small>` : ''}</span>`;
 
-export const keyListHTML = (touch) => (touch ? TOUCH_ROWS : KEY_ROWS).map((r) => (touch ? r : r.map(keyed))).map(([k, v]) => `<div><kbd>${esc(k)}</kbd><span>${esc(v)}</span></div>`).join('');
+export const keyListHTML = (touch) => (touch ? TOUCH_ROWS : KEY_ROWS).map((r) => (touch ? r : r.map((t) => keyed(onPad() ? padRow(t) : t)))).map(([k, v]) => `<div><kbd>${esc(k)}</kbd><span>${esc(v)}</span></div>`).join('');

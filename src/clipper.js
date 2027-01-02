@@ -1,7 +1,7 @@
 // Records a replay while it plays (clip.js says how): the game's picture with the tricks and the place written on it,
 // and the game's own sound, into a video file. Then a card to watch it, send it or keep it.
 import { FPS, clipType, clipSize, clipBits, clipName, fitNames } from './clip.js';
-import { cropOf } from './edit.js';
+import { cropOf } from './tape.js';
 
 const FONT = '"Chakra Petch",sans-serif';
 /** What is written over the picture, W x H: { calls: CallSheet.at(), place, card: part.js cardAt() } */
