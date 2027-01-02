@@ -372,6 +372,7 @@ export class Progress {
     const out = {};
     for (const slot of [...SLOTS, ...BODY]) { const g = gearById(this.d.look[slot]); out[slot] = this.unlocked(g) ? g : gearById(DEFAULT_LOOK[slot]); }
     if (out.deck.id === 'deck-own') out.deck = this.ownBase ? { ...out.deck, color: this.ownBase, pattern: 'own' } : gearById(DEFAULT_LOOK.deck);      // (ownBase: its color, '' while there is none on this device)
+    out.deck = { ...out.deck, mine: true };      // (it wears: deckface.js)
     return out;
   }
   equip(id) {

@@ -17,6 +17,7 @@ import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCross
 import { Tutorial } from './tutorial.js';
 import { Progress, GEAR, levelFor, mergeProgress } from './progress.js';
 import { ownDeck, likest } from './owndeck.js';
+import { deckWear } from './deckwear.js';
 import { createWorld, buildSpots } from './world.js';
 import { MADE, madePlace } from './made.js';
 import { createCity } from './citystreets.js';
@@ -1083,6 +1084,7 @@ function handle(evs) {
     if (firstTip && ev.type === 'land' && ev.air && (ev.air.flips.length || ev.air.grabs.length)) tipOff();
     prog.event(ev);
     if (story && story.on) story.event(ev);
+    if (!s.walk) deckWear().event(ev, () => prog.look().deck.id);
     switch (ev.type) {
       case 'pop': sound.pop(); if (!s.walk && !s.grounded && ev.late == null) flight.start(s.pos); break;
       case 'launch': if (!s.walk) flight.start(s.pos); break;

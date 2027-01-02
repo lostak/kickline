@@ -169,7 +169,7 @@ import { NearCars, NEAR as CAR_NEAR, FEW, RANGE as CAR_RANGE, MOVING, handOver a
 import { spare } from './spare.js';
 import { ShadowCache, castAside, solidShadow, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 import { Swap, sameKind } from './swap.js';
-import { ownDeck } from './owndeck.js';
+import { deckFace } from './deckface.js';
 import { BARE, NONE, EDGE_GLSL, curbAt, onOthers } from './roadedge.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -4417,8 +4417,7 @@ export function buildSkater(look = {}) {
   function setGear(look) {
     if (look.deck) {
       paint(deckMat, look.deck);
-      bottomMat.color.set(look.deck.pattern ? 0xffffff : look.deck.color);
-      bottomMat.map = look.deck.pattern ? deckPattern(look.deck.pattern, look.deck.color) : null;
+      bottomMat.map = deckFace(look.deck); bottomMat.color.set(bottomMat.map ? 0xffffff : look.deck.color);
       bottomMat.emissive.set(look.deck.color); bottomMat.emissiveIntensity = look.deck.glow || 0;
       bottomMat.needsUpdate = true;
     }
@@ -4525,23 +4524,3 @@ function roofGeometry(roofs) {
   return g;
 }
 
-const patterns = new Map();
-function deckPattern(kind, color) {
-  const key = kind === 'own' ? kind : kind + color;
-  if (patterns.has(key)) return patterns.get(key);
-  if (kind === 'own') { const t = new THREE.CanvasTexture(ownDeck().canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; ownDeck().on(() => { t.needsUpdate = true; }); patterns.set(key, t); return t; }
-  const c = document.createElement('canvas'); c.width = 32; c.height = 128;
-  const x = c.getContext('2d');
-  x.fillStyle = color; x.fillRect(0, 0, 32, 128);
-  x.fillStyle = 'rgba(0,0,0,.75)';
-  if (kind === 'checker') for (let i = 0; i < 4; i++) for (let j = 0; j < 16; j++) if ((i + j) % 2) x.fillRect(i * 8, j * 8, 8, 8);
-  if (kind === 'six') ['#e0301e', '#ff7a2e', '#ffd23f', '#35b257', '#2f7dff', '#8b4fd6'].forEach((q, i) => { x.fillStyle = q; x.fillRect(0, Math.round(i * 128 / 6), 32, 22); });
-  if (kind === 'film') { x.fillStyle = '#17181f'; x.fillRect(0, 0, 32, 128); x.fillStyle = '#e9ecff'; for (let j = 3; j < 128; j += 8) { x.fillRect(2, j, 3, 4); x.fillRect(27, j, 3, 4); } for (let j = 0; j < 4; j++) { x.fillStyle = color; x.fillRect(8, 2 + j * 32, 16, 28); x.fillStyle = 'rgba(20,22,40,.8)'; x.fillRect(8, 20 + j * 32, 16, 10); x.beginPath(); x.arc(12 + j * 2.6, 18 + j * 32 - (j % 3) * 3, 2.4, 0, 7); x.fill(); } }
-  if (kind === 'stripes') for (let j = 0; j < 128; j += 16) x.fillRect(0, j, 32, 6);
-  if (kind === 'wave') [['#f4ead6', 34], ['#c9a97c', 44], ['#8a6a48', 66], ['#5a4632', 92]].forEach(([q, y], i) => { x.fillStyle = q; x.beginPath(); x.moveTo(0, 128); for (let u = 0; u <= 32; u += 2) x.lineTo(u, y + 6 * Math.sin(u / 5.1 + i * 0.5)); x.lineTo(32, 128); x.fill(); });
-  if (kind === 'flame') { x.fillStyle = '#ffd84d'; for (let i = 0; i < 6; i++) { x.beginPath(); x.moveTo(i * 6, 128); x.quadraticCurveTo(i * 6 + 8, 70 - i * 4, i * 6 + 3, 40 + (i % 3) * 10); x.quadraticCurveTo(i * 6 + 6, 90, i * 6 + 6, 128); x.fill(); } }
-  if (kind === 'globe') { x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 2; x.beginPath(); x.arc(16, 64, 13, 0, Math.PI * 2); x.moveTo(3, 64); x.lineTo(29, 64); x.ellipse(16, 64, 6, 13, 0, 0, Math.PI * 2); x.stroke(); }
-  if (kind === 'stars') { x.fillStyle = '#fff4b0'; for (let i = 0; i < 22; i++) { const px = (i * 37) % 30 + 1, py = (i * 53) % 124 + 2, r = i % 5 === 0 ? 2 : 1; x.fillRect(px - r / 2, py - r / 2, r, r); } x.fillStyle = '#ffd84d'; x.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? 3.5 : 8; x.lineTo(16 + Math.cos(a) * rr, 64 + Math.sin(a) * rr); } x.fill(); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  patterns.set(key, t); return t;
-}

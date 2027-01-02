@@ -18,6 +18,8 @@ import { POSES, poseById, LIGHTS, lightById, targetFor, fitDist, orbitPos, clamp
 
 // ---------------- room + layout (pure) ----------------
 import { ownDeck } from './owndeck.js';
+import { faceOn } from './deckface.js';
+import { deckWear } from './deckwear.js';
 import { ROOM, PLINTH, EYE } from './room.js';
 export { ROOM, PLINTH, EYE };
 // each wall: the direction its face points into the room, and the "along" axis seen from inside
@@ -196,46 +198,21 @@ function neonTex(text, sub, color, color2) {
     g.font = '700 46px Manrope, sans-serif'; g.shadowColor = color2; g.shadowBlur = 20; g.fillStyle = color2; g.fillText(sub, w / 2, h * 0.84);
   });
 }
-// your own deck (owndeck.js), or the place where it will hang
-function ownArt() {
-  if (ownDeck().design) { const t = new THREE.CanvasTexture(ownDeck().canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
-  return tex(128, 512, (g, w, h) => { g.fillStyle = '#20243f'; g.fillRect(0, 0, w, h); g.strokeStyle = '#c8ff2e'; g.lineWidth = 5; g.setLineDash([16, 12]); g.beginPath(); g.roundRect(9, 9, w - 18, h - 18, w / 2 - 9); g.stroke(); g.fillStyle = '#c8ff2e'; g.fillRect(w / 2 - 24, h * 0.36 - 5, 48, 10); g.fillRect(w / 2 - 5, h * 0.36 - 24, 10, 48); g.translate(w / 2, h * 0.64); g.rotate(-Math.PI / 2); g.font = '800 30px "Chakra Petch", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('YOUR OWN', 0, 0); });
-}
-// deck bottoms: Kickline's own graphics, one canvas per deck
+// your own deck, or the place where it will hang; any other as it is under the board (deckface.js), behind a lock while it isn't yours
 function deckArt(gr, locked) {
-  if (gr.id === 'deck-own') return ownArt();
-  return tex(128, 512, (g, w, h) => {
-    const c = gr.color;
-    const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, c); grd.addColorStop(1, shade(c, -0.35));
-    g.fillStyle = grd; g.fillRect(0, 0, w, h);
-    const p = gr.pattern || (gr.holo ? 'holo' : '');
-    if (p === 'checker') { g.fillStyle = '#1b1b20'; for (let y = 0; y < h; y += 32) for (let x = ((y / 32) % 2) * 32; x < w; x += 64) g.fillRect(x, y, 32, 32); }
-    if (p === 'stripes') { g.fillStyle = 'rgba(20,20,26,0.75)'; for (let i = -h; i < h; i += 56) { g.save(); g.translate(w / 2, h / 2 + i); g.rotate(-0.5); g.fillRect(-w, -9, w * 2, 18); g.restore(); } }
-    if (p === 'flame') {
-      for (let i = 0; i < 9; i++) { g.fillStyle = i % 2 ? '#ffd84d' : '#ff3d1a'; g.beginPath(); const x = (i * 17) % w; g.moveTo(x - 30, h); g.quadraticCurveTo(x + 10, h * 0.55, x - 6 + (i % 3) * 14, h * (0.28 + (i % 4) * 0.07)); g.quadraticCurveTo(x + 30, h * 0.7, x + 34, h); g.fill(); }
-    }
-    if (p === 'globe') { g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = 3; g.beginPath(); g.arc(w / 2, h / 2, 50, 0, 7); g.stroke(); for (const k of [0.4, 0.75]) { g.beginPath(); g.ellipse(w / 2, h / 2, 50 * k, 50, 0, 0, 7); g.stroke(); } for (const y of [-25, 0, 25]) { g.beginPath(); g.moveTo(w / 2 - 50, h / 2 + y); g.lineTo(w / 2 + 50, h / 2 + y); g.stroke(); } }
-    if (p === 'stars') { let s = 5; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); g.fillStyle = '#fff6c2'; for (let i = 0; i < 70; i++) { const x = r() * w, y = r() * h, z = r() * 2.4 + 0.6; g.fillRect(x, y, z, z); } star(g, w / 2, h * 0.3, 22, '#ffe14d'); }
-    if (p === 'holo') { const hg = g.createLinearGradient(0, 0, w, h); for (let i = 0; i <= 6; i++) hg.addColorStop(i / 6, `hsla(${i * 60},90%,70%,0.55)`); g.fillStyle = hg; g.fillRect(0, 0, w, h); }
-    // the Kickline slash mark and wordmark
-    g.save(); g.translate(w / 2, h * 0.62); g.rotate(-0.35);
-    g.fillStyle = 'rgba(255,255,255,0.88)'; g.fillRect(-48, -7, 96, 14); g.fillStyle = 'rgba(15,15,20,0.85)'; g.fillRect(-30, 9, 60, 7); g.restore();
-    g.save(); g.translate(w * 0.5, h * 0.86); g.rotate(-Math.PI / 2); g.font = '800 26px "Chakra Petch", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = luma(c) > 0.6 ? '#111' : '#fff'; g.fillText('KICKLINE', 0, 0); g.restore();
-    if (locked) {
-      g.fillStyle = 'rgba(8,9,16,0.5)'; g.fillRect(0, 0, w, h);
-      padlock(g, w / 2, h * 0.42, 1.3);
-    }
-  });
+  const own = gr.id === 'deck-own', art = (g, w, h) => {
+    if (own && !ownDeck().design) { g.fillStyle = '#20243f'; g.fillRect(0, 0, w, h); g.strokeStyle = '#c8ff2e'; g.lineWidth = 5; g.setLineDash([16, 12]); g.beginPath(); g.roundRect(9, 9, w - 18, h - 18, w / 2 - 9); g.stroke(); g.fillStyle = '#c8ff2e'; g.fillRect(w / 2 - 24, h * 0.36 - 5, 48, 10); g.fillRect(w / 2 - 5, h * 0.36 - 24, 10, 48); g.translate(w / 2, h * 0.64); g.rotate(-Math.PI / 2); g.font = '800 30px "Chakra Petch", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('YOUR OWN', 0, 0); }
+    else faceOn(g, w, h, gr);
+    if (locked) { g.fillStyle = 'rgba(8,9,16,0.5)'; g.fillRect(0, 0, w, h); padlock(g, w / 2, h * 0.42, 1.3); }
+  };
+  if (own && ownDeck().design) { const t = new THREE.CanvasTexture(ownDeck().canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+  return tex(128, 512, art);
 }
-function star(g, x, y, r, col) { g.fillStyle = col; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } g.fill(); }
 function padlock(g, x, y, s) {
   g.save(); g.translate(x, y); g.scale(s, s);
   g.strokeStyle = '#d9dbe6'; g.lineWidth = 6; g.beginPath(); g.arc(0, -10, 13, Math.PI, 0); g.stroke();
   g.fillStyle = '#d9dbe6'; g.fillRect(-19, -10, 38, 30); g.fillStyle = '#20222e'; g.fillRect(-3, -2, 6, 12); g.restore();
 }
-function shade(hex, k) { const c = new THREE.Color(hex); const hsl = {}; c.getHSL(hsl); c.setHSL(hsl.h, hsl.s, Math.max(0, Math.min(1, hsl.l * (1 + k)))); return '#' + c.getHexString(); }
-function luma(hex) { const c = new THREE.Color(hex); return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
 
 // ---------------- geometry ----------------
 function merge(parts) {
@@ -667,6 +644,7 @@ export class Garage {
     this.root.querySelector('#gStations').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) { this.go(b.dataset.st); this.renderPanel(); } });
     this.root.querySelector('#gPanel').addEventListener('click', (e) => {
       if (e.target.closest('[data-design]')) { this.h.design?.((made) => this.designed(made)); return; }
+      if (e.target.closest('[data-freshdeck]')) { deckWear().fresh(this.h.prog.look().deck.id); this.kickflip(); this.renderPanel(); return; }
       const b = e.target.closest('[data-pick]'); if (b) { this.select(b.dataset.pick); return; }
       const w = e.target.closest('[data-wear]'); if (w) { this.wearPreset(+w.dataset.wear); return; }
       const sv = e.target.closest('[data-psave]'); if (sv) { this.savePreset(+sv.dataset.psave); return; }
@@ -959,10 +937,14 @@ function swatch(g, look) {
   const col = g.color === 'deck' ? look.deck.color : g.color || 'transparent';
   return `background:${esc(col)}${g.glow ? `;box-shadow:0 0 ${6 + g.glow * 10}px ${esc(col)}` : ''}`;
 }
+// what riding has done to the deck you wear, and a new one of the same kind
+const mins = (s) => (s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min${Math.round(s % 60) ? ` ${Math.round(s % 60)} s` : ''}`);
+const wornText = (g, look) => { const s = g.slot === 'deck' && look.deck.id === g.id ? deckWear().secs(g.id) : 0; return s >= 1 ? [`<small>Worn by ${mins(s)} of slides.</small>`, '<button class="btn" type="button" data-freshdeck>New board</button>'] : ['', '']; };
 function infoGear(g, p, look) {
-  if (g.id === 'deck-own') { const have = !!ownDeck().design; return `<div class="ginfo own"><i style="${swatch(g, look)}"></i><div><b>${esc(g.name)}</b><span>${have ? (look.deck.id === g.id ? 'Equipped' : 'Tap to wear it') : 'Your photos, words and stickers on a board'}</span><small>It stays on this device.</small></div><button class="btn go" type="button" data-design>${have ? 'Change it' : 'Make it'}</button></div>`; }
+  const [worn, fresh] = wornText(g, look);
+  if (g.id === 'deck-own') { const have = !!ownDeck().design; return `<div class="ginfo own"><i style="${swatch(g, look)}"></i><div><b>${esc(g.name)}</b><span>${have ? (look.deck.id === g.id ? 'Equipped' : 'Tap to wear it') : 'Your photos, words and stickers on a board'}</span><small>It stays on this device.</small>${worn}</div><button class="btn go" type="button" data-design>${have ? 'Change it' : 'Make it'}</button>${fresh}</div>`; }
   const li = lockInfo(g, p), on = look[g.slot].id === g.id;
-  return `<div class="ginfo${li.locked ? ' locked' : ''}"><i style="${swatch(g, look)}"></i><div><b>${esc(g.name)}</b><span>${on ? 'Equipped' : li.locked ? esc(li.text) : 'Tap to wear it'}</span>${li.locked ? `<small>${esc(li.sub || '')}</small><em><u style="width:${Math.round(100 * (li.pct || 0))}%"></u></em><small>Previewing on your skater</small>` : ''}</div></div>`;
+  return `<div class="ginfo${li.locked ? ' locked' : ''}"><i style="${swatch(g, look)}"></i><div><b>${esc(g.name)}</b><span>${on ? 'Equipped' : li.locked ? esc(li.text) : 'Tap to wear it'}</span>${li.locked ? `<small>${esc(li.sub || '')}</small><em><u style="width:${Math.round(100 * (li.pct || 0))}%"></u></em><small>Previewing on your skater</small>` : worn}</div>${fresh}</div>`;
 }
 function infoAch(a, p) {
   const done = p.has(a.id), v = Math.min(a.goal, p.stat(a.stat));

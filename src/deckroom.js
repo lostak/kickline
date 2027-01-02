@@ -12,13 +12,24 @@ const CSS = `#deckRoom{padding:0!important;background:#0b0e24;z-index:70}#deckRo
 #deckRoom.typing .glass{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr)}#deckRoom.typing #dkTools{min-height:0}#deckRoom.typing #dkTools>:not(#dkText),#deckRoom.typing #dkSay{display:none}`;
 const el = (tag, o = {}, ...kids) => { const e = Object.assign(document.createElement(tag), o); e.append(...kids); return e; }, btn = (text, fn, o = {}) => el('button', { type: 'button', className: 'btn', textContent: text, onclick: fn, ...o });
 
+// The picture in a file. A phone that is short of memory, or an album that is slow to hand a photo over, may fail once and not the next time: it is asked three times, from the second
+// on with the bytes read first. (decode() is not used: it gives up on big photos that an <img> shows without trouble.) null when it isn't a picture
+export async function pictureOf(file, { tries = 3, wait = 300, long = 20000, img = () => new Image() } = {}) {
+  let why; for (let n = 0; n < tries; n++) {
+    if (n) await new Promise((ok) => setTimeout(ok, wait * n)); let url = ''; try {
+      url = URL.createObjectURL(n ? new Blob([await file.arrayBuffer()], { type: file.type }) : file);
+      return await new Promise((ok, no) => { const im = img(), late = setTimeout(() => no(new Error('too long')), long); im.onload = () => { clearTimeout(late); if (im.naturalWidth > 0 && im.naturalHeight > 0) ok(im); else no(new Error('no size')); }; im.onerror = () => { clearTimeout(late); no(new Error('not a picture')); }; im.src = url; });
+    } catch (e) { why = e; } finally { if (url) setTimeout(() => URL.revokeObjectURL(url), 4 * long); }
+  }
+  console.warn('photo not read', why && (why.name || ''), why && why.message, file.size, file.type); return null;
+}
 /** A photo as it is kept: no bigger than it is drawn, in few bytes. -> { src, ar } or null when it isn't a picture */
 export async function shrink(file, side = 420) {
-  const url = URL.createObjectURL(file); try {
-    const im = new Image(); im.src = url; await im.decode(); const ar = im.naturalWidth / im.naturalHeight; if (!(ar > 0)) return null;
+  const im = await pictureOf(file); if (!im) return null; try {
+    const ar = im.naturalWidth / im.naturalHeight;
     for (const [n, q] of [[side, 0.82], [side, 0.66], [side * 0.7, 0.6], [side * 0.45, 0.5]]) { const k = Math.min(1, n / Math.max(im.naturalWidth, im.naturalHeight)), c = el('canvas', { width: Math.max(1, Math.round(im.naturalWidth * k)), height: Math.max(1, Math.round(im.naturalHeight * k)) }); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); let src = c.toDataURL('image/webp', q); if (!src.startsWith('data:image/webp')) src = c.toDataURL('image/png').length < MOST.src ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', q); if (src.length <= MOST.src * 1.35) return { src, ar: Math.min(10, Math.max(0.1, ar)) }; }
     return null;
-  } catch { return null; } finally { URL.revokeObjectURL(url); }
+  } catch (e) { console.warn('photo not drawn', e && e.message); return null; }
 }
 /** As big as it must be to cover the whole board, lengthwise when it is a wide one */
 export function filling(q) { const wide = q.ar > 1, w = wide ? 1 / q.ar : q.ar, k = Math.max(1 / w, TALL); return { ...q, x: 0.5, y: 0.5, r: wide ? -Math.PI / 2 : 0, s: Math.min(6, k * 1.01) }; }

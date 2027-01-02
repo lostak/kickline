@@ -136,7 +136,7 @@ PY
 )
     echo "photo at $PX $PY"; [ "${PX:-0}" != 0 ] && timeout 20 adb shell input tap "$PX" "$PY"; sleep 6; timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLPHOTO {.*}' > /tmp/photo.txt; [ -s /tmp/photo.txt ] && break
   done
-  cat /tmp/photo.txt; timeout 20 adb exec-out screencap -p > "$S/$NAME-deckphoto.png" || true; [ -s /tmp/photo.txt ] || grep -oE '(text|content-desc)="[^"]+"' /tmp/ui.xml | head -40
+  timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'photo not .*' | head -3; cat /tmp/photo.txt; timeout 20 adb exec-out screencap -p > "$S/$NAME-deckphoto.png" || true; [ -s /tmp/photo.txt ] || grep -oE '(text|content-desc)="[^"]+"' /tmp/ui.xml | head -40
   python3 - /tmp/deck.txt /tmp/photo.txt <<'PY' || { echo "FAIL: a photo on your own deck"; ok=0; }
 import json, sys
 a, b = [json.loads(open(f).read().split('\n')[0].split(' ', 1)[1]) if open(f).read().strip() else {} for f in sys.argv[1:3]]
@@ -253,4 +253,6 @@ sys.exit(0 if d and d['mode'] == 'Overtime' and d['ran'] > 0 and 1 < d['won'] < 
 PY
   [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
 fi
+# what the phone had to say about it, to the end: the log above stops before the last checks
+[ $ok = 1 ] || { echo "==== at the end, process $(timeout 10 adb shell pidof com.lostak.kickline)"; timeout 30 adb logcat -d 2>/dev/null | grep -iE "kickline|chromium|AndroidRuntime|lowmemorykiller|lmkd|am_kill|am_crash|ActivityManager: (Killing|Process)" | grep -v KLSTATE | tail -400; } >> "$L"
 [ $ok = 1 ] && echo "EMULATOR PLAY CHECK PASSED ($NAME)" || { echo "EMULATOR PLAY CHECK FAILED ($NAME)"; exit 1; }
