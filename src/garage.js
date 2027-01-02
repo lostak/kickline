@@ -29,38 +29,45 @@ const WALLS = {
   left: { n: [1, 0, 0], at: (u, y) => [-ROOM.x + 0.06, y, -u] },
   front: { n: [0, 0, -1], at: (u, y) => [-u, y, ROOM.z - 0.06] },
 };
-// stations: which wall, where along it, grid (cols x rows), spacing and the item size used for framing
+// stations: which wall, where along it, grid (cols x rows), spacing and the item size used for framing. area: the wall it has, [width, from, to];
+// more than its grid can hold there (the story brings sixty things) hangs in another grid, smaller if it must
 export const STATIONS = [
   { id: 'skater', name: 'Skater' },
   { id: 'you', name: 'You' },                                  // face to face: skin, haircut, hair colour
-  { id: 'deck', name: 'Decks', wall: 'back', u: 0, y: 1.85, cols: 0, rows: 3, du: 0.36, dy: 1.0, size: [0.21, 0.8] },
-  { id: 'wheels', name: 'Wheels', wall: 'right', u: -2.4, y: 1.75, cols: 3, rows: 0, du: 0.42, dy: 0.42, size: [0.24, 0.24] },
-  { id: 'shoes', name: 'Shoes', wall: 'right', u: 2.3, y: 1.25, cols: 3, rows: 0, du: 0.5, dy: 0.55, size: [0.36, 0.14] },
-  { id: 'hoodie', name: 'Hoodies', wall: 'left', u: -2.2, y: 1.65, cols: 6, rows: 0, du: 0.7, dy: 1.05, size: [0.7, 0.8] },
-  { id: 'pants', name: 'Pants', wall: 'left', u: 2.5, y: 1.0, cols: 0, rows: 1, du: 0.46, dy: 0.5, size: [0.38, 0.14] },
-  { id: 'hat', name: 'Hats', wall: 'left', u: 2.5, y: 2.15, cols: 0, rows: 1, du: 0.42, dy: 0.5, size: [0.3, 0.26] },
-  { id: 'trophy', name: 'Trophies', wall: 'front', u: -3.3, y: 1.65, cols: 17, rows: 0, du: 0.26, dy: 0.46, size: [0.22, 0.34] },
+  { id: 'deck', name: 'Decks', wall: 'back', u: 0, y: 1.85, cols: 0, rows: 3, du: 0.36, dy: 1.0, size: [0.21, 0.8], area: [4.2, 0.35, 3.35] },
+  { id: 'wheels', name: 'Wheels', wall: 'right', u: -2.4, y: 1.75, cols: 3, rows: 0, du: 0.42, dy: 0.42, size: [0.24, 0.24], area: [2.1, 0.95, 2.9] },
+  { id: 'shoes', name: 'Shoes', wall: 'right', u: 2.3, y: 1.25, cols: 3, rows: 0, du: 0.5, dy: 0.55, size: [0.36, 0.14], area: [3.2, 0.3, 2.9] },
+  { id: 'hoodie', name: 'Hoodies', wall: 'left', u: -2.2, y: 1.65, cols: 6, rows: 0, du: 0.7, dy: 1.05, size: [0.7, 0.8], area: [4.85, 0.35, 3.1] },
+  { id: 'pants', name: 'Pants', wall: 'left', u: 2.5, y: 1.0, cols: 0, rows: 1, du: 0.46, dy: 0.5, size: [0.38, 0.14], area: [4.4, 0.85, 1.2] },
+  { id: 'hat', name: 'Hats', wall: 'left', u: 2.5, y: 2.15, cols: 0, rows: 1, du: 0.42, dy: 0.5, size: [0.3, 0.26], area: [4.5, 1.6, 3.1] },
+  { id: 'trophy', name: 'Trophies', wall: 'front', u: -3.3, y: 1.65, cols: 15, rows: 0, du: 0.295, dy: 0.46, size: [0.22, 0.34], area: [4.5, 0.3, 3.1] },
 ];
 export const stationById = (id) => STATIONS.find((s) => s.id === id);
+/** The grid n things hang in at a station: { cols, rows, k: their size, y: its middle } */
+export function gridOf(st, n) {
+  const [w, y0, y1] = st.area, wide = (c) => (c - 1) * st.du + st.size[0], tall = (r) => (r - 1) * st.dy + st.size[1], fit = (c, r) => Math.min(1, w / wide(c), (y1 - y0) / tall(r));
+  let cols = st.cols || Math.ceil(n / (st.rows || 1)), rows = Math.ceil(n / cols), k = fit(cols, rows);
+  if (k < 1) for (let r = 1; r <= n; r++) { const c = Math.ceil(n / r), q = fit(c, r); if (q > k + 1e-9) { cols = c; rows = r; k = q; } }
+  const half = tall(rows) * k / 2; return { cols, rows, k, y: Math.min(y1 - half, Math.max(y0 + half, st.y)) };
+}
 
 // every gear item and every achievement trophy gets a spot on its wall.
-// returns [{ kind: 'gear'|'trophy', id, station, pos: [x,y,z], n: [nx,0,nz] }]
+// returns [{ kind: 'gear'|'trophy', id, station, pos: [x,y,z], n: [nx,0,nz], k: size }]
 export function layout(gear = GEAR, achs = ACHIEVEMENTS) {
   const out = [];
   for (const st of STATIONS) {
     if (!st.wall) continue;
     const items = st.id === 'trophy' ? achs.map((a) => ({ kind: 'trophy', id: a.id })) : gear.filter((g) => g.slot === st.id).map((g) => ({ kind: 'gear', id: g.id }));
     const n = items.length; if (!n) continue;
-    const cols = st.cols || Math.ceil(n / (st.rows || 1));
-    const rows = Math.ceil(n / cols);
+    const { cols, rows, k, y: mid } = gridOf(st, n);
     const W = WALLS[st.wall];
     items.forEach((it, i) => {
       const c = i % cols, r = Math.floor(i / cols);
       // rows fill from the top; a short last row is centred
       const inRow = r === rows - 1 ? n - r * cols : cols;
-      const u = st.u + (c - (inRow - 1) / 2) * st.du;
-      const y = st.y + ((rows - 1) / 2 - r) * st.dy;
-      out.push({ ...it, station: st.id, pos: W.at(u, y), n: W.n });
+      const u = st.u + (c - (inRow - 1) / 2) * st.du * k;
+      const y = mid + ((rows - 1) / 2 - r) * st.dy * k;
+      out.push({ ...it, station: st.id, pos: W.at(u, y), n: W.n, k });
     });
   }
   return out;
@@ -71,7 +78,7 @@ export function stationBox(stId, lay) {
   const st = stationById(stId);
   const its = lay.filter((l) => l.station === stId);
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-  const [w, h] = st.size;
+  const k0 = its.length ? its[0].k : 1, w = st.size[0] * k0, h = st.size[1] * k0;
   for (const it of its) {
     const side = it.n[0] !== 0 ? [0, 0, 1] : [1, 0, 0];   // along the wall
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
@@ -302,8 +309,8 @@ export class Garage {
 
   // ---- public ----
   open(station = 'skater') {
+    this.lay = this.lay || layout();      // (what hangs where: the shelves are built to it)
     if (!this.built) this.build();
-    this.lay = this.lay || layout();
     this.refreshItems();
     if (!this.light) this.setLight('shop');
     this.root.classList.remove('hide');
@@ -422,20 +429,23 @@ export class Garage {
     halo.position.set(PLINTH.x, ROOM.h - 0.25, PLINTH.z); S.add(halo);
 
     // fixtures behind each station
-    box(2.4, 3.05, 0.04, darkMetal, 0, 1.85, -ROOM.z + 0.02);                                 // deck board
+    // (each as large as what hangs there, a shelf or a rail under or over every row)
+    const B = (id) => { const b = stationBox(id, this.lay), its = this.lay.filter((l) => l.station === id), a = b.n[0] ? 2 : 0, rows = [...new Set(its.map((l) => +l.pos[1].toFixed(3)))]; return { w: b.max[a] - b.min[a], h: b.max[1] - b.min[1], y: (b.max[1] + b.min[1]) / 2, at: (b.max[a] + b.min[a]) / 2, rows, k: its[0].k }; };
+    const dk = B('deck'), wh = B('wheels'), sh = B('shoes'), ho = B('hoodie'), pa = B('pants'), ha = B('hat'), tr = B('trophy');
+    box(dk.w + 0.3, dk.h + 0.25, 0.04, darkMetal, dk.at, dk.y, -ROOM.z + 0.02);                                 // deck board
     const peg = std({ map: pegTex(), roughness: 0.8 });
-    const pb = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.6), peg); pb.position.set(ROOM.x - 0.03, 1.75, -2.4); pb.rotation.y = -Math.PI / 2; S.add(pb);
+    const pb = new THREE.Mesh(new THREE.PlaneGeometry(wh.w + 0.3, wh.h + 0.2), peg); pb.position.set(ROOM.x - 0.03, wh.y, wh.at); pb.rotation.y = -Math.PI / 2; S.add(pb);
     box(0.6, 0.9, 1.8, wood, ROOM.x - 0.3, 0.45, -2.4, true);                                   // workbench under the wheels
-    for (const y of [0.975, 1.525]) box(0.4, 0.03, 2.0, wood, ROOM.x - 0.2, y - 0.015, 2.3);       // shoe shelves
-    for (const y of [2.62, 1.57]) { const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 4.5, 8).rotateX(Math.PI / 2), chrome); rail.position.set(-ROOM.x + 0.25, y, 2.2); S.add(rail); }
-    box(0.42, 0.03, 2.9, wood, -ROOM.x + 0.21, 0.98, -2.5); box(0.42, 0.03, 2.9, wood, -ROOM.x + 0.21, 1.98, -2.5);   // pants + hat shelves
-    box(3.5, 2.5, 0.04, darkMetal, 3.3, 1.6, ROOM.z - 0.03);                                    // trophy case back
+    for (const y of sh.rows) box(0.4, 0.03, sh.w + 0.2, wood, ROOM.x - 0.2, y - 0.015, sh.at);       // shoe shelves
+    for (const y of ho.rows) { const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, ho.w + 0.1, 8).rotateX(Math.PI / 2), chrome); rail.position.set(-ROOM.x + 0.25, y + 0.445 * ho.k, ho.at); S.add(rail); }
+    for (const q of [pa, ha]) for (const y of q.rows) box(0.42, 0.03, q.w + 0.1, wood, -ROOM.x + 0.21, y - (q === ha ? 0.17 : 0.02) * q.k, q.at);   // pants + hat shelves
+    box(tr.w + 0.2, tr.h + 0.2, 0.04, darkMetal, tr.at, tr.y, ROOM.z - 0.03);                                    // trophy case back
     const glassShelf = std({ color: '#e9ecf5', emissive: '#e9ecf5', emissiveIntensity: 0.35 });
-    for (let i = 0; i < 4; i++) box(3.3, 0.02, 0.26, glassShelf, 3.3, 0.61 + i * 0.55, ROOM.z - 0.16);
+    for (const y of tr.rows) box(tr.w + 0.1, 0.012, 0.22, glassShelf, tr.at, y - 0.155 * tr.k - 0.006, ROOM.z - 0.14);
     // crates + a couch by the door
     box(0.55, 0.55, 0.55, wood, 5.9, 0.275, 4.1, true); box(0.5, 0.5, 0.5, wood, 6.0, 0.8, 4.15, true);
     const couch = std({ color: '#5b2a5e', roughness: 0.95 });
-    box(2.0, 0.42, 0.8, couch, 0.3, 0.21, ROOM.z - 0.55, true); box(2.0, 0.5, 0.18, couch, 0.3, 0.62, ROOM.z - 0.15, true);
+    box(2.0, 0.42, 0.8, couch, -0.1, 0.21, ROOM.z - 0.55, true); box(2.0, 0.5, 0.18, couch, -0.1, 0.62, ROOM.z - 0.15, true);
 
     // environment reflections, baked once from a copy of the lit room
     try {
@@ -482,7 +492,7 @@ export class Garage {
     this.pick = []; this.byId = new Map();
     const rotFor = (n) => Math.atan2(n[0], n[2]);
     for (const it of this.lay) {
-      const grp = new THREE.Group(); grp.position.set(...it.pos); grp.rotation.y = rotFor(it.n);
+      const grp = new THREE.Group(); grp.position.set(...it.pos); grp.rotation.y = rotFor(it.n); grp.scale.setScalar(it.k);
       let mesh;
       if (it.kind === 'trophy') {
         const a = ACHIEVEMENTS.find((x) => x.id === it.id), done = p.has(it.id);
