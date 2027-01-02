@@ -137,6 +137,7 @@
 <link rel="modulepreload" href="src/buzz.js">
 <link rel="modulepreload" href="src/controls.js">
 <link rel="modulepreload" href="src/moveview.js">
+<link rel="modulepreload" href="src/path.js">
 <link rel="modulepreload" href="src/over.js">
 <link rel="modulepreload" href="src/maplight.js">
 <link rel="modulepreload" href="src/featured.js">
@@ -534,6 +535,11 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 #attrib{position:fixed;left:calc(10px + var(--sal));bottom:calc(4px + var(--sab));font-size:11px;color:rgba(255,255,255,.75);text-shadow:0 1px 3px #000;pointer-events:none;z-index:2;max-width:60vw}#attrib a{color:inherit;pointer-events:auto;text-decoration:underline dotted}body.touch #attrib a{pointer-events:none}
 .q{font:700 11px Manrope;padding:2px 8px;border-radius:999px;align-self:center;white-space:nowrap}
 .q-lidar{background:#c8ff2e;color:#14160a}.q-mapped{background:#58c4ff;color:#06202e}.q-generated{background:rgba(255,255,255,.16);color:var(--ink)}
+#hLearn{display:block;margin:6px -6px -4px;padding:4px 6px;min-height:44px;max-width:min(230px,46vw);text-align:left;background:none;border:0;border-top:1px solid rgba(255,255,255,.16);color:#fff;font:600 12px/1.5 Manrope;pointer-events:auto;cursor:pointer}#hLearn.hide,#hud:has(#tut:not(.hide)) #hLearn,#hud:has(#crewTag:not(.hide)) #hLearn{display:none}#hLearn b{display:block;color:var(--lime);font-size:13px}#hLearn kbd{background:rgba(255,255,255,.16);border-radius:5px;padding:0 5px;font:700 11px/1.6 Manrope}
+#pathCard{margin:10px 0 4px;display:grid;gap:10px}#pathCard .nx{border:1px solid var(--lime);border-radius:16px;padding:12px 14px}#pathCard .nx>small{color:var(--lime);font-size:12px}#pathCard .nx>b{display:block;font:700 22px/1.2 "Chakra Petch",sans-serif;margin:2px 0 6px}#pathCard .nx p{margin:6px 0 0;font-size:14px;color:var(--dim)}#pathCard .nx .how{font-size:14px;line-height:1.7}#pathCard .nx .how kbd{background:rgba(255,255,255,.14);border-radius:5px;padding:1px 6px;font:700 13px Manrope}#pathCard .nx .row{margin-top:10px}#pathCard .nx .btn{min-height:44px;flex:1 1 96px;padding:0 10px}
+#pathCard .pp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#pathCard .pp span{position:relative;overflow:hidden;border-radius:10px;background:rgba(255,255,255,.07);padding:6px 9px;font-size:13px}#pathCard .pp i{position:absolute;inset:0 auto 0 0;background:rgba(200,255,46,.2)}#pathCard .pp b,#pathCard .pp small{position:relative;display:block}#pathCard .pp small{color:var(--dim);font-size:12px}#pathCard .pp .at{outline:1px solid var(--lime)}#pathCard .pp .got b{color:var(--lime)}
+#pathCard .how small,#hLearn small{color:var(--dim);font-size:inherit}
+@media(orientation:portrait){body.touch #hud:has(#hLearn:not(.hide)):not(:has(#tut:not(.hide))) #hCenter.mini{top:calc(max(96px,18px + var(--tl,110px)) + var(--sat))}}
 #hNotes{font-size:12px;color:var(--dim);max-width:34ch;margin-top:2px}
 #loading{position:fixed;inset:0;display:grid;place-items:center;background:rgba(6,8,20,.6);z-index:15}
 #loading .glass{padding:24px;width:min(420px,92vw)}#loading h2{font-size:26px}#lStep{color:var(--dim);margin:8px 0 0;min-height:3em}
@@ -772,7 +778,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
   <button id="rPart" type="button" class="hide" title="Your best lines here in one video, on the beat">Your part</button>
   <button id="rEdit" type="button" title="Cut it into shots, each with its own camera">Edit</button>
   <div id="rTag" role="status" aria-live="polite"><b>REPLAY</b> <span id="rRate"></span><div class="rProg"><i id="rProg"></i></div><small id="rHint" data-say="replay"></small></div>
-  <div class="tl glass"><div class="mode" id="hMode">Free skate</div><h2 id="hSpot">—</h2><div id="hNotes"></div></div>
+  <div class="tl glass"><div class="mode" id="hMode">Free skate</div><h2 id="hSpot">—</h2><div id="hNotes"></div><button type="button" id="hLearn" class="hide" title="The trick you are learning"></button></div>
   <div class="tc glass" id="hCenter"><div class="num" id="timer">0:00.00</div><b id="otPop" aria-hidden="true"></b><span id="hMini" aria-hidden="true"></span><div class="prog"><i id="prog"></i></div><ul class="goals hide" id="dgoals"></ul><div id="skBar" role="status" aria-live="polite"></div></div>
   <div class="tr glass"><div class="num" id="score">0</div><div id="speed">0 km/h</div></div>
   <div id="combo"><div class="lbl" id="cLbl"></div><div class="val num" id="cVal"></div><div id="landTag" aria-hidden="true"></div></div>
@@ -853,6 +859,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
 <div class="modal hide" id="moves"><div class="glass">
   <h2>Trick list</h2>
   <p data-say="moves" style="color:var(--dim);font-size:14px;margin:0"></p>
+  <div id="pathCard"></div>
   <p id="moveCount"></p>
   <div id="moveList"></div>
   <div class="row"><button class="btn go" data-close>Close</button></div>

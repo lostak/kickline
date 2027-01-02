@@ -27,7 +27,8 @@ import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
 import { GoalCard, goalLine, comboTail, KEEP_OPEN } from './phonehud.js';
 import { Buzz, motor } from './buzz.js';
 import { msg, dress as sayPage, blurbFor, said, UNITS, unitsOf } from './controls.js';
-import { moveListHTML, keyListHTML } from './moveview.js';
+import { moveListHTML, keyListHTML, pathHTML, learnHTML, splitName } from './moveview.js';
+import { NEEDS, PART_XP, stageFor, isHere, standing as partsOf, nextOf, finished } from './path.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf, sided, bookNames, inBook, idOf } from './tricks.js';
 import { Flight } from './over.js';
 import { stopAt, standing as circuitStanding, offlineDaily } from './circuit.js';
@@ -941,6 +942,7 @@ function startSpot(sp, mode) {
   $('hMode').innerHTML = mode === 'daily' ? (stop ? `Circuit · stop ${stop.stop}` : `Daily #${daily.number}`) : hunt && hunt.tour ? `World Tour · ${tourNow().got} of ${tourNow().total} stamps` : hunt ? `Gap hunt · ${gapsNow().at(sp.id).length} found here` : mode === 'duel' ? `S.K.A.T.E. · ${esc(g.rival.name)}` : mode === 'over' ? 'Overtime' : mode === 'open' ? g.open.title : byHand() ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
   $('hSpot').textContent = byHand() ? sp.name : level.spot.name;
   $('hNotes').textContent = byHand() ? blurbFor(sp.blurb, CTL) : (level.notes || []).join(' · ');
+  drawLearn();
   $('dgoals').classList.toggle('hide', !g.daily && !g.park && !g.over && !g.open);
   goalCard.start(performance.now());
   renderGoals();
@@ -1120,7 +1122,7 @@ function addTrick(t, opts) {
   const added = combo.add(t, opts); if (added) sheet.push(g.time, { name: t.name, points: added.points });
   if (!(opts && opts.ground)) { skated('land', t.name, opts); if (added && !opts?.once) crew.land(t.name, s.pos); }
   if (t.landing) landTag(t.landing);
-  const fresh = prog.learn(t.name); learned(fresh); if (trying && inBook(t.name).includes(trying)) { trying = ''; if (!fresh.length) toast(`That's it: ${t.name}`, 'good', 2200); }
+  const fresh = prog.learn(t.name); if (taught(t.name, fresh)) { learnT = g.time; renderKeys(); } else learned(fresh);
   runGoal({ kind: 'trick', name: t.name, spin: t.spin }); if (g.over && added) { const w = g.over.run.trick(t.name, added.points); if (w) overPop(w.secs, w.saved); } if (g.open && added) { g.open.run.trick(added, s.pos.x, s.pos.z); wowed(added.points); } if (added) judgedTick(0); if (judged && added) judged.trick(added, s.pos.x, s.pos.z);
   parkGoal({ kind: 'trick', name: t.name, spin: t.spin });
   if (story && story.on) story.trick(t);
@@ -1870,14 +1872,34 @@ document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (
 function renderKeys() {
   $('keyList').innerHTML = keyListHTML(isTouch);
   $('moveCount').textContent = `${prog.stat('book')} of ${bookNames().length} landed`;
-  $('moveList').innerHTML = moveListHTML(moveBook(), { touch: isTouch, landed: prog.d.book, show: idOf });
+  $('moveList').innerHTML = moveListHTML(moveBook(), { touch: isTouch, landed: prog.d.book, show: idOf }); drawPath();
 }
 // "Show me": any trick of the list done for you, with its keys (lessons.js, lessonview.js, fetched then)
-let school = null, schoolAt = null, trying = '';
+// The way through it (path.js): the next one for you on top of the list, and the one you are learning under the park's name until you land it
+let school = null, schoolAt = null, past = '';
+const course = { id: '', on: false, ...store.get('learning', {}) }, rowOf = (id) => moveBook().find((r) => idOf(r) === id);      // on: one after the other, or only this one
+const canHere = (id) => isHere(stageFor(id), g.view === 'play' && level ? level.world.rails : null);
+const nextUp = () => (course.id && !past ? course.id : nextOf(prog.d.book, { past, can: canHere }));
+function learnIt(id, on = true) { course.id = id; course.on = !!id && on; store.set('learning', { id: course.id, on: course.on }); drawLearn(); }
+function drawLearn() {
+  const row = course.id && rowOf(course.id), b = $('hLearn'); b.classList.toggle('hide', !row || g.mode !== 'free' || !!(story && story.run)); if (row) b.innerHTML = learnHTML(row, isTouch); drawPath();
+}
+function drawPath() { const id = nextUp(), row = rowOf(id); $('pathCard').innerHTML = pathHTML(partsOf(prog.d.book), row, { touch: isTouch, on: !!id && id === course.id, need: NEEDS[stageFor(id)] || '' }); }
+function taught(name, fresh) {
+  const whole = finished(prog.d.book, fresh); for (const p of whole) prog.addXp(PART_XP);
+  const said = whole.length ? `${whole[0]}: every trick landed! +${PART_XP} XP` : ''; if (!course.id || !inBook(name).includes(course.id)) { if (said) toast(said, 'good', 3000); return !!said; }
+  const next = course.on ? nextOf(prog.d.book, { past: course.id, can: canHere }) : ''; learnIt(next); toast(said || `That's it: ${name}`, 'good', 3000, [!said && fresh.length ? `${prog.stat('book')} of ${bookNames().length}` : '', next ? `Next: ${splitName(rowOf(next).name).name}` : ''].filter(Boolean).join(' · ')); return true;
+}
+if (window.ResizeObserver) new ResizeObserver(() => $('hud').style.setProperty('--tl', `${document.querySelector('#hud .tl').offsetHeight}px`)).observe(document.querySelector('#hud .tl'));        // (the timer on an upright phone stands below it)
+$('hLearn').onclick = () => open('moves');
+$('pathCard').onclick = (e) => {
+  const q = e.target.closest('button'); if (!q) return; if (q.dataset.see) return showMe(q.dataset.see); if (q.dataset.past) { past = q.dataset.past; const was = course.id === past, to = nextUp(); if (was) { past = ''; learnIt(to); } else drawPath(); return; }
+  past = ''; learnIt(q.dataset.learn || ''); if (course.id && g.view === 'play') closeAll();
+};
 async function showMe(id) {
   try { const m = await (schoolAt = schoolAt || import('./lessonview.js')); school = school || new m.LessonRoom({
     touch: isTouch, look: () => prog.look(), landed: () => prog.d.book, playing: () => g.view === 'play' && !g.replay, closed: () => $('moves').classList.remove('hide'),
-    tryIt: (l) => { trying = l.id; toast(m.tryLine(l, isTouch), 'good', 5000); },
+    tryIt: (l) => { learnIt(l.id, l.id === course.id ? course.on : false); toast(m.tryLine(l, isTouch), 'good', 5000); },
   }); } catch { schoolAt = null; return toast('That did not load', 'bad'); }
   if ($('moves').classList.contains('hide')) return; $('moves').classList.add('hide'); school.open(id);
 }
@@ -2038,6 +2060,8 @@ function progTick(dt) {
   if (syncT > 45) { syncT = 0; syncProgress(); }
 }
 function saveProgress() { store.set('progress', prog.toJSON()); prog.dirty = false; }
+// (and the last seconds too, when the page is closed, reloaded or put away)
+addEventListener('pagehide', () => { if (prog.dirty) saveProgress(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && prog.dirty) saveProgress(); });
 // signed in: merge with the account's copy (nothing is ever lost), then save both
 async function syncProgress(first) {
   const b = crew.b; if (!b || !b.signedIn || !b.loadProgress) return;
@@ -2143,7 +2167,7 @@ let toastTimer = 0;
 const NEWS = { each: 1100, wait: 2 }; let toastNext = 0, toastUp = { at: -1e9, good: false, msg: '' }; const toastLater = [];
 function toast(msg, cls = '', ms = 1500, sub = '') {
   const now = performance.now(), good = cls === 'good', next = (d) => { clearTimeout(toastNext); toastNext = setTimeout(() => { const q = toastLater.shift(); if (q) toast(...q); }, d); };
-  if (good && toastUp.good && now - toastUp.at < NEWS.each) { if (msg !== toastUp.msg && toastLater.length < NEWS.wait) toastLater.push([msg, cls, ms]); return next(toastUp.at + NEWS.each - now + 1); }
+  if (good && toastUp.good && now - toastUp.at < NEWS.each) { if (msg !== toastUp.msg && toastLater.length < NEWS.wait) toastLater.push([msg, cls, ms, sub]); return next(toastUp.at + NEWS.each - now + 1); }
   const t = $('toast'); t.textContent = msg; if (sub) { const q = document.createElement('small'); q.textContent = sub; t.append(q); } t.className = cls; t.style.opacity = 1; toastUp = { at: now, good, msg }; if (toastLater.length) next(NEWS.each);
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.opacity = 0; }, ms);
 }
@@ -2614,4 +2638,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { addTrick, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

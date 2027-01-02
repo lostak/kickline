@@ -24,4 +24,15 @@ export function moveListHTML(book, { touch = false, landed = {}, show = () => ''
   }).join('')}</ul>`).join('');
 }
 
+// where a trick is done, as its heading in the list says it: "Flips (in the air)" -> "in the air"
+const whereOf = (row, touch) => { const t = splitName(row.group).note; return t ? esc(touch ? touchInput(t[0].toLowerCase() + t.slice(1)) : t[0].toLowerCase() + t.slice(1)) : ''; };
+/** The way through the book (path.js) on top of the list. row: the next trick's, null when the book is full; on: it is being learned now */
+export function pathHTML(parts, row, { touch = false, on = false, need = '' } = {}) {
+  const part = row && parts.find((p) => p.left.some((t) => t === row.key)), bars = `<div class="pp">${parts.map((p) => `<span class="${p === part ? 'at' : ''}${p.left.length ? '' : ' got'}"><i style="width:${Math.round(p.n / p.all * 100)}%"></i><b>${esc(p.name)}</b><small>${p.n} of ${p.all}</small></span>`).join('')}</div>`;
+  if (!row) return `<div class="nx"><small>Every trick landed</small><b>There is nothing left to teach you</b></div>${bars}`;
+  const { name, note } = splitName(row.name); return `<div class="nx"><small>${on ? 'You are learning' : 'Next for you'}</small><b>${esc(name)}</b><div class="how">${howHTML(row.input, touch)}${whereOf(row, touch) ? ` <small>${whereOf(row, touch)}</small>` : ''}</div>${note || need ? `<p>${[note, need && `Needs ${esc(need)}`].filter(Boolean).map((q) => `${esc(q)}.`).join(' ')}</p>` : ''}<div class="row"><button type="button" class="btn go" data-learn="${on ? '' : esc(row.key)}">${on ? 'Stop' : 'Learn it'}</button><button type="button" class="btn" data-see="${esc(row.key)}">Show me</button><button type="button" class="btn" data-past="${esc(row.key)}">Another one</button></div></div>${bars}`;
+}
+/** What stands under the park's name while you learn one */
+export const learnHTML = (row, touch) => `<b>${esc(splitName(row.name).name)}</b><span>${howHTML(row.input, touch)}${whereOf(row, touch) ? ` <small>${whereOf(row, touch)}</small>` : ''}</span>`;
+
 export const keyListHTML = (touch) => (touch ? TOUCH_ROWS : KEY_ROWS).map(([k, v]) => `<div><kbd>${esc(k)}</kbd><span>${esc(v)}</span></div>`).join('');
