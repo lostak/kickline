@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { ROOMS, TABS, CHIPS, shelf, lastOf, tryNext, cardHTML, heroHTML, chipsHTML, listHTML } from '../src/home.js';
+import { ROOMS, TABS, CHIPS, shelf, quickList, lastOf, tryNext, cardHTML, heroHTML, chipsHTML, listHTML } from '../src/home.js';
 import { picOf, picURL, hasPic } from '../src/pics.js';
 import { PLACES, PIC } from '../scripts/pics.mjs';
 import { PARKS, packed } from '../src/packlist.js';
@@ -39,4 +39,10 @@ test('the rooms hold every card of the menu once, and the words on them are safe
   const bad = { id: 'x', name: '<b>"', sub: '&', kind: 'k', group: 'fun', attr: 'city', best: 1234, been: true, stamp: '' }; for (const f of [cardHTML, heroHTML]) assert.ok(!f(bad).includes('<b>"')); assert.match(cardHTML(bad), /Best 1,234/); assert.match(heroHTML(bad, true), /Skate on/); assert.match(heroHTML(bad, false), /Start here/);
   const chips = chipsHTML(L, 'real'); assert.equal((chips.match(/data-only/g) || []).length, CHIPS.length); assert.equal((chips.match(/aria-pressed="true"/g) || []).length, 1); assert.match(chips, new RegExp(`All <span>${L.length}<`)); assert.ok(!chipsHTML(shelf({ real, city, been: [...PARKS, ...city.map((c) => 'city:' + c.id)] }), 'all').includes('data-only="new"'), 'nothing new left: no such chip');
   const list = listHTML(L, (s) => s, 'Map data'); assert.equal((list.match(/<button/g) || []).length, L.length); assert.equal((list.match(/Map data/g) || []).length, 1);
+});
+test('a long press on the icon: where you were, today\'s challenge, the story; each goes where the page knows, with its own picture', () => {
+  assert.deepEqual(quickList(L, '', 'spillway').map((q) => [q.id, q.go, q.pic]), [['daily', 'daily', 'spillway'], ['story', 'story', '']], 'a new skater has been nowhere yet');
+  for (const q of L) { const [a, b] = quickList(L, q.id, 'venice'); assert.deepEqual([a.id, a.go, a.name, a.long], ['last', q.id, q.name, `Skate on: ${q.name}`]); assert.ok(hasPic(a.pic) && /^[a-z0-9-]{1,60}$/.test(a.go), q.id); assert.equal(b.long, `Today's challenge: ${L.find((o) => o.id === 'venice').name}`); }
+  assert.match(quickList(L, 'town-1', 'x')[0].go, /^town-\d+$/, 'the town is today\'s'); assert.equal(quickList(L, 'x', 'x').length, 2); assert.equal(quickList(L, 'x', 'x')[0].pic, '');
+  const java = read('android/src/com/lostak/kickline/MainActivity.java').toString(), main = read('src/main.js').toString(); assert.match(java, /go != null && |g != null && g\.matches\("\[a-z0-9-\]\{1,60\}"\)/); assert.match(main, /if \(h === 'daily'\) return playDaily\(\)/); assert.match(main, /if \(h === 'story' && storyMod\) return openStory\(\)/);
 });

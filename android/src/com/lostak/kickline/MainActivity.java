@@ -5,6 +5,14 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -33,8 +41,12 @@ import android.widget.TextView;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * Kickline Offline: the Kickline web game run from files inside the APK (assets/www), served to a
@@ -89,11 +101,11 @@ public class MainActivity extends Activity {
         updater = new Updater(this);
         Intent in = getIntent();
         selfTest = in != null && in.getBooleanExtra("selftest", false);
-        String spot = in != null ? in.getStringExtra("spot") : null;
+        String go = goOf(in), spot = go != null ? go : in != null ? in.getStringExtra("spot") : null;
         String q = in != null ? in.getStringExtra("quality") : null;
         String extra = in != null ? in.getStringExtra("urlextra") : null;   // tests only, e.g. &sc=1
         // (nothing to restore when the page had been taken away before the app was)
-        if (saved == null || web.restoreState(saved) == null) web.loadUrl(START + (q != null ? "&q=" + q : "") + (extra != null && extra.matches("(&[a-z]+=[a-z0-9]+)+") ? extra : "") + (spot != null ? "#" + spot : ""));
+        if (saved == null || go != null || web.restoreState(saved) == null) web.loadUrl(START + (q != null ? "&q=" + q : "") + (extra != null && extra.matches("(&[a-z]+=[a-z0-9]+)+") ? extra : "") + (spot != null ? "#" + spot : ""));
     }
 
     /** How the app's last run ended: "native" (a crash below Java: in this app that is the graphics driver), "other",
@@ -254,9 +266,12 @@ public class MainActivity extends Activity {
             // The game draws edge to edge (behind the camera hole too); the PAGE keeps its HUD clear of
             // the notch and bars through CSS (--sat etc. = max(env(), these)). Padding the view here as well
             // counted the notch twice: a ~170 px empty band over the HUD on the Pixel 10 (Dec 20 2026).
+            // the keyboard: the page ends above it, so that what you type into is never under it (an app that draws edge to edge gets no room made for it by Android)
+            int key = Build.VERSION.SDK_INT >= 30 && wi.isVisible(WindowInsets.Type.ime()) ? wi.getInsets(WindowInsets.Type.ime()).bottom : 0; if (key > 0) b = 0;
+            if (web != null) { FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) web.getLayoutParams(); if (p.bottomMargin != key) { p.bottomMargin = key; web.setLayoutParams(p); } }
             inL = l; inT = t; inR = r; inB = b;
             FrameLayout.LayoutParams bl = (FrameLayout.LayoutParams) banner.getLayoutParams();
-            bl.setMargins(l, 0, r, b); banner.setLayoutParams(bl);
+            bl.setMargins(l, 0, r, b + key); banner.setLayoutParams(bl);
             pushInsets();
             Log.i(TAG, "insets l=" + l + " t=" + t + " r=" + r + " b=" + b);
             return wi;
@@ -266,6 +281,32 @@ public class MainActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) immersive(); }
 
     // ---------- lifecycle ----------
+    // ---- a long press on the app's icon: the place you skated last, today's challenge, the story (src/home.js quickList) ----
+    /** Where an intent from there goes: a place of the page's own, never anything else */
+    static String goOf(Intent in) { String g = in != null ? in.getStringExtra("go") : null; return g != null && g.matches("[a-z0-9-]{1,60}") ? g : null; }
+    @Override protected void onNewIntent(Intent in) {
+        super.onNewIntent(in); String go = goOf(in); if (go == null) return; Log.i(TAG, "go " + go);
+        if (web == null) freed = "#" + go; else web.evaluateJavascript("(function(h){var k=window.__kickline;if(k&&k.goTo)k.goTo(h);else location.hash='#'+h})('" + go + "')", null);
+    }
+    void setGoes(String json) {
+        try {
+            ShortcutManager m = getSystemService(ShortcutManager.class); if (m == null) return; JSONArray L = new JSONArray(json); ArrayList<ShortcutInfo> all = new ArrayList<>();
+            for (int i = 0; i < L.length() && i < 4; i++) {
+                JSONObject o = L.getJSONObject(i); Intent to = new Intent(Intent.ACTION_VIEW).setClass(this, MainActivity.class).putExtra("go", o.getString("go")); if (goOf(to) == null) continue;
+                all.add(new ShortcutInfo.Builder(this, o.getString("id")).setShortLabel(o.getString("name")).setLongLabel(o.getString("long")).setRank(i).setIcon(goIcon(o.optString("pic"))).setIntent(to).build());
+            }
+            m.setDynamicShortcuts(all); Log.i(TAG, "goes " + all.size());
+        } catch (Exception e) { Log.w(TAG, "goes: " + e); }
+    }
+    /** The place's own picture as an icon (the launcher cuts its shape out of the middle two thirds), or the app's */
+    Icon goIcon(String pic) {
+        if (pic != null && pic.matches("[a-z0-9-]{1,60}")) try (InputStream f = getAssets().open("www/data/pics/" + pic + ".webp")) {
+            Bitmap b = BitmapFactory.decodeStream(f); int n = dp(108), s = Math.min(b.getWidth(), b.getHeight()), x = (b.getWidth() - s) / 2; Bitmap c = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+            new Canvas(c).drawBitmap(b, new Rect(x, 0, x + s, s), new Rect(0, 0, n, n), new Paint(Paint.FILTER_BITMAP_FLAG)); return Icon.createWithAdaptiveBitmap(c);
+        } catch (Exception e) { Log.w(TAG, "icon " + pic + ": " + e); }
+        return Icon.createWithResource(this, R.mipmap.ic_launcher);
+    }
+
     @Override protected void onResume() { super.onResume(); front = true;
         if (web == null) { newWebView(); web.loadUrl(START + freed); }
         web.onResume(); web.resumeTimers(); updater.onForeground(); }
@@ -374,8 +415,10 @@ public class MainActivity extends Activity {
             + "var C=setInterval(function(){if(P.on)return;clearInterval(C);console.log('KLPADEND '+JSON.stringify({walk:P.p.up.walk||null,kept:JSON.parse(localStorage.getItem('kickline.settings')).pads||null,lost:k.scene.renderer.getContext().isContextLost()}));setTimeout(deck,6000)},200)},1500)},200)}"
             // and the page of your own deck (KLDECK): where PHOTO is, for a real finger; the phone's page of photos comes up, and what is chosen there lands on the board (KLPHOTO)
             + "function deck(){document.querySelectorAll('.modal').forEach(function(m){m.classList.add('hide')});k.openDeckRoom(function(){});var n=0,d=devicePixelRatio,I=window.__klInsets||{},T=setInterval(function(){var D=k.deckRoom;if(++n<300&&!(D&&D.on&&D.V))return;clearInterval(T);if(!D)return console.log('KLDECK {}');"
-            + "setTimeout(function(){var b=document.getElementById('dkPhoto').getBoundingClientRect(),t=document.getElementById('dkDone').getBoundingClientRect();console.log('KLDECK '+JSON.stringify({x:Math.round((b.x+b.width/2)*d),y:Math.round((b.y+b.height/2)*d),low:Math.round(innerHeight-(I.b||0)-b.bottom),top:Math.round(t.top-(I.t||0)),board:Math.round(D.V.k)}));"
-            + "var C=setInterval(function(){var q=D.d.items[0];if(!q)return;clearInterval(C);console.log('KLPHOTO '+JSON.stringify({k:q.k,ar:Math.round(q.ar*100)/100,bytes:q.src.length,lost:k.scene.renderer.getContext().isContextLost()}))},300)},1500)},200)}}"
+            + "setTimeout(function(){var b=document.getElementById('dkPhoto').getBoundingClientRect(),w=document.getElementById('dkWords').getBoundingClientRect(),t=document.getElementById('dkDone').getBoundingClientRect();console.log('KLDECK '+JSON.stringify({wx:Math.round((w.x+w.width/2)*d),wy:Math.round((w.y+w.height/2)*d),x:Math.round((b.x+b.width/2)*d),y:Math.round((b.y+b.height/2)*d),low:Math.round(innerHeight-(I.b||0)-b.bottom),top:Math.round(t.top-(I.t||0)),board:Math.round(D.V.k)}));"
+            + "var C=setInterval(function(){var q=D.d.items[0];if(!q)return;clearInterval(C);console.log('KLPHOTO '+JSON.stringify({k:q.k,ar:Math.round(q.ar*100)/100,bytes:q.src.length,lost:k.scene.renderer.getContext().isContextLost()}));words(innerHeight)},300)},1500)},200)}"
+            // and its words, with the phone's keyboard up (KLWORDS): what you type is above it
+            + "function words(h){var n=0,C=setInterval(function(){var e=document.getElementById('dkText');if(++n<200&&!(e&&innerHeight<h-120))return;clearInterval(C);setTimeout(function(){var r=e&&e.getBoundingClientRect();console.log('KLWORDS '+JSON.stringify({was:h,now:innerHeight,low:r?Math.round(innerHeight-r.bottom):-1,top:r?Math.round(r.top):-1}))},1500)},300)}}"
             // the desert, begun on Low: Medium is chosen in Settings while you ride. How many graphics programs that made between two frames, and the longest
             // wait (KLGFX): all at once it stood still for seconds (Bradley, Dec 27 2026: "changing the settings ... freezes the whole site")
             + "if(k&&k.level&&k.level.spot&&k.level.spot.id=='dryfork')setTimeout(function(){var P=WebGL2RenderingContext.prototype,L=P.linkProgram,n=0,most=0,all=0,slow=0,fr=0,t=performance.now(),b=t,on=1;"
@@ -398,7 +441,7 @@ public class MainActivity extends Activity {
             + "o.title=Q('#rTitle').textContent;o.stars=Q('#rBody .cstar').textContent;o.next=!Q('#rNext').classList.contains('hide');o.kept=(k.prog.d.circuit[1]||[]).length;o.lost=k.scene.renderer.getContext().isContextLost();console.log('KLCIRCUIT '+JSON.stringify(o));setTimeout(rival,12000)},500)},15000)})},95000);"
             // the first page's three rooms, 15 s each to be photographed (KLROOM), and what was measured in them (KLHOME): the pictures in sight, the tabs over the system's bar, the first card under the other one
             + "function rooms(go){var L=['play','parks','challenges'],n=0,all=[];(function next(){if(n>=L.length){console.log('KLHOME '+JSON.stringify(all));return go()}var id=L[n++];document.querySelector('#homeTabs [data-tab='+id+']').click();"
-            + "setTimeout(function(){var P=document.getElementById('panel'),I=window.__klInsets||{},on=function(e){return e.getClientRects().length>0},im=[].filter.call(P.querySelectorAll('img'),function(i){return on(i)&&i.getBoundingClientRect().top<innerHeight}),b=document.querySelector('#homeTabs button').getBoundingClientRect(),c=[].filter.call(P.children,on)[0];c=(c.id=='homeChips'?c.firstElementChild:c).getBoundingClientRect();"
+            + "setTimeout(function(){var P=document.getElementById('panel'),I=window.__klInsets||{},on=function(e){return e.getClientRects().length>0},im=[].filter.call(P.querySelectorAll('img'),function(i){return on(i)&&i.getBoundingClientRect().top<P.getBoundingClientRect().bottom-4}),b=document.querySelector('#homeTabs button').getBoundingClientRect(),c=[].filter.call(P.children,on)[0];c=(c.id=='homeChips'?c.firstElementChild:c).getBoundingClientRect();"
             + "all.push({id:id,imgs:im.length,ok:im.filter(function(i){return i.naturalWidth==480}).length,tabs:Math.round(innerHeight-b.bottom-(I.b||0)),top:Math.round(c.top-(I.t||0)),wide:P.scrollWidth-P.clientWidth,low:Math.min.apply(null,im.map(function(i){var q=i.getBoundingClientRect();return Math.round(Math.min(q.width,q.height))})),sum:Math.round(innerHeight-b.bottom)});console.log('KLROOM '+id)},8000);setTimeout(next,22000)})()}"
             // then a game of S.K.A.T.E. against the first rival (KLRIVAL): they set one, seen through the camera, and lose on the next; its clock goes faster than a slow test phone draws (and the camera waits for you to land, which at a picture a second takes too long: set down)
             + "function rival(){var Q=function(s){return document.querySelector(s)},o={go:0,cam:0,far:0,bar:''};Q('#rMap').click();setTimeout(function(){o.card=Q('#rivalCard').textContent;Q('#rivalCard [data-rival]').click();setTimeout(function(){"
@@ -425,6 +468,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String updateInfo() { return updater.infoJson(); }
         @JavascriptInterface public void playing(boolean on) { runOnUiThread(() -> { playing = on; drawBanner(); }); }
         @JavascriptInterface public String lastExit() { String e = lastExit; lastExit = "other"; return e; }
+        @JavascriptInterface public void goes(String json) { setGoes(json); }
         @JavascriptInterface public String insets() { return insetsJson(); }
         @JavascriptInterface public int mediaBegin(String name, String type) { return media.begin(name, type); }
         @JavascriptInterface public boolean mediaChunk(int id, String b64) { return media.chunk(id, b64); }

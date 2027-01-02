@@ -2483,6 +2483,8 @@ function fromHash(e) {
   if (cw.spot(h) || madePlace(h)) return openCity(h);
 }
 addEventListener('hashchange', fromHash);
+/** From the app's icon (home.js quickList): go there, unless that is where you are skating */
+function goTo(h) { if (g.view === 'play' && (location.hash === '#' + h || (level && level.key === h))) return false; closeAll(); history.replaceState(null, '', '#' + h); fromHash(); return true; }
 
 // Dynamo wheels shine as you roll (dynamo.js): in the story's dark city, and after dark anywhere once they are on your board
 const spark = new Dynamo();
@@ -2544,6 +2546,7 @@ if (isTouch && settings.pads) padsRoom().then((r) => r && r.lay());
 for (const [id, from] of [['sPads', 'settings'], ['hPads', 'help']]) $(id).onclick = async () => { const r = await padsRoom(); if (!r) return toast('That did not load', 'bad'); if ($(from).classList.contains('hide')) return; closeAll(); r.back = from === 'settings'; r.open(); };
 function resize() { scene.resize(innerWidth, innerHeight); refit(); globe.resize(); }
 addEventListener('resize', resize);
+if (APP) addEventListener('resize', () => { const e = document.activeElement; if (e && /^(INPUT|TEXTAREA)$/.test(e.tagName)) setTimeout(() => e.scrollIntoView({ block: 'nearest' }), 60); });      // (the keyboard came up: the page is shorter now, MainActivity.java)
 resize();
 
 const DT = 1 / 120;
@@ -2717,4 +2720,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { stepBack, get deckRoom() { return deckRoom; }, openDeckRoom, addTrick, chase, get padOn() { return padOn; }, get keyRoom() { return keyRoom; }, theKeys, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { stepBack, goTo, get deckRoom() { return deckRoom; }, openDeckRoom, addTrick, chase, get padOn() { return padOn; }, get keyRoom() { return keyRoom; }, theKeys, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

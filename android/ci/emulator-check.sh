@@ -11,7 +11,7 @@ APK="$1"; NAME="${2:-default}"; Q="${3:-}"; SPOT="${4:-}"; EXTRA="${5:-}"
 S=android/build/shots; mkdir -p "$S"
 timeout 120 adb install -r "$APK" || exit 1
 # the one-time "Viewing full screen" card would sit over the game for the whole run
-adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell settings put secure immersive_mode_confirmations confirmed; adb shell settings put secure show_ime_with_hard_keyboard 1
 . android/ci/quiet-phone.sh
 adb shell settings put global airplane_mode_on 1; adb shell svc wifi disable; adb shell svc data disable
 adb shell cmd connectivity airplane-mode enable 2>/dev/null || true
@@ -52,7 +52,7 @@ if grep -q "ANR in com.lostak.kickline" "$L"; then
 fi
 PID=$(timeout 10 adb shell pidof com.lostak.kickline)
 # (Medium goes on to the first page by itself after 95 s, which a slow machine gets to while this still looks on: what counts is how it was in the game)
-LAST=$(grep -o 'KLSTATE {.*}' "$L" | { [ "$NAME" = tutorial-medium ] && grep -E '"t":([0-9]|[1-8][0-9]|9[0-4]),' || cat; } | tail -1 | sed 's/^KLSTATE //')
+LAST=$(grep -o 'KLSTATE {.*}' "$L" | { [ "$NAME" = tutorial-medium ] && grep -E '^KLSTATE [{]"t":([0-9]|[1-8][0-9]|9[0-4]),' || cat; } | tail -1 | sed 's/^KLSTATE //')
 echo "last: $LAST  pid: ${PID:-none}"
 ok=1
 [ -n "$PID" ] || { echo "FAIL: app process gone"; ok=0; }
@@ -142,6 +142,19 @@ import json, sys
 a, b = [json.loads(open(f).read().split('\n')[0].split(' ', 1)[1]) if open(f).read().strip() else {} for f in sys.argv[1:3]]
 sys.exit(0 if a and b and a['low'] >= 0 and a['top'] >= 0 and a['board'] > 60 and b['k'] == 'p' and b['bytes'] > 300 and not b['lost'] else 1)
 PY
+  # words on it: the phone's keyboard comes up, and the page ends above it
+  read -r PX PY < <(python3 -c "import json;d=json.loads(open('/tmp/deck.txt').read().split(' ',1)[1].split('\n')[0]);print(d['wx'],d['wy'])" 2>/dev/null || echo "0 0"); timeout 20 adb shell input tap "$PX" "$PY" || true
+  for i in $(seq 1 20); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLWORDS {.*}' > /tmp/words.txt; [ -s /tmp/words.txt ] && break; sleep 3; done; cat /tmp/words.txt; timeout 20 adb exec-out screencap -p > "$S/$NAME-words.png" || true
+  python3 - /tmp/words.txt <<'PY' || { echo "FAIL: typing above the keyboard"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]; d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and d['now'] < d['was'] - 120 and d['low'] >= 0 and d['top'] > 50 else 1)
+PY
+  # a long press on the app's icon: what it offers, and where the first of it goes while the game is on
+  timeout 20 adb shell input keyevent 4 || true; sleep 2; timeout 20 adb shell dumpsys shortcut 2>/dev/null | grep -A400 'Package: com.lostak.kickline' | grep -oE 'id=(last|daily|story)|shortLabel=[^,]*|go=[a-z0-9-]+' | head -12 | tee /tmp/goes.txt
+  timeout 30 adb shell am start -W -a android.intent.action.VIEW -n com.lostak.kickline/.MainActivity --es go spillway > /dev/null || true
+  for i in $(seq 1 20); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLSTATE {.*}' | tail -1 > /tmp/went.txt; grep -q '"view":"play","spot":"spillway"' /tmp/went.txt && break; sleep 3; done; cut -c1-120 /tmp/went.txt
+  { grep -q 'id=daily' /tmp/goes.txt && grep -q 'id=story' /tmp/goes.txt && grep -q '"view":"play","spot":"spillway"' /tmp/went.txt; } || { echo "FAIL: from the icon"; ok=0; }
 fi
 # other graphics chosen while you ride: the game goes on while they are made (the page does it by itself 130 s in)
 if [ "$NAME" = desert ]; then

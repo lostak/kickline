@@ -27,7 +27,7 @@ try {
   await Promise.all(Object.entries(SIZES).map(async ([view, [width, height, sat, sab, sal]]) => {
     const errors = [], ctx = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true }), page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.stack || e.message)); page.setDefaultTimeout(300000);
     await page.route('**/*', (rt) => (/^(blob|data):/.test(rt.request().url()) || rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
-    await page.addInitScript(() => { if (localStorage.getItem('kickline.seen2')) return; localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 4, autoRes: false, weather: 'clear' })); });
+    await page.addInitScript(() => { window.KicklineApp = { goes: (t) => { window.__goes = JSON.parse(t); } }; if (localStorage.getItem('kickline.seen2')) return; localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 4, autoRes: false, weather: 'clear' })); });
     const start = async () => { await page.waitForFunction(() => window.__kickline && document.querySelector('.hero img') && document.getElementById('stStart'), null, T); await page.evaluate(([t, b, l]) => { const s = document.documentElement.style; s.setProperty('--sat', t + 'px'); s.setProperty('--sab', b + 'px'); s.setProperty('--sal', l + 'px'); }, [sat, sab, sal]); };
     await page.goto(`${origin}/index.html?app=android`, { timeout: 180000 }); await start(); const tab = (id) => page.tap(`#homeTabs [data-tab=${id}]`), hero = () => page.textContent('.hero');
     assert.match(await hero(), /Start here.*Harbor Plaza/, view);
@@ -56,6 +56,9 @@ try {
       // into a map from its card, and out again: the first page goes on there, and it is not new any more
       await page.tap('#specialList [data-city="mega-ramp"]'); await page.waitForFunction(() => window.__kickline.g.view === 'play' && window.__kickline.level.spot.id === 'mega-ramp', null, T); await page.evaluate(() => document.getElementById('tMap').click()); await page.waitForFunction(() => window.__kickline.g.view === 'globe', null, T);
       assert.equal(await page.evaluate(() => document.getElementById('panel').dataset.tab), 'parks'); await page.tap('#homeChips [data-only=new]'); assert.equal(await many(), 52); await page.evaluate(() => history.replaceState(null, '', location.pathname + location.search)); await page.reload(); await start(); assert.match(await hero(), /Skate on.*Mega/); await page.tap('.hero'); await page.waitForFunction(() => window.__kickline.g.view === 'play' && window.__kickline.level.spot.id === 'mega-ramp', null, T);
+      // from the app's icon: where you were, and into the daily while you skate there; once more is not a new start
+      assert.deepEqual(await page.evaluate(() => window.__goes.map((q) => q.go)), ['mega-ramp', 'daily', 'story']); assert.equal(await page.evaluate(() => window.__kickline.goTo('mega-ramp')), false, 'you are there already'); assert.equal(await page.evaluate(() => window.__kickline.goTo('daily')), true);
+      await page.waitForFunction(() => window.__kickline.g.view === 'play' && window.__kickline.g.daily && location.hash === '#daily', null, T); assert.equal(await page.evaluate(() => window.__kickline.goTo('daily')), false);
     }
     assert.deepEqual(errors, []); await ctx.close(); console.log(view, 'ok');
   }));

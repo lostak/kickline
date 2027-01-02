@@ -37,6 +37,12 @@ export function tryNext(L, last, day = 0) {
   return [pick(L.filter((q) => q.group === 'real')), pick(L.filter((q) => q.group !== 'real'))].filter(Boolean);
 }
 
+/** What a long press on the app's icon offers (MainActivity.java, goes): the place you skated last, today's challenge, the story. go: the address of each (main.js fromHash) */
+export function quickList(L, last, dailyAt) {
+  const q = last && L.find((o) => o.id === last) || (last && L.find((o) => picOf(o.id) === picOf(last))), d = L.find((o) => picOf(o.id) === picOf(dailyAt || ''));
+  return [q && { id: 'last', name: q.name, long: `Skate on: ${q.name}`, go: q.id, pic: picOf(q.id) }, { id: 'daily', name: 'Daily', long: d ? `Today's challenge: ${d.name}` : "Today's challenge", go: 'daily', pic: d ? picOf(d.id) : '' }, { id: 'story', name: 'Story', long: 'Story: Loose Ends', go: 'story', pic: '' }].filter(Boolean);
+}
+
 const img = (id, lazy = true) => `<img src="${esc(picURL(id))}" alt="" decoding="async"${lazy ? ' loading="lazy"' : ''} width="480" height="300">`;
 export const cardHTML = (q, text = (s) => s) => `<button class="spot pic${q.group === 'real' ? '' : ' wide'}${q.been ? ' been' : ''}" data-${q.attr}="${esc(q.id)}"><span class="im">${img(q.id)}${q.stamp ? '<em class="stp">Stamped</em>' : ''}</span><span class="tx"><h3>${esc(q.name)}</h3>${q.group === 'real' ? '' : `<small>${esc(q.kind)}</small>`}<p>${esc(text(q.sub))}</p>${q.best ? `<p class="hb">Best ${fmt(q.best)}</p>` : ''}</span></button>`;
 export const heroHTML = (q, known) => `<button class="hero" type="button" data-${q.attr}="${esc(q.id)}">${img(q.id, false)}<span class="tx"><small>${known ? 'Skate on' : 'Start here'}</small><b>${esc(q.name)}</b><span>${esc(q.group === 'real' ? q.sub : q.kind)}${q.best ? ` · best ${fmt(q.best)}` : ''}</span></span><i class="btn go">Drop in</i></button>`;
@@ -102,6 +108,7 @@ export class Home {
   /** @param {object} d  what shelf() takes, and: last (the id of the place skated last), day, text (a blurb in the words for your hands), credit, next: { circuitCard: 'harbor-plaza', … }, foot */
   draw(d) {
     const { $ } = this, L = this.items = shelf(d), last = lastOf(d.last, L), has = new Set(L.map((q) => picOf(q.id)));
+    try { const t = JSON.stringify(quickList(L, d.last, (d.next || {}).dailyCard)); if (t !== this.quick) { window.KicklineApp?.goes?.(t); this.quick = t; } } catch { /* an older app */ }
     if (this.only === 'new' && !L.some((q) => !q.been)) this.only = 'all';
     $('hero').innerHTML = heroHTML(last, !!d.last) + nextHTML(tryNext(L, last.id, d.day)); $('homeFoot').textContent = d.foot || '';
     $('homeChips').innerHTML = chipsHTML(L, this.only); $('specialList').innerHTML = listHTML(L, d.text, d.credit); const top = $('panel').scrollTop; this.show(this.only); $('panel').scrollTop = top;
