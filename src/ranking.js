@@ -7,7 +7,7 @@ import { RIVALS } from './rivals.js';
 import { STOPS, stopOf } from './tour.js';
 
 export const POINTS = [100, 80, 65, 55, 45, 36, 28, 20], COUNT = 10;      // by place; how many of your Opens count
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 // How the seven others came in at a park this year, best first: the same for everybody, every time
 const seasons = new Map();

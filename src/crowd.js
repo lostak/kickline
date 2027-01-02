@@ -16,12 +16,12 @@ export function edgeOf(poly, step = 0.25) {
 }
 /** The table: { x, z, yaw, seats: [[x, z], ...] } on the nearest free stretch of the edge to the start that isn't right at it, or null. (Nothing between it and the park either: a lamp post stood in the middle of the name.) free(x, z): nothing stands there, and it is level ground off the concrete */
 export function deskAt(poly, start, free) {
-  const E = edgeOf(poly, 0.5); let best = null;
-  for (const e of E) {
-    const d = Math.hypot(e.x - start.x, e.z - start.z); if (d < DESK.near || d > DESK.far || (best && d >= best.d)) continue;
+  // (the nearest first: the first that fits is the one, and the rest need no looking at)
+  const E = edgeOf(poly, 0.5).map((e) => ({ e, d: Math.hypot(e.x - start.x, e.z - start.z) })).filter((q) => q.d >= DESK.near && q.d <= DESK.far).sort((p, q) => p.d - q.d); let best = null;
+  for (const { e, d } of E) {
     const at = (a, b) => [e.x + e.nx * b - e.nz * a, e.z + e.nz * b + e.nx * a]; let ok = true;
     for (let a = -DESK.w / 2 - 0.3; ok && a <= DESK.w / 2 + 0.31; a += 0.55) for (let b = 0.3; ok && b <= DESK.off + DESK.room; b += 0.45) ok = free(...at(a, b));
-    if (ok) best = { d, x: at(0, DESK.off + DESK.d / 2)[0], z: at(0, DESK.off + DESK.d / 2)[1], yaw: Math.atan2(-e.nx, -e.nz), seats: [-2, -1, 0, 1, 2].map((i) => at((i * DESK.w) / 5.2, DESK.off + DESK.d + 0.32)) };
+    if (ok) { best = { d, x: at(0, DESK.off + DESK.d / 2)[0], z: at(0, DESK.off + DESK.d / 2)[1], yaw: Math.atan2(-e.nx, -e.nz), seats: [-2, -1, 0, 1, 2].map((i) => at((i * DESK.w) / 5.2, DESK.off + DESK.d + 0.32)) }; break; }
   }
   return best;
 }

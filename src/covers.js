@@ -3,6 +3,7 @@
 // page, coverroom.js is the panel, main.js gives it the replay.
 import { clearView } from './replay.js';
 import { actsOf, frameAt } from './tape.js';
+import { MONTHS } from './ranking.js';
 
 export const PAGE = { w: 1080, h: 1440, k: 3 / 4 };      // px: a cover, upright
 export const COVER = { hint: 150, pass: 6, when: 1.6, most: 30, near: 0.45, nudge: 0.5 };      // points a trick has to be worth to be told of it; the editor's least for the cover, and for its moment; covers kept on the device; s a trick's name may come after it; s you can move the picture off the trick
@@ -27,7 +28,7 @@ export const BRIEFS = [
 /** The brief of a month: { ...of BRIEFS, key: '2027-01', name: 'January 2027' } */
 export function briefOf(now = new Date()) {
   const y = now.getFullYear(), m = now.getMonth(), step = [1, 5, 7, 11][((y % 4) + 4) % 4]; const b = BRIEFS[(((m * step + (y - 2027) * 5) % 12) + 12) % 12];
-  return { ...b, key: `${y}-${String(m + 1).padStart(2, '0')}`, name: now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) };
+  return { ...b, key: `${y}-${String(m + 1).padStart(2, '0')}`, name: `${MONTHS[m]} ${y}` };
 }
 
 // ---- the moments
@@ -97,5 +98,5 @@ export function verdict(J, brief) {
 /** { name: the trick, sub: who and where, lines: [short ones for the side], credit, issue } */
 export function wordsOf(m, { who = '', park = '', city = '', when = new Date(), no = 1, credit = '' }) {
   const lines = []; if (m.kind === 'air' && m.high >= 0.5) lines.push(`${m.high.toFixed(1)} m up`); if (m.kind !== 'air' && m.b - m.a >= 0.6) lines.push(`${(m.b - m.a).toFixed(1)} seconds on it`); if (m.line > 1) lines.push(`${m.line} tricks in one line`); lines.push(`${Math.round(m.points).toLocaleString('en-US')} points`);
-  return { name: m.name, sub: [who, [park, city].filter(Boolean).join(', ')].filter(Boolean), lines, credit, issue: `No. ${no}  ·  ${when.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}` };
+  return { name: m.name, sub: [who, [park, city].filter(Boolean).join(', ')].filter(Boolean), lines, credit, issue: `No. ${no}  ·  ${MONTHS[when.getMonth()]} ${when.getDate()}, ${when.getFullYear()}` };
 }
