@@ -17,7 +17,7 @@ import { GEAR, SLOTS, BODY, SELF, ACHIEVEMENTS, gearById, PRESET_N } from './pro
 import { POSES, poseById, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, orbitFrom, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photo.js';
 
 // ---------------- room + layout (pure) ----------------
-import { ownDeck } from './owndeck.js';
+import { ownDeck, stickers } from './owndeck.js';
 import { faceOn } from './deckface.js';
 import { deckWear } from './deckwear.js';
 import { ROOM, PLINTH, EYE } from './room.js';
@@ -198,6 +198,7 @@ function neonTex(text, sub, color, color2) {
     g.font = '700 46px Manrope, sans-serif'; g.shadowColor = color2; g.shadowBlur = 20; g.fillStyle = color2; g.fillText(sub, w / 2, h * 0.84);
   });
 }
+stickers().catch(() => {});      // (the deck with all the cities on it hangs here)
 // your own deck, or the place where it will hang; any other as it is under the board (deckface.js), behind a lock while it isn't yours
 function deckArt(gr, locked) {
   const own = gr.id === 'deck-own', art = (g, w, h) => {

@@ -8,7 +8,7 @@ import { partsOfSticker, stickerSVG, paintSticker } from '../src/tourui.js';
 import { Progress, mergeProgress, joinedBets, ACHIEVEMENTS, GEAR } from '../src/progress.js';
 import { STOPS } from '../src/tour.js';
 import { TRICKS } from '../src/everyday.js';
-import { clean, paint, SIZE } from '../src/owndeck.js';
+import { clean, paint, stickers, SIZE } from '../src/owndeck.js';
 import { PATTERNS } from '../src/deckface.js';
 import { run } from './circuitbot.js';
 import { BET_RUNS } from './fixtures/betruns.js';
@@ -57,7 +57,7 @@ test('a sticker for every city, each another one, its name inside the ribbon', (
   for (const q of STOPS) { const P = partsOfSticker(q.id), ground = P.layers[2].fill, band = P.layers.at(-1).fill, art = P.layers[3].fill || P.layers[3].stroke; assert.ok(ratio(band, P.ink) >= 3, `${q.id}: letters ${ratio(band, P.ink).toFixed(1)}`); assert.ok(ratio(ground, art) >= 3, `${q.id}: picture ${ratio(ground, art).toFixed(1)}`); }
   assert.equal(partsOfSticker('harbor-plaza'), null); assert.equal(stickerSVG('nowhere'), '');
 });
-test('on a deck of your own: kept, drawn, nothing that is no sticker', () => {
+test('on a deck of your own: kept, drawn, nothing that is no sticker', async () => { await stickers();
   const d = clean({ base: '#121218', items: [{ k: 'c', a: 'venice', x: 0.5, y: 0.3, s: 0.9, r: 0.2 }, { k: 'c', a: 'nowhere' }, { k: 'c', a: { x: 1 } }, { k: 'c' }] }); assert.deepEqual(d.items, [{ k: 'c', a: 'venice', x: 0.5, y: 0.3, s: 0.9, r: 0.2 }]);
   globalThis.Path2D = class { constructor(p) { this.p = p; } }; let text = [], n = 0, deep = 0; const g = { save() { deep++; }, restore() { deep--; }, clearRect() {}, fillRect() {}, translate() {}, scale() {}, rotate() {}, fill() { n++; }, stroke() { n++; }, fillText: (t) => text.push(t) }; paint(g, SIZE.w, SIZE.h, d); assert.deepEqual(text, ['VENICE BEACH']); assert.equal(n, partsOfSticker('venice').layers.length); assert.equal(deep, 0); paintSticker(g, 'nowhere'); assert.equal(text.length, 1); delete globalThis.Path2D;
   const gear = GEAR.find((q) => q.id === 'deck-stickers'); assert.ok(PATTERNS.includes(gear.pattern)); assert.ok(/id="betCard"/.test(readFileSync(new URL('../index.html', import.meta.url), 'utf8')) && /id="betPage"/.test(readFileSync(new URL('../index.html', import.meta.url), 'utf8')));

@@ -1,7 +1,7 @@
 // The page where you make a deck of your own (owndeck.js): the board, and on it photos, words and stickers to push about with a finger, two fingers to make
 // them bigger and turn them. Fetched when it is opened, from the Locker. Everything stays on this device. tests/browser/deckroom.smoke.mjs.
 import { stickerSVG } from './tourui.js';
-import { SIZE, TALL, MOST, COLORS, FONTS, FONT_NAMES, ART, ART_NAMES, clean, fresh, boxOf, hit, pinch, paint, wideBy, ownDeck } from './owndeck.js';
+import { SIZE, TALL, MOST, COLORS, FONTS, FONT_NAMES, ART, ART_NAMES, clean, fresh, boxOf, hit, pinch, paint, wideBy, ownDeck, stickers } from './owndeck.js';
 
 const CSS = `#deckRoom{padding:0!important;background:#0b0e24;z-index:70}#deckRoom .glass{position:absolute;inset:0;width:auto;max-width:none;max-height:none;height:auto;margin:0;border:0;border-radius:0;background:radial-gradient(90% 60% at 50% 35%,#2b3468,#0b0e24);display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);gap:8px;padding:calc(10px + var(--sat)) calc(12px + var(--sar)) calc(12px + var(--sab)) calc(12px + var(--sal));overflow:hidden}
 #dkTop{display:flex;align-items:center;gap:8px}#dkTop h2{font-size:22px;margin-right:auto}#dkTop .btn{min-height:44px;padding:0 14px}#dkTop .btn:disabled{opacity:.4}
@@ -38,7 +38,7 @@ export function filling(q) { const wide = q.ar > 1, w = wide ? 1 / q.ar : q.ar, 
 export class DeckRoom {
   /** h: { name(): yours, done(made), won(): the cities whose sticker is yours [{ id, name }] } */
   constructor(h) {
-    this.h = h; this.own = ownDeck(); document.head.append(el('style', { textContent: CSS })); this.at = -1; this.show = ''; this.fingers = new Map(); this.was = [];
+    this.h = h; this.own = ownDeck(); stickers().catch(() => {}); document.head.append(el('style', { textContent: CSS })); this.at = -1; this.show = ''; this.fingers = new Map(); this.was = [];
     this.stage = el('div', { id: 'dkStage', tabIndex: 0 }, this.cv = el('canvas'), this.say = el('p', { id: 'dkSay' })); this.stage.setAttribute('aria-label', 'Your deck'); this.say.setAttribute('role', 'status');
     this.tools = el('div', { id: 'dkTools' }); this.file = el('input', { type: 'file', accept: 'image/*', hidden: true, id: 'dkFile' }); this.file.onchange = () => { const f = this.file.files[0]; this.file.value = ''; if (f) this.photo(f); };
     this.box = el('div', { id: 'deckRoom', className: 'modal hide' }, el('div', { className: 'glass' }, el('div', { id: 'dkTop' }, el('h2', { textContent: 'Your own deck' }), this.undoB = btn('Undo', () => this.undo(), { id: 'dkUndo' }), btn('Done', () => this.close(), { id: 'dkDone', className: 'btn go' })), this.stage, this.tools, this.file));

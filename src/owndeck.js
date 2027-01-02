@@ -1,7 +1,12 @@
 // A deck of your own: a color, and on it your photos, your words and stickers, each put where you want it, as big as you want it and turned as you like.
 // What it is made of is kept on this device and goes nowhere: others see a plain deck of a color like it. The page it is made on: deckroom.js.
 // The picture stands as the board does: u across, the nose at the top. Places are in parts of the board: x 0..1 across, y 0..1 from the nose down, sizes in widths of the board.
-import { paintSticker, partsOfSticker } from './tourui.js';
+import { stopOf } from './tour.js';
+
+// (the cities' stickers are drawn in tourui.js: fetched when a deck has one)
+let sticker = null; export const stickers = () => (sticker ? Promise.resolve() : import('./tourui.js').then((m) => { sticker = m.paintSticker; }));
+/** A city's sticker on a canvas, once they are here */
+export const stickOn = (g, id) => { if (sticker) sticker(g, id); };
 
 export const SIZE = { w: 280, h: 1018 }, TALL = SIZE.h / SIZE.w;
 export const MOST = { items: 14, photos: 4, text: 24, src: 90000, all: 1.2e6 };      // pieces on a deck, photos among them; letters in a piece of text; bytes of a photo as kept, and of all of it
@@ -28,7 +33,7 @@ export function clean(d) {
     if (q.k === 'p') { if (++photos > MOST.photos || typeof q.src !== 'string' || q.src.length > MOST.src * 1.4 || !/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(q.src)) continue; items.push({ k: 'p', src: q.src, ar: num(q.ar, 0.1, 10, 1), ...at }); }
     else if (q.k === 't') { const t = String(q.t ?? '').replace(/[\u0000-\u001f]/g, ' ').slice(0, MOST.text); if (t.trim()) items.push({ k: 't', t, f: FONTS[q.f] ? q.f : 0, c: hex(q.c, '#ffffff'), ...at }); }
     else if (q.k === 'a' && Object.hasOwn(ART, q.a)) items.push({ k: 'a', a: q.a, c: hex(q.c, '#ffffff'), ...at });
-    else if (q.k === 'c' && typeof q.a === 'string' && partsOfSticker(q.a)) items.push({ k: 'c', a: q.a, ...at });      // a city's sticker, won from the locals
+    else if (q.k === 'c' && typeof q.a === 'string' && stopOf(q.a)) items.push({ k: 'c', a: q.a, ...at });      // a city's sticker, won from the locals
   }
   return { base: hex(d.base, COLORS[0]), fade: hex(d.fade, ''), items };
 }
@@ -58,7 +63,7 @@ export function paint(g, w, h, d, pictures = new Map()) {
     const [bw, bh] = boxOf(q, wide), pw = bw * w; g.save(); g.translate(q.x * w, q.y * h); g.scale(1, h / (w * TALL)); g.rotate(q.r); const H = bh * w;
     if (q.k === 'p') { const im = pictures.get(q.src); if (im) g.drawImage(im, -pw / 2, -H / 2, pw, H); }
     else if (q.k === 't') { g.font = fontOf(q.f, H); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = q.c; g.fillText(q.t, 0, H * 0.04); }
-    else if (q.k === 'c') { g.scale(pw / 100, H / 100); g.translate(-50, -50); paintSticker(g, q.a); }
+    else if (q.k === 'c') { g.scale(pw / 100, H / 100); g.translate(-50, -50); stickOn(g, q.a); }
     else { g.scale(pw / 100, H / 100); g.translate(-50, -50); g.fillStyle = q.c; g.fill(new Path2D(ART[q.a]), 'evenodd'); }
     g.restore();
   }
@@ -73,10 +78,10 @@ export class OwnDeck {
   keep(d) { const q = clean(d); if (!q) return false; try { this.store.setItem('kickline.owndeck', JSON.stringify(q)); } catch { return false; } this._d = q; this.draw(); return true; }
   get canvas() { if (!this._c) { this._c = Object.assign(this.doc.createElement('canvas'), { width: SIZE.w, height: SIZE.h }); this.draw(); } return this._c; }
   /** the pictures of a design, loaded: a promise */
-  load(d) { return Promise.all(d.items.filter((q) => q.k === 'p' && !this.pictures.has(q.src)).map((q) => new Promise((ok) => { const im = new Image(); im.onload = () => { this.pictures.set(q.src, im); ok(); }; im.onerror = () => ok(); im.src = q.src; }))); }
+  load(d) { return Promise.all([d.items.some((q) => q.k === 'c') ? stickers().catch(() => {}) : null, ...d.items.filter((q) => q.k === 'p' && !this.pictures.has(q.src)).map((q) => new Promise((ok) => { const im = new Image(); im.onload = () => { this.pictures.set(q.src, im); ok(); }; im.onerror = () => ok(); im.src = q.src; }))]); }
   draw() {
     const d = this.design || { ...fresh(), items: [] }, c = this._c; if (!c) { this.tell(); return; } const go = () => { paint(c.getContext('2d'), SIZE.w, SIZE.h, d, this.pictures); this.tell(); }; go();
-    const fonts = this.doc.fonts && d.items.some((q) => q.k === 't' || q.k === 'c') ? this.doc.fonts.load('700 20px "Chakra Petch"').catch(() => {}) : null; if (fonts || d.items.some((q) => q.k === 'p' && !this.pictures.has(q.src))) Promise.all([fonts, this.load(d)]).then(go);
+    const fonts = this.doc.fonts && d.items.some((q) => q.k === 't' || q.k === 'c') ? this.doc.fonts.load('700 20px "Chakra Petch"').catch(() => {}) : null; if (fonts || (!sticker && d.items.some((q) => q.k === 'c')) || d.items.some((q) => q.k === 'p' && !this.pictures.has(q.src))) Promise.all([fonts, this.load(d)]).then(go);
   }
   /** fn is called whenever the picture on the canvas is another one */
   on(fn) { this.heard.add(fn); return () => this.heard.delete(fn); }

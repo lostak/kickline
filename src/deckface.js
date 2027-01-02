@@ -1,8 +1,7 @@
 // What is on the underside of a board: Kickline's own graphics, the same on the wall of the Locker and under the board you ride, and on yours what your slides have done to it
 // (deckwear.js). One canvas for each kind of deck, shared by all who ride it; one of its own for the board of this device's rider.
 import * as THREE from '../vendor/three.module.min.js';
-import { ownDeck } from './owndeck.js';
-import { paintSticker } from './tourui.js';
+import { ownDeck, stickers, stickOn } from './owndeck.js';
 import { STOPS } from './tour.js';
 import { deckWear, lines } from './deckwear.js';
 
@@ -26,7 +25,7 @@ const PAINT = {
   six(g, w, h) { ['#e0301e', '#ff7a2e', '#ffd23f', '#35b257', '#2f7dff', '#8b4fd6'].forEach((q, i) => { g.fillStyle = q; g.fillRect(0, Math.round(i * h / 6), w, Math.ceil(h / 6)); }); },
   film(g, w, h, color) { g.scale(w / 32, h / 128); g.fillStyle = '#17181f'; g.fillRect(0, 0, 32, 128); g.fillStyle = '#e9ecff'; for (let j = 3; j < 128; j += 8) { g.fillRect(2, j, 3, 4); g.fillRect(27, j, 3, 4); } for (let j = 0; j < 4; j++) { g.fillStyle = color; g.fillRect(8, 2 + j * 32, 16, 28); g.fillStyle = 'rgba(20,22,40,.8)'; g.fillRect(8, 20 + j * 32, 16, 10); g.beginPath(); g.arc(12 + j * 2.6, 18 + j * 32 - (j % 3) * 3, 2.4, 0, 7); g.fill(); } },
   // every city's sticker, one over the other
-  stickers(g, w, h) { let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); STOPS.forEach((q, i) => { const n = STOPS.length, row = Math.floor((i * 16) / n), k = 0.44; g.save(); g.translate(((i * 0.38) % 1) * w, ((row + 0.5) / 16) * h + (r() - 0.5) * 12); g.rotate((r() - 0.5) * 0.9); g.scale(k, k); g.translate(-50, -48); paintSticker(g, q.id); g.restore(); }); },
+  stickers(g, w, h) { let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); STOPS.forEach((q, i) => { const n = STOPS.length, row = Math.floor((i * 16) / n), k = 0.44; g.save(); g.translate(((i * 0.38) % 1) * w, ((row + 0.5) / 16) * h + (r() - 0.5) * 12); g.rotate((r() - 0.5) * 0.9); g.scale(k, k); g.translate(-50, -48); stickOn(g, q.id); g.restore(); }); },
   wave(g, w, h) { g.scale(w / 32, h / 128); [['#f4ead6', 34], ['#c9a97c', 44], ['#8a6a48', 66], ['#5a4632', 92]].forEach(([q, y], i) => { g.fillStyle = q; g.beginPath(); g.moveTo(0, 128); for (let u = 0; u <= 32; u += 2) g.lineTo(u, y + 6 * Math.sin(u / 5.1 + i * 0.5)); g.lineTo(32, 128); g.fill(); }); },
 };
 export const PATTERNS = Object.keys(PAINT);
@@ -66,7 +65,7 @@ const faces = new Map(); let mine = null, lettered = false;
 function onLetters(fn) { const F = document.fonts; if (lettered || !F || !F.load) return; F.load('800 26px "Chakra Petch"').then(() => { lettered = true; fn(); }).catch(() => {}); }
 function shared(deck) {
   const key = `${deck.pattern || ''}${deck.holo ? 'holo' : ''}${deck.color}`; let f = faces.get(key); if (f) return f;
-  const c = canvasOf(FACE.w, FACE.h), go = () => faceOn(c.getContext('2d'), FACE.w, FACE.h, deck); go(); f = { c, t: textureOf(c) }; faces.set(key, f); onLetters(() => { go(); f.t.needsUpdate = true; if (mine && mine.of === f) mine.draw(); }); return f;
+  const c = canvasOf(FACE.w, FACE.h), go = () => faceOn(c.getContext('2d'), FACE.w, FACE.h, deck); go(); f = { c, t: textureOf(c) }; faces.set(key, f); const again = () => { go(); f.t.needsUpdate = true; if (mine && mine.of === f) mine.draw(); }; onLetters(again); if (deck.pattern === 'stickers') stickers().then(again).catch(() => {}); return f;
 }
 function ofMine(deck) {
   const own = deck.pattern === 'own', from = own ? null : shared(deck); if (mine && mine.id === deck.id && mine.of === from) return mine;

@@ -40,7 +40,6 @@ import { stopAt, standing as circuitStanding, offlineDaily } from './circuit.js'
 import { lightFor, pickLight } from './maplight.js';
 import { everyDaily } from './everyday.js';
 import { tourAt as tourJump, stopOf, standing as tourStanding } from './tour.js';
-import { tourCard, passHTML, stampSlip } from './tourui.js';
 import { GAPS, GAP_MAPS, CITY_GAPS, cleared as gapsOver, gapAt, standing as gapStanding } from './gaps.js';
 import { gapCard, gapList, gapSays, gapsOnMap } from './gapui.js';
 import { Overtime, standing as overStanding, nameOf as overName, MAPS as OVER_MAPS, clockText, CAP } from './overtime.js';
@@ -117,7 +116,7 @@ import { LineQueue, waitingText } from './linequeue.js';
 import { updateView, readUpdate } from './appupdate.js';
 import { isApp, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName, shyGPU, shyStart } from './appmode.js';
 import { regain } from './regain.js';
-import { cardFrom, parseSkaterHash, skaterLink, titleFor, wholeName } from './skatercard.js';
+import { cardFrom, parseSkaterHash, skaterLink, titleFor, tourCard, wholeName } from './skatercard.js';
 import { CARD, CardTurns } from './cardturns.js';
 
 const $ = (id) => document.getElementById(id);
@@ -549,7 +548,8 @@ function gapped(a, grind) {
 document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gap],[data-gaps]'); if (!b) return; if (b.dataset.gap) playGap(...b.dataset.gap.split('/')); else showGaps(); });
 // The World Tour (tour.js): a jump of its own at every real park, and a stamp in your passport for it. It counts whenever you ride there; from the passport you start at its run-up
 const tourNow = () => tourStanding(prog.d.tour);
-function showPassport() { $('passList').innerHTML = passHTML(tourNow(), (id) => esc(featured(id).name), (id) => prog.starsAt(id).length); open('passport'); }
+const tourPages = () => import('./tourui.js');      // (the passport and the stamps)
+async function showPassport() { let M; try { M = await tourPages(); } catch { return toast('That did not load. Try again', 'bad'); } $('passList').innerHTML = M.passHTML(tourNow(), (id) => esc(featured(id).name), (id) => prog.starsAt(id).length); open('passport'); }
 async function playTour(id) {
   const q = stopOf(id), no = g.view === 'play' && notNow(); if (!q) return; if (no) return toast(no); closeAll();
   try { const [v, l] = await Promise.all([import('./gapview.js'), import('./tourlines.js')]); g.hunt = { tour: id, map: id, id, q, L: l.LINES[id], marks: v.gapMarks }; } catch { return toast('That did not load. Try again', 'bad'); }
@@ -557,7 +557,7 @@ async function playTour(id) {
 }
 function toured(a) {
   const T = a && !duel && !(story && story.on) && tourHere(); if (!T || !T.hit(a, s.pos)) return;
-  const fresh = prog.stamp(T.q.id, today), S = tourNow(); addTrick({ name: T.q.name, points: 1000 }, { ground: true }); toast(T.q.name, 'good', fresh ? 2400 : 1800); if (fresh) stampPop(stampSlip(T.q, S, today)), g.hunt && g.hunt.tour && ($('hMode').textContent = `World Tour · ${S.got} of ${S.total} stamps`);
+  const fresh = prog.stamp(T.q.id, today), S = tourNow(); addTrick({ name: T.q.name, points: 1000 }, { ground: true }); toast(T.q.name, 'good', fresh ? 2400 : 1800); if (fresh) tourPages().then((M) => stampPop(M.stampSlip(T.q, S, today))).catch(() => {}), g.hunt && g.hunt.tour && ($('hMode').textContent = `World Tour · ${S.got} of ${S.total} stamps`);
   if (fresh) { sound.goal(); cg.happytime(); renderGoals(); saveProgress(); syncProgress(); } if (g.hunt && g.hunt.tour === T.q.id) { g.hunt = null; scene.setGap(null); }
 }
 // (the slip with the new stamp: gone by itself, when it is tapped, or when you go anywhere)

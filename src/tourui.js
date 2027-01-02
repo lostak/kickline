@@ -2,6 +2,7 @@
 // Every stamp is drawn here, for this game: a frame, a little picture of the place, its name and the day you got it. HTML from our own names
 // only; main.js puts it in the page (styles: index.html, .pass). And the sticker of every city, won from the locals (bets.js), for a deck of your own (owndeck.js).
 import { STOPS, TOTAL } from './tour.js';
+export { tourCard } from './skatercard.js';      // (its card on the menu is wanted at once, the rest of this when you open the passport or make a jump)
 
 // pictures in a 60 x 36 box, lines only ('f:' in front: filled)
 const ART = {
@@ -66,12 +67,6 @@ export function stampSVG(id, day) {
   return `<svg class="stamp" viewBox="0 0 120 92" style="transform:rotate(${turn}deg)" role="img" aria-label="${q.place}, ${stampDay(day)}"><g fill="none" stroke="${ink}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">${FRAMES[i % FRAMES.length]()}<g transform="translate(30 11)" stroke-width="1.8">${art}</g></g><g fill="${ink}" text-anchor="middle" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="700"><text x="60" y="63.5" font-size="${size.toFixed(1)}">${name}</text><text x="60" y="76.5" font-size="9">${stampDay(day)}</text></g></svg>`;
 }
 
-/** The card on the menu. S: standing(...) */
-export function tourCard(S) {
-  const last = S.got && S.got < S.total ? ` · ${S.got} of ${S.total} stamps` : '';
-  return S.next ? `<h2>World Tour</h2><div class="meta">${S.got ? `Next stop: ${S.next.place}${last}` : `${S.total} real parks, one jump at each, and a stamp for every one you make`}</div><div class="row"><button class="btn go" data-stamp="${S.next.id}">${S.got ? 'Next stop' : 'Start the tour'}</button><button class="btn" data-pass>Passport</button></div>`
-    : `<h2>World Tour</h2><div class="meta">Round the world: all ${S.total} stamps are in your passport.</div><div class="row"><button class="btn" data-pass>Passport</button></div>`;
-}
 /** The passport: a page of stamps in the order of the tour. nameOf(id): the park's name; stars(id): your park stars there */
 export function passHTML(S, nameOf = () => '', stars = () => 0) {
   return `<div class="pass">${STOPS.map((q, i) => { const day = S.day(q.id), n = stars(q.id); return `<button class="leaf${day ? ' got' : ''}${S.next && S.next.id === q.id ? ' next' : ''}" data-stamp="${q.id}"><span class="spotf">${day ? stampSVG(q.id, day) : `<span class="blank">${i + 1}</span>`}</span><b>${nameOf(q.id) || q.place}</b><em>${q.name}</em><small>${day ? `${'★'.repeat(n)}${'☆'.repeat(3 - n)}` : q.hint}</small></button>`; }).join('')}</div>`;
