@@ -43,6 +43,8 @@ try {
   await page.goto(`${origin}/#city`, { timeout: 180000 });
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 300000 });
   await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 300000 });
+  // (what comes a little after you are in, boats and gulls, has come: a file still on its way is on no list)
+  await page.waitForFunction(() => { const n = performance.getEntriesByType('resource').filter((e) => /\/src\//.test(e.name)).length, w = window.__came || (window.__came = [n, performance.now()]); if (w[0] !== n) window.__came = [n, performance.now()]; return n > 40 && !window.__kickline.scene.boatsDue && performance.now() - window.__came[1] > 4000; }, null, { timeout: 300000, polling: 250 });
   // the first check learns every file the page used and keeps them
   // (the game asks for a check of its own a few seconds into play, and its answer, 'skipped, checked just
   // now', can come in ahead of ours: a forced check never skips, so that one isn't the answer to wait for)

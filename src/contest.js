@@ -58,8 +58,12 @@ export class Runs {
   /** -> null, or what the run that is over got: { n, score, best: whether it is your best yet, say } */
   tick(dt, riding = false) { return this.run && this.run.tick(dt, riding) === 'over' ? this.close() : null; }
   trick(t, x, z) { if (this.out) return; if (!this.run) this.run = new Run(); this.run.trick(t, x, z); }
-  /** a moment of the round (phase, ms left): its last 0.4 s end the run, in time for everybody to hear of it; where no frame fell into those, the first one after them does */
-  beat({ phase, left = null }, dt, riding = false) { if (phase === 'scoring') this.out = true; return this.out || (left !== null && left < 400) ? this.close() : this.tick(dt, riding); }
+  /** a moment of the round (phase, ms left): its last 0.4 s end the run, in time for everybody to hear of it (sooner where frames come so slowly that there
+   * may be no other before the end); where no frame fell into those, the first one after them does */
+  beat({ phase, left = null }, dt, riding = false) {
+    const gap = left === null || this.left == null ? 0 : this.left - left; this.left = left; if (phase === 'scoring') this.out = true;
+    return this.out || (left !== null && left < Math.max(400, Math.min(4000, gap * 1.5))) ? this.close() : this.tick(dt, riding);
+  }
   fall() { if (this.run) this.run.fall(); }
   /** the run so far is the run: its clock, or the round's, is out */
   close() { const R = this.run; if (!R) return null; this.run = null; const score = R.score, best = score > this.best; this.best = Math.max(this.best, score); return { n: ++this.n, score, best, say: JUDGES[dropped(R.marks)[0]].low }; }

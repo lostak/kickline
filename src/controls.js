@@ -45,7 +45,7 @@ export const padRow = (t) => t.replace(/ \/ [↑↓←→ ]+/, '').replace(/^A D
 // ...and on a phone.
 export const TOUCH_ROWS = [
   ['Left stick up', 'Push'], ['Left stick down', 'Brake'], ['Left stick left / right', 'Steer on the ground, spin in the air, balance on rails'],
-  ['OLLIE', 'Hold to crouch, let go to ollie'], ['OLLIE on a rail', 'Hop: you come down back on it. To get off, lean the stick hard to one side as you let go'], ['FLIP', 'Flip trick (the stick picks which)'], ['SHOVE', 'Shove-it or Tre flip family (stick left + SHOVE is the Tre Flip)'],
+  ['OLLIE', 'Hold to crouch, let go to ollie'], ['Flick off OLLIE', 'Each way is a trick: up and left a kickflip, up and right a heelflip, sideways a shove-it. Hold still and they show. Pull your thumb back to one side first for the big ones, or push it up first for a nollie'], ['OLLIE on a rail', 'Hop: you come down back on it. To get off, lean the stick hard to one side as you let go'], ['FLIP', 'Flip trick (the stick picks which)'], ['SHOVE', 'Shove-it or Tre flip family (stick left + SHOVE is the Tre Flip)'],
   ['Stick to a corner + FLIP / SHOVE / SPECIAL', 'Big flips'], ['SPECIAL', 'Special flip, or a lip trick at the coping (stick to a corner for a handplant)'], ['OLLIE, then GRAB', 'Boneless: jump off your front foot. Stick up for a No Comply, stick down for a Fastplant'], ['Stick to a side, OLLIE, then GRAB', 'Hippie jump: you go up, the board rolls on under you. Straight at a bar, you go over it and the board under'], ['GRAB', 'Hold in the air to grab; hold on the ground for a manual'],
   ['SLIDE', 'Powerslide: one per tap, needs speed, once per combo'], ['Roll your thumb from SLIDE onto HAND', 'Bertslide: a hand on the ground, and the board swings round it for as long as you hold on'], ['DOWN in a tuck (the SPECIAL button)', 'Coffin: hold it to go down a hill flat on your back'], ['Stick up in a bowl', 'Pump: hold it on the way down a wall for speed'],
   ['SPECIAL by a curb', 'Slappy: grind any curb without an ollie'], ['OLLIE at a wall', 'Wallplant: ollie straight at it and tap OLLIE again as you get there'], ['Ollie onto a hydrant', 'Natas spin, on trash cans too: steer to stay up, OLLIE to pop off the way the arrow points'],
@@ -78,6 +78,7 @@ const M = {
   firstRide: (c) => c.touch
     ? 'Left stick steers and pushes. Hold <b>OLLIE</b> and let go to jump, then tap <b>FLIP</b> or hold <b>GRAB</b> in the air.'
     : '<kbd>W</kbd> push, <kbd>A</kbd> <kbd>D</kbd> steer. Hold <kbd>Space</kbd> and let go to jump, then <kbd>J</kbd> to flip or hold <kbd>K</kbd> to grab.',
+  flickTip: () => 'Hold OLLIE still a moment: each way you flick your thumb off it is a trick',
   walkHint: (c) => c.touch ? 'On foot: stick to walk, RUN to run, HOP to hop, RIDE to get back on' : 'On foot: W to walk, F to run, Space to hop, E to ride again',
   buildTip: (c) => c.touch ? 'Stick moves it, or tap the ground. Drag to look round.' : 'W A S D moves it, or click the ground. J L turn, I U another piece, Space puts it down, K picks one up, O copies it, Z undoes, Esc skates.',
   skitch: (c) => c.touch ? 'Hold GRAB behind a car to hang on to the bumper' : 'Hold K behind a car to hang on to the bumper',

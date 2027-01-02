@@ -30,6 +30,8 @@ import { setKeys, theKeys, cleanKeys, gameKey, setPad } from './keymap.js';
 import { msg, dress as sayPage, blurbFor, said, UNITS, unitsOf } from './controls.js';
 import { moveListHTML, keyListHTML, pathHTML, learnHTML, splitName } from './moveview.js';
 import { NEEDS, PART_XP, stageFor, isHere, standing as partsOf, nextOf, finished } from './path.js';
+import { Thumb, StickFlick, pressOf, withPress } from './flick.js';
+import { Names } from './flickui.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf, sided, bookNames, inBook, idOf } from './tricks.js';
 import { Flight } from './over.js';
 import { stopAt, standing as circuitStanding, offlineDaily } from './circuit.js';
@@ -224,7 +226,7 @@ if (settings.seasons === undefined) settings.seasons = true;
 if (!settings.weather) settings.weather = 'live';
 if (settings.traffic === undefined) settings.traffic = true;
 if (settings.saver === undefined) settings.saver = false;
-if (settings.buzz === undefined) settings.buzz = true;
+if (settings.buzz === undefined) settings.buzz = true; if (settings.flick === undefined) settings.flick = true; if (settings.stickFlick === undefined) settings.stickFlick = false;
 // ---- your own keys (keymap.js): a key is turned into the game's own before anybody hears it. Not while you type, nor with Ctrl; and a menu's Space stays Space
 setKeys(cleanKeys(settings.keys)); const heardAs = {};
 for (const type of ['keydown', 'keyup']) window.addEventListener(type, (e) => {
@@ -1310,7 +1312,7 @@ function padTick(now, dt) {
   }
   if (padWait) { if (r.down.length) return; padWait = false; }                // (the button that closed a card doesn't ollie too)
   const as = maker.on ? BUILD : g.replay ? WATCH : PARK; for (const i of r.fresh) if (as[i]) padKey(as[i]); if (g.replay || g.view !== 'play') return;
-  padNow = r; if (!maker.on && !paused()) edges.push(...ridePad(r).edges); padLook += (r.lx * GP.look - padLook) * Math.min(1, dt * 7); if (Math.abs(padLook) < 0.002) padLook = 0;
+  padNow = r; if (!maker.on && !paused()) edges.push(...ridePad(r).edges); const flung = settings.stickFlick && !maker.on; stickDown = false; if (flung && !paused() && !s.walk) { const q = stickTricks.look(p.axes[2] || 0, -(p.axes[3] || 0), padAt); stickDown = q.ollie; throwIt(q.flick); nameWays(q.ollie && !q.flick && padAt - stickTricks.from.t > 0.3 ? stickTricks.foot : null, innerWidth - 150, innerHeight - 250, q.flick); } padLook += ((flung ? 0 : r.lx) * GP.look - padLook) * Math.min(1, dt * 7); if (Math.abs(padLook) < 0.002) padLook = 0;
 }
 let steerNow = 0;
 function readInput(dt = 0) {
@@ -1331,12 +1333,24 @@ function readInput(dt = 0) {
   if (tState.diag) inp.diag = tState.diag;
   // gamepad (gamepad.js)
   if (padNow) { const r = GPM.ridePad(padNow); if (r.steer) { inp.steer = r.steer; analog = true; } for (const k of ['push', 'brake', 'ollie', 'slide', 'grab', 'special']) inp[k] = inp[k] || r[k]; if (r.dir !== 'n') inp.dir = r.dir; if (r.diag) inp.diag = r.diag; }
+  if (padNow && settings.stickFlick) inp.ollie = inp.ollie || stickDown;
   // keys lean into a turn on the ground instead of snapping to full lock (see feel.js)
   steerNow = rampSteer(steerNow, inp.steer, dt, { air: !!(s && !s.grounded), analog });
   inp.steer = steerNow * settings.steer;
   inp.press = null;          // handed out per physics step in frame(), so a frame with no step keeps it
   return inp;
 }
+
+// ---- tricks off the end of your thumb (flick.js): on OLLIE, and on a gamepad's right stick if you want that
+const thumb = new Thumb(), stickTricks = new StickFlick(); let stickDown = false, wayNames = null, thumbAt = [0, 0];
+const FLICK_TIP = 6;            // ollies let go as ever until you are told, once, that there is more to it
+function throwIt(f) { const p = f && pressOf(f, !!s && !s.grounded && !s.grind && !s.lip); if (p) edges.push(p); }
+// the names of the ways from there, round x, y (foot null: put them away)
+function nameWays(foot, x, y, f = null) {
+  if (foot === null || !s || (!s.grounded && !s.grind)) { if (wayNames) wayNames.hide(f); return; }
+  const c = getComputedStyle(document.documentElement), v = (n) => parseFloat(c.getPropertyValue(n)) || 0; (wayNames = wayNames || new Names()).show(x, y, foot, thumb.k, { w: innerWidth, h: innerHeight, t: v('--sat'), b: v('--sab'), l: v('--sal'), r: v('--sar') });
+}
+function thumbTick(now) { if (thumb.names(now) && tState.ollie && !paused()) nameWays(thumb.foot, ...thumbAt); else if (thumb.on || wayNames && !padOn) nameWays(null, 0, 0, thumb.last); }
 
 // touch controls
 (() => {
@@ -1359,8 +1373,10 @@ function readInput(dt = 0) {
   stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
   document.querySelectorAll('#tbtns button').forEach((b) => {
     const k = b.dataset.k;
-    const on = (e) => { e.preventDefault(); if (k === 'walk') { toggleWalk(); sound.wake(settings.sound); return; } b.classList.add('on'); if (k === 'ollie') tState.ollie = true; else if (k === 'slide') tState.slide = true; else { edges.push(k); if (k === 'grab') tState.grab = true; if (k === 'special') tState.special = true; } sound.wake(settings.sound); };
+    const on = (e) => { e.preventDefault(); if (k === 'walk') { toggleWalk(); sound.wake(settings.sound); return; } b.classList.add('on'); if (k === 'ollie') { tState.ollie = true; thumb.on = false; if (settings.flick !== false && !s.walk && !maker.on) { b.setPointerCapture(e.pointerId); thumb.k = b.offsetHeight / 56; thumb.air = !s.grounded && !s.grind; thumbAt = [e.clientX, e.clientY]; thumb.last = null; thumb.down(e.clientX, e.clientY, e.timeStamp); } } else if (k === 'slide') tState.slide = true; else { edges.push(k); if (k === 'grab') tState.grab = true; if (k === 'special') tState.special = true; } sound.wake(settings.sound); };
     const off = () => { b.classList.remove('on'); if (k === 'ollie') tState.ollie = false; if (k === 'slide') tState.slide = false; if (k === 'grab') tState.grab = false; if (k === 'special') tState.special = false; };
+    // (the way you flick off it is the trick, and it goes as you flick: the finger may stay)
+    if (k === 'ollie') { const by = (e) => { if (!thumb.on) return; thumbAt = [e.clientX, e.clientY]; let f = null; if (e.type === 'pointerup') f = thumb.up(e.clientX, e.clientY, e.timeStamp); else for (const q of e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e]) f = f || thumb.move(q.clientX, q.clientY, q.timeStamp); if (f) { thumb.last = f; throwIt(f); off(); store.set('flicked', 99); } else if (e.type === 'pointerup' && !(tut && !tut.done)) { const n = store.get('flicked', 0) + 1; if (n <= FLICK_TIP) store.set('flicked', n); if (n === FLICK_TIP) toast(msg('flickTip', CTL), 'info', 5200); } }; b.addEventListener('pointermove', by); b.addEventListener('pointerup', by); b.addEventListener('pointercancel', () => { thumb.on = false; }); }
     b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
     // roll your thumb from SLIDE onto GRAB (HAND, while you slide) and the hand goes down: one thumb, both of them
     if (k === 'slide') { const hand = document.querySelector('#tbtns [data-k=grab]'); const by = (e) => { const r = hand.getBoundingClientRect(), in_ = tState.slide && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top - 12 && e.clientY < r.bottom + 12; if (in_ !== b.rolled) { b.rolled = in_; tState.grab = in_; hand.classList.toggle('on', in_); } }; b.addEventListener('pointermove', by); for (const n of ['pointerup', 'pointercancel']) b.addEventListener(n, () => { if (b.rolled) { b.rolled = false; tState.grab = false; hand.classList.remove('on'); } }); }
@@ -1945,7 +1961,7 @@ function drawLight() { const own = ownLight(); $('sCity').value = lightFor(setti
 const RADIO = [['curb', 'Curb Service'], ['garage', 'Garage Door'], ['nightbus', 'Night Bus'], ['jungle', 'Concrete Jungle']];      // (radio/compose.js STATIONS, by name: that one is fetched later)
 function bindSettings() {
   bindRadio();
-  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sSaver: 'saver', sMoon: 'moon', sSun: 'realSun', sSeason: 'seasons', sWeather: 'weather', sCars: 'traffic', sBuzz: 'buzz' };
+  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sSaver: 'saver', sMoon: 'moon', sSun: 'realSun', sSeason: 'seasons', sWeather: 'weather', sCars: 'traffic', sBuzz: 'buzz', sFlick: 'flick', sStick: 'stickFlick' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = key === 'quality' && settings.mix ? 'custom' : settings[key];
@@ -2548,7 +2564,7 @@ function frame(now) {
   if (save && !cap.ok(now, SAVER.FPS)) { autoCap.light(now - lastBeat); lastBeat = now; requestAnimationFrame(frame); return; }
   lastBeat = now;
   if (PORTAL) portalTick();
-  const raw = now - last; drain.tick(raw / 1000); padTick(now, Math.min(0.05, Math.max(0, raw / 1000)));
+  const raw = now - last; drain.tick(raw / 1000); padTick(now, Math.min(0.05, Math.max(0, raw / 1000))); thumbTick(now);
   // rAF's timestamp is the frame's start, which can be a little BEFORE the performance.now() taken at
   // load: never feed a negative step to the camera (it turned its position into NaN for good)
   const dt = Math.max(0, Math.min(0.05, raw / 1000)); last = Math.max(last, now);
@@ -2569,11 +2585,11 @@ function frame(now) {
       // fixed 120 Hz physics; the screen draws a blend of the last two steps (smooth at 60/144/165 Hz)
       for (let n = held ? 0 : stepClock.advance(dt); n > 0; n--) {
         prevPose = { pos: { ...s.pos }, yaw: s.yaw };
-        inp.press = edges.take();
-        if (tow && s.bail <= 0 && towStep(level.world, s, inp, tow, DT)) continue;
+        const inn = withPress(inp, edges.take());
+        if (tow && s.bail <= 0 && towStep(level.world, s, inn, tow, DT)) continue;
         if (tow) letGo();
         if (s.air) flight.move(s.pos, DT, streetCars());
-        handle(s.walk ? walkStep(level.world, s, inp, DT) : step(level.world, s, inp, DT));
+        handle(s.walk ? walkStep(level.world, s, inn, DT) : step(level.world, s, inn, DT));
         if (level.world.water) wade();
       }
       driveCars(dt, inp); trainTick(); boatTick(); birdTick(dt);

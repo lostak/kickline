@@ -89,6 +89,8 @@ test('with friends, one run follows another: each starts with its first trick, l
     const L = new Runs('r2'); L.trick({ name: 'Kickflip', points: 400, height: 1.2 }, 0, 0); const mark = L.run.score, got = late.map((on) => L.beat(on, 0.9)); assert.equal(got.pop().score, mark); assert.deepEqual(got.filter(Boolean), []);
     assert.equal(L.beat({ phase: 'scoring', left: 0 }, 0.9), null); L.trick({ name: 'Heelflip', points: 400, height: 1 }, 1, 0); assert.equal(L.run, null); assert.equal(L.n, 1);
   }
+  // a phone that gets a frame every three seconds: its run ends while the others still listen; one with sixty a second goes on to the last 0.4 s
+  for (const [every, from, to] of [[3000, 1, 4500], [1000, 1, 1500], [16, 380, 400]]) { const L = new Runs('r3'); let at = null; for (let left = 20001; left > 0 && at === null; left -= every) { if (left < 20000 && !L.run) L.trick({ name: 'Kickflip', points: 400, height: 1.2 }, 0, 0); if (L.beat({ phase: 'live', left }, 0.001)) at = left; } assert.ok(at >= from && at < to, `every ${every} ms: over with ${at} ms to go`); }
 });
 
 test("in the app's menu every card of the day goes under the story, the Opens too", () => {

@@ -208,7 +208,7 @@ async function checkModal(page, view, ins, id, desk, how) {
   if (view !== 'desktop') await words(page, view, `#${id} open`);
   const here = await modalControls(page, id);
   // (a phone may have more: what is only about thumbs, its buttons and its vibration; and it has no keys to choose)
-  if (desk) { const both = here.filter((q) => !["#hPads", "#sPads", "#sBuzz"].includes(q)); ok(JSON.stringify(both) === JSON.stringify(desk.filter((q) => !["#hKeys", "#sKeys"].includes(q))), view, `#${id} controls`, `desktop ${JSON.stringify(desk)} vs ${JSON.stringify(here)}`); }
+  if (desk) { const both = here.filter((q) => !["#hPads", "#sPads", "#sBuzz", "#sFlick"].includes(q)); ok(JSON.stringify(both) === JSON.stringify(desk.filter((q) => !["#hKeys", "#sKeys"].includes(q))), view, `#${id} controls`, `desktop ${JSON.stringify(desk)} vs ${JSON.stringify(here)}`); }
   const bad = await page.evaluate((id) => [...document.getElementById(id).querySelectorAll('button,input,select,textarea,summary,a[href]')]
     .filter((e) => window.__shown(e)).map((e) => [window.__name(e), window.__probe(e)]).filter(([, b]) => b.length), id);
   checks += here.length;
