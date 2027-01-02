@@ -59,6 +59,11 @@ try {
       const fling = async (from, to, look) => { await back(); await fresh(); await put(...from); await page.waitForFunction(() => window.__kickline.s.charge > 0.25, null, T); let at = null; if (look) { await page.waitForFunction(() => document.querySelector('#flk.on'), null, T); at = await names(); assert.deepEqual(at.bad, [], `${at.list}`); if (shot) await page.screenshot({ path: `${shot}/flick-${name}.png` }); } await put(...to); await frames(4); await put(0, 0); return (await landed()).join(' '); };
       assert.match(await fling([0, -1], [-0.7, 0.7], true), /Kickflip/); assert.match(await fling([-0.72, -0.69], [0.7, 0.7]), /Tre Flip/); assert.match(await fling([0, 1], [0.7, -0.7]), /Nollie.*Heelflip|Heelflip/);
     }
+    // a fall: the body goes down by itself (tumble.js, fetched once the place stands), and you stand on your board again after it
+    await back(); await fresh(); const low = () => page.evaluate(() => { const T = window.__kickline.scene.skater.fallen(); return T ? T.p[13] - window.__kickline.s.pos.y : 9; });
+    await page.waitForFunction(() => { const K = window.__kickline, s = K.s; if (K.scene.skater.fallen()) return true; if (!(s.bail > 0)) s.bail = 1.5; return false; }, null, T);
+    await page.evaluate(() => { window.__kickline.s.bail = 1.5; }); let least = 9; for (let i = 0; i < 400 && least > 0.6; i++) { least = Math.min(least, await low()); await frames(1); } assert.ok(least < 0.6, `the head comes down to ${least.toFixed(2)} m`);
+    await page.waitForFunction(() => !(window.__kickline.s.bail > 0) && !window.__kickline.scene.skater.fallen(), null, T);
     assert.deepEqual(errors, [], name); await ctx.close(); console.log(name, 'ok');
   };
   const all = { portrait: [390, 844], landscape: [844, 390], gamepad: [1280, 720, true] }, only = process.env.FLICK_ONLY; for (const [n, a] of Object.entries(all)) if (!only || only === n) await go(n, ...a);
