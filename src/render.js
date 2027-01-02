@@ -38,7 +38,7 @@ import { Mirror, nearestWater } from './mirror.js';
 import { HABITS, habitAt } from './habits.js';
 import { seasonsAt, lawnSleep, crownColor } from './season.js';
 import { bareFar, bareNear, twigTexture } from './bare.js';
-import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
+import { treeHash, treeKind, crownRadius, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
 import { Marks, markMesh } from './marks.js';
@@ -159,7 +159,7 @@ import { deckPaint, deckLamps, deckGlow } from './deckpaint.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
-import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, smallHull, leavesFirst, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
+import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, smallHull, leavesFirst, broadShape, forkedTrunk, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
@@ -414,14 +414,6 @@ export function crownGeometry(detail = 1, blobs = 5) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();
   return g;
-}
-
-// Four stable 0..1 numbers for a tree at (x, z), so a tree looks the same on every visit.
-function treeHash(x, z) {
-  let a = (Math.round(x * 10) * 73856093) ^ (Math.round(z * 10) * 19349663);
-  const out = [];
-  for (let i = 0; i < 4; i++) { a = Math.imul(a ^ (a >>> 15), 0x2c1b3c6d); a = Math.imul(a ^ (a >>> 12), 0x297a2d39); a ^= a >>> 15; out.push((a >>> 0) / 4294967296); }
-  return out;
 }
 
 // One street lamp (8 m, arm toward +z) as a single geometry: plinth, tapered pole, arm. Instances scale y.
@@ -730,7 +722,7 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
           if (gray < 1.0) {
             float big = kN(p * 0.19 + 7.0), mid = kN(p * 0.83 + 3.0);
             float bare = smoothstep(0.7, 0.93, 0.62 * big + 0.38 * mid) + smoothstep(0.94, 0.8, vWn.y), pale = smoothstep(0.1, 0.24, light);
-            vec4 share = vec4(green * (1.0 - 0.8 * min(bare, 1.0)), 0.0, 0.0, 0.0); float earth = 1.0 - share.x, stones = smoothstep(0.5, 0.75, 0.6 * mid + 0.4 * (1.0 - big));
+            vec4 share = vec4(green * (1.0 - 0.8 * min(bare, 1.0)), 0.0, 0.0, 0.0); float earth = 1.0 - share.x, stones = smoothstep(0.5, 0.75, 0.6 * mid + 0.4 * (1.0 - big)) * (1.0 - 0.9 * smoothstep(0.2, 0.32, light));       // (no gravel in the sand of a beach)
             share.yzw = earth * vec3((1.0 - pale) * (1.0 - 0.6 * stones), 0.75 * stones, pale * (1.0 - 0.7 * stones));
             // (bare spots in a lawn are the color of earth, as light as the lawn is)
             c = mix(c0, light * vec3(1.26, 0.98, 0.56), 0.6 * green * min(bare, 1.0)) * kSplat(share, p, 1.0);
@@ -882,9 +874,13 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
         if (aFol.z > -0.5) objectNormal = kFormLight(objectNormal, position, kSd);       // (each bough catches its own light)`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vFol = aFol; float kAway = distance(kIp.xz, cameraPosition.xz);
-        ${near ? `// leaves grow out of the plain crown, one spray after another, and the crown draws in behind them, as you come closer
+        ${near ? `vec2 kIw = vec2(1.0);
+        #ifdef USE_INSTANCING
+          kIw = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+        #endif
+        // leaves grow out of the plain crown, one spray after another, and the crown draws in behind them, as you come closer
         vGrow = 1.0 - smoothstep(uNear.y, uNear.x, kAway); float kBack = smoothstep(0.1, 0.55, vGrow);
-        transformed = kAway >= uNear.x ? vec3(0.0) : aFol.z > 0.5 ? kFormed(transformed, kSd) + aOff * clamp(vGrow * 5.0 - fract(dot(position, vec3(7.1, 3.7, 5.3))) * 2.0, 0.0, 1.0) : aFol.z < -0.5 ? transformed : kPuffed(transformed + aOff * (1.0 - kBack), kSd, 1.0 - kBack);`
+        transformed = kAway >= uNear.x ? vec3(0.0) : aFol.z > 0.5 ? kFormed(transformed, kSd) + kSquare(aOff, kIw) * clamp(vGrow * 5.0 - fract(dot(position, vec3(7.1, 3.7, 5.3))) * 2.0, 0.0, 1.0) : aFol.z < -0.5 ? transformed : kPuffed(transformed + aOff * (1.0 - kBack), kSd, 1.0 - kBack);`
           : 'if (aFol.z > -0.5) transformed = kAway < uNear.x ? vec3(0.0) : kPuffed(transformed, kSd, 1.0);       // (or drawn with its leaves on instead)'}
         float kSw = ${near ? '' : 'aFol.z < -0.5 ? 0.0 : '}(position.y + 0.9) * 0.03;
         transformed.x += sin(uFolT * 1.1 + kIp.x * 0.21 + kIp.z * 0.13) * kSw;
@@ -1061,7 +1057,7 @@ const leafColor = (col, kind, h, habit = 'round', now = null, H = HABITS[habit])
   if (!now || kind !== 'broad') return greenOf(col, kind, h, habit, H); if (now.at === 'bare') return col.setHex(H.bark).multiplyScalar(0.9 + 0.3 * h[0]);
   return col.setHSL(...crownColor(now, [0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light], h[2]));
 };
-const greenOf = (col, kind, h, habit, H) => (kind === 'broad' && H.bloom ? col.setHSL(H.bloom + h[3] * 0.025, 0.42 + h[0] * 0.12, 0.29 + h[2] * 0.08) : kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.265 + h[3] * 0.075, 0.24 + h[0] * 0.12, 0.12 + h[2] * 0.05) : col.setHSL(0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light));
+const greenOf = (col, kind, h, habit, H) => (kind === 'broad' && H.bloom ? col.setHSL(H.bloom + h[3] * 0.025, 0.15 + h[0] * 0.09, 0.33 + h[2] * 0.08) : kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.265 + h[3] * 0.075, 0.24 + h[0] * 0.12, 0.12 + h[2] * 0.05) : col.setHSL(0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light));
 const crownSkin = (kind) => madeOnce('skin ' + kind, () => { if (kind === 'pine') return plain(pineGeometry(true)); const g = plain(broadHull(crownGeometry(0, 3))); g.userData.far = plain(smallHull(g, broadHull(crownGeometry(0, 3), 0))); return g; });      // (far: the one of 20 triangles for treetops a few points wide, inview.js)
 const farCrown = (kind) => madeOnce(kind, () => (kind === 'bare' ? weld(bareFar()) : weld(crownSkin(kind))));
 const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
@@ -2090,12 +2086,12 @@ export class Scene3D {
     const NEAR = 110, SECT = 8, KINDS = { broad: 0, palm: 1, pine: 2, bare: 3 };
     if (geo.treeMix) this.treeMix = geo.treeMix; const leafy = this.treeMix && this.treeMix.leafy;
     // a trunk: wide at the roots, its thickness from there on up
-    const trunk = (n) => plain(new THREE.LatheGeometry([[0.21, 0], [0.135, 0.1], [0.09, 1]].map(([x, y]) => new THREE.Vector2(x, y)), n), -1), trunks = [trunk(7), trunk(5)];
+    const trunk = (n) => plain(new THREE.LatheGeometry([[0.21, 0], [0.135, 0.1], [0.09, 1]].map(([x, y]) => new THREE.Vector2(x, y)), n), -1), trunks = [trunk(7), trunk(5)], forked = (low ? [5, 5] : [7, 5]).map((n) => madeOnce('fork ' + n, () => { const g = weld(forkedTrunk(n, n > 5 ? 4 : 3)), few = n > 5 ? weld(forkedTrunk(5, 3)) : trunks[1]; Object.assign(g.userData, { far: few, points: n > 5 ? 70 : 20 }); return g; }));      // (a leafy tree's parts into boughs: leaves.js)
     const made = new Map(), once = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k); };
     const crownOf = (kind, ring) => (kind === 'palm' ? once('palm', palmCrown) : farCrown(kind));
     const matOf = (kind) => once('m' + kind, () => (kind === 'palm' ? palmMaterial() : kind === 'bare' ? bareMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide })));
     const trunkMat = matOf('broad');
-    const groups = new Map(), stems = new Map();         // crowns by kind and slice; trunks, all kinds alike, whole: so few triangles that a draw costs more (cells.js cuts a big one)
+    const groups = new Map(), stems = new Map();         // crowns by kind and slice; trunks, forked ones and poles, whole: so few triangles that a draw costs more (cells.js cuts a big one)
     const slice = (t, n) => Math.min(n - 1, Math.floor(((Math.atan2(t.z, t.x) + Math.PI) / (2 * Math.PI)) * n));
     const street = alongRoads(geo.roads || [], STREET_TREE), S0 = geo.surround, aside = (this.aside = S0 && S0.paths && S0.paths.length ? besidePaths(S0.paths) : this.aside);
     for (let t of T) {
@@ -2105,10 +2101,10 @@ export class Scene3D {
       const h = treeHash(t.x, t.z), by = street(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1, by), habit = kind === 'broad' ? habitAt(t, leafy, by) : 'round', to = aside && !t.fixed && aside(t.x, t.z); if (to) t = { ...t, ...to };
       const ring = Math.hypot(t.x, t.z) < NEAR ? 0 : 1;
       const sl = slice(t, kind === 'broad' ? SECT : ring ? 2 : 4);        // bigger slices for the rarer kinds
-      const now = kind === 'broad' && this.season ? this.season(habit, h[3], h[0]) : null, crown = now && now.at === 'bare' ? 'bare' : kind, key = (KINDS[crown] * 2 + ring) * SECT + sl, sk = ring; if (crown === 'bare') this.hasBare = true;
+      const now = kind === 'broad' && this.season ? this.season(habit, h[3], h[0]) : null, crown = now && now.at === 'bare' ? 'bare' : kind, key = (KINDS[crown] * 2 + ring) * SECT + sl, fork = crown === 'broad', sk = ring + (fork ? 2 : 0); if (crown === 'bare') this.hasBare = true;
       if (!groups.has(key)) groups.set(key, { ring, kind: crown, list: [] });
-      if (!stems.has(sk)) stems.set(sk, { ring, list: [] });
-      const e = { t, h, kind, habit, now, bare: crown === 'bare', y: w.height(t.x, t.z), S: treeShape(kind, t.r || 2.4, h, t.h || null, habit) };
+      if (!stems.has(sk)) stems.set(sk, { ring, fork, list: [] });
+      const e = { t, h, kind, habit, now, bare: crown === 'bare', y: w.height(t.x, t.z), S: treeShape(kind, t.r || (kind === 'broad' ? crownRadius(t, h) : 2.4), h, t.h || null, habit, t.girth) };
       groups.get(key).list.push(e); stems.get(sk).list.push(e); if (this.crowned) this.crowned.push({ x: t.x, z: t.z, r: e.S.w, low: e.y + e.S.stem - e.S.hh * (kind === 'broad' ? 0.8 : 0.1), top: e.y + e.S.stem + e.S.hh, thin: kind === 'palm' ? 0.3 : e.bare ? BARE_THIN : 0 });
     }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), side = new THREE.Vector3(), top = new THREE.Vector3();
@@ -2119,9 +2115,9 @@ export class Scene3D {
       o.computeBoundingSphere(); o.castShadow = ring === 0 && !low; { const k = mat.userData.foliage.kind; if (k === 'bare') o.customDepthMaterial = bareShadow(); else if (name === 'crowns' && (k === 'broad' || k === 'pine') && o.castShadow) { if (this.laced) o.customDepthMaterial = leafShadow(k); else this.laceDue = true; } } o.name = name;
       this.L.add(o); return o;
     };
-    for (const { ring, list } of stems.values()) put(trunks[ring], trunkMat, ring, 'trunks', list, (e) => {
-      const { t, h, kind, habit, y, S } = e; lean(e);
-      m.compose(new THREE.Vector3(t.x, y - 0.2, t.z), q, new THREE.Vector3(S.trunk, e.bare ? S.stem - S.hh * 0.72 + 0.2 : S.stem + (kind === 'broad' ? -(t.r || 2.4) * 0.12 : 0.2), S.trunk));
+    for (const { ring, fork, list } of stems.values()) put((fork ? forked : trunks)[ring], trunkMat, ring, 'trunks', list, (e) => {
+      const { t, h, kind, habit, y, S } = e; lean(e); if (fork) q.setFromAxisAngle(up, h[1] * Math.PI * 2);
+      m.compose(new THREE.Vector3(t.x, y - 0.2, t.z), q, new THREE.Vector3(S.trunk, e.bare ? S.stem - S.hh * 0.72 + 0.2 : S.stem + (kind === 'broad' ? -S.w * 0.12 : 0.2), S.trunk));
       if (kind === 'palm') col.setHex(0x7d756f).multiplyScalar(0.85 + h[0] * 0.35).multiply(PALM_BARK); else col.setHex(kind === 'pine' ? 0x5f4c3d : HABITS[habit].bark);
     });
     for (const { ring, kind, list } of groups.values()) put(crownOf(kind, ring), matOf(kind, ring), ring, 'crowns', list, (e) => {

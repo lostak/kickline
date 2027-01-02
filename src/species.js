@@ -3,7 +3,7 @@
 // and for the ones read from the photo, it goes by what grows in streets and parks in that part of the
 // world. Pure data and shapes; render.js buildTrees draws them.
 import * as THREE from '../vendor/three.module.min.js';
-import { localTrees, shaped } from './habits.js';
+import { localTrees, shaped, SKIRT } from './habits.js';
 
 // (a hornbeam, Carpinus, is no Pinus, and a Japanese maple, Acer palmatum, no palm)
 const PALM = /palm(?!at)|phoenix|washingtonia|cocos|syagrus|roystonea|sabal|trachycarpus|chamaerops|livistona|butia|arecaceae|howea|archontophoenix|dypsis/i;
@@ -17,6 +17,18 @@ export function speciesOf(tags) {
 }
 // mapped height in metres, when it is a believable one
 export function treeHeight(tags) { const h = parseFloat(tags && tags.height); return h >= 2 && h <= 60 ? h : null; }
+/** ... and its crown's half-width and its trunk's (m), from diameter_crown and circumference (meters, though some write centimeters) */
+export function treeCrown(tags) { const d = parseFloat(tags && tags.diameter_crown); return d >= 1 && d <= 30 ? d / 2 : null; }
+export function treeGirth(tags) { let c = parseFloat(tags && tags.circumference); if (c > 12) c /= 100; return c >= 0.1 && c <= 9 ? c / (2 * Math.PI) : null; }
+// Four stable 0..1 numbers for a tree at (x, z), so a tree looks the same on every visit.
+export function treeHash(x, z) {
+  let a = (Math.round(x * 10) * 73856093) ^ (Math.round(z * 10) * 19349663);
+  const out = [];
+  for (let i = 0; i < 4; i++) { a = Math.imul(a ^ (a >>> 15), 0x2c1b3c6d); a = Math.imul(a ^ (a >>> 12), 0x297a2d39); a ^= a >>> 15; out.push((a >>> 0) / 4294967296); }
+  return out;
+}
+/** How wide a tree's crown is, to each side: measured (t.r: the map's or the photo's), or as wide as trees that tall are, or one of a street's, no two alike */
+export const crownRadius = (t, h) => t.r || (t.h ? Math.min(7, Math.max(1, t.h * (0.24 + h[2] * 0.07))) : 1.95 + h[3] * 0.9);
 
 // Share of palms and conifers among street and park trees, by region: [lat, lat, lon, lon, palm, pine].
 // First box that fits wins; rough on purpose.
@@ -63,9 +75,10 @@ export function treeKind(t, mix, u, street = false) {
   return !t.row && r <= 4.2 && u > 1 - mix.pine * (street ? STREET_PINE : 1) ? 'pine' : 'broad';      // (row: at the curb itself, where no branches may hang down to the ground)
 }
 
+export const TRUNK = 0.135;       // m: how thick the unit trunk is at chest height, to each side (render.js, leaves.js)
 // How a tree of a kind stands: stem (m to the crown's middle), crown half-width and half-height, trunk
-// thickness (x the unit trunk) and lean. h: four per-tree numbers 0..1; tall: mapped height or null.
-export function treeShape(kind, cr, h, tall = null, habit = 'round') {
+// thickness (x the unit trunk) and lean. h: four per-tree numbers 0..1; tall: mapped height or null; girth: its trunk's mapped half-width.
+export function treeShape(kind, cr, h, tall = null, habit = 'round', girth = null) {
   if (kind === 'palm') {
     const top = tall || 6.5 + h[2] * h[2] * 9, r = Math.min(3, Math.max(2, cr));
     return { stem: top, w: r, hh: r, trunk: 1.1 + h[0] * 0.5, lean: 0.02 + h[3] * 0.07 };
@@ -74,8 +87,8 @@ export function treeShape(kind, cr, h, tall = null, habit = 'round') {
     const H = tall || Math.max(5, cr * (2.6 + h[2] * 1.5)), bare = Math.min(2.2, H * 0.14);
     return { stem: bare + (H - bare) / 2, w: Math.min(cr, H * 0.32), hh: (H - bare) / 2, trunk: cr * 0.45 + 0.5, lean: 0 };
   }
-  const k = tall ? Math.max(0.6, Math.min(1.8, tall / (1.6 + cr * 1.95 + 0.4))) : 1, stem = (1.6 + cr * 0.55 + h[0] * 0.8) * k;
-  return shaped({ stem: stem + cr * 0.62, w: cr, hh: cr * (0.78 + h[2] * 0.3), trunk: cr * 0.55 + 0.4, lean: 0 }, cr, habit, tall);
+  const bare = 1.6 + cr * 0.22 + h[0] * 0.8, hh = cr * (0.88 + h[2] * 0.34);
+  const S = shaped({ stem: bare + hh * SKIRT, w: cr, hh, trunk: cr * 0.4 + 0.25, lean: 0 }, cr, habit, tall); if (girth) S.trunk = Math.min(cr, Math.max(0.5, girth / TRUNK)); return S;
 }
 
 // A palm's crown, 1 m fronds round the origin: some rising, some level, old ones hanging. Each frond is a

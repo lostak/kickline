@@ -13,6 +13,7 @@ export const OPEN = {
   thin: 1.3,                    // m: a "building" no thicker than this is a roof
   room: 0.45,                   // m from a post to the road
 };
+export const BEAM = { step: 1.3, most: 16 };      // m from joist to joist, and at most so many
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
 const area = (p) => { let a = 0; for (let i = 0; i < p.length; i++) { const b = p[(i + 1) % p.length]; a += p[i].x * b.z - b.x * p[i].z; } return Math.abs(a) / 2; };
 
@@ -58,6 +59,17 @@ export function postsUnder(o, free = () => true) {
   const I = offsetRing(o.pts, -Math.min(r + (o.area < 40 ? 0.06 : 0.35), 0.5)), n = I.length;
   for (let i = 0; i < n; i++) { const a = I[i], b = I[(i + 1) % n], l = Math.hypot(b.x - a.x, b.z - a.z), m = Math.max(1, Math.ceil(l / OPEN.span)); if (l < 1.2 && n > 8 && i % 2) continue; for (let k = 0; k < m; k++) put(a.x + ((b.x - a.x) * k) / m, a.z + ((b.z - a.z) * k) / m); }
   if (o.area > 260) { const B = boxOf(o.pts), u = Math.floor(B.l / OPEN.bay), v = Math.floor(B.w / OPEN.bay); for (let i = 1; i < u; i++) for (let j = 1; j < v; j++) { const [x, z] = B.at((i / u - 0.5) * B.l, (j / v - 0.5) * B.w); if (within(x, z, o.pts, 2.5)) put(x, z); } }
+  return out;
+}
+/** What holds a flat roof up: a beam from post to post round it, and joists across: [{ x, z, tx, tz, l: long, r: half as wide, h: deep, main }], all of it inside its outline */
+export function beamsUnder(o) {
+  if (o.kind !== 'flat' || o.area < 12) return []; const big = o.area > 400, out = [], I = offsetRing(o.pts, -(big ? 0.5 : 0.3)), B = boxOf(o.pts), step = Math.max(BEAM.step, B.l / BEAM.most), m = Math.max(1, Math.round(B.l / step)), R = I;
+  for (let i = 0; i < I.length; i++) { const a = I[i], b = I[(i + 1) % I.length], l = Math.hypot(b.x - a.x, b.z - a.z); if (l > 0.4) out.push({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, tx: (b.x - a.x) / l, tz: (b.z - a.z) / l, l, r: big ? 0.12 : 0.06, h: big ? 0.45 : 0.2, main: true }); }
+  for (let i = 0; i < m; i++) {
+    // (where a line across meets the outline, two by two)
+    const s = ((i + 0.5) / m - 0.5) * B.l, cut = []; for (let k = 0; k < R.length; k++) { const a = B.of(R[k].x, R[k].z), b = B.of(R[(k + 1) % R.length].x, R[(k + 1) % R.length].z); if (a[0] > s !== b[0] > s) cut.push(a[1] + (b[1] - a[1]) * (s - a[0]) / (b[0] - a[0])); } cut.sort((a, b) => a - b);
+    for (let k = 1; k < cut.length; k += 2) { const l = cut[k] - cut[k - 1]; if (l < 0.5) continue; const [x, z] = B.at(s, (cut[k] + cut[k - 1]) / 2); out.push({ x, z, tx: -B.tz, tz: B.tx, l, r: big ? 0.07 : 0.04, h: big ? 0.28 : 0.12 }); }
+  }
   return out;
 }
 /** The pumps on their islands, between the posts of a gas station: [{ x, z, tx, tz }] */
@@ -129,7 +141,8 @@ export function drawOpenRoof(T, o, { flat, sloped, soffit }) {
     const a = R[i], b = R[(i + 1) % n], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l, wall = (p, q, out, c) => quad(T, [[a.x + nx * out, p, a.z + nz * out], [b.x + nx * out, p, b.z + nz * out], [b.x + nx * out, q, b.z + nz * out], [a.x + nx * out, q, a.z + nz * out]], [nx, 0, nz], c);
     if (o.kind === 'fuel') { const m = y0 + (y1 - y0) * 0.34, k = y0 + (y1 - y0) * 0.44; wall(y0, m, 0, BAND[o.col]); wall(m, k, 0, WHITE.map((v) => v * 0.55)); wall(k, y1, 0, WHITE); } else wall(y0, y1, 0, edge);
   }
-  flat(R, y1, o.kind === 'fuel' ? [0.6, 0.6, 0.58] : edge.map((v) => 0.1 + v * 0.5)); soffit(R, y0, o.kind === 'fuel' ? [0.8, 0.8, 0.78] : o.kind === 'gable' ? WOOD : [0.5, 0.5, 0.48]);
+  flat(R, y1, o.kind === 'fuel' ? [0.6, 0.6, 0.58] : edge.map((v) => 0.1 + v * 0.5)); soffit(R, y0, o.kind === 'fuel' ? [0.8, 0.8, 0.78] : o.kind === 'gable' ? WOOD : [0.7, 0.69, 0.66]);
+  for (const q of beamsUnder(o)) block(T, q.x, q.z, q.tx, q.tz, q.l / 2, q.r, y0 - q.h, y0 - 0.002, q.main ? STEEL : STEEL.map((v) => v * 1.25));
   if (o.kind !== 'fuel' || n !== 4) return;
   // lamps set into the ceiling, and the pumps on their islands
   const B = boxOf(R), u = Math.max(2, Math.round(B.l / 5)), v = Math.max(2, Math.round(B.w / 5)), y = y0 - 0.02;

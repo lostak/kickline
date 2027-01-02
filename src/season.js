@@ -46,7 +46,7 @@ export function crownColor(state, [h, s, l], u = 0.5) {
   if (state.at === 'fresh') return all([0.225, 0.47, 0.31], state.k * 0.85);
   if (state.at === 'turn') return all([state.to[0] + (u - 0.5) * 0.02, state.to[1], state.to[2] * (0.92 + 0.16 * u)], state.k ** 1.3);
   if (state.at === 'dead') return [0.07 + u * 0.015, 0.34, 0.2 + u * 0.03];
-  if (state.at === 'flower') return state.purple ? [0.722 + u * 0.025, 0.42 + state.k * 0.12, 0.31 + u * 0.06] : state.k < 0.5 ? [0.94, 0.5, 0.66 + u * 0.08] : [0.1, 0.18, 0.76 + u * 0.07];
+  if (state.at === 'flower') return state.purple ? [0.7 + u * 0.025, 0.2 + state.k * 0.08, 0.33 + u * 0.06] : state.k < 0.5 ? [0.94, 0.5, 0.66 + u * 0.08] : [0.1, 0.18, 0.76 + u * 0.07];
   return [h, s, l];
 }
 /** How much of a lawn's green is gone: 0 none .. 1 straw. Where the winter freezes hard, and in Japan and Korea, whose lawns sleep till spring; a little in the rest of Europe; on the west coast of America winter is the green season */

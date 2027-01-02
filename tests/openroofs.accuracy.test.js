@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { OPEN, buried, raisedBy, openRoof, postsUnder, pumpsUnder, settleRoofs, roofCeiling, lampsUnder, drawOpenRoof, cornersOf } from '../src/openroofs.js';
+import { OPEN, buried, raisedBy, openRoof, postsUnder, pumpsUnder, settleRoofs, roofCeiling, lampsUnder, drawOpenRoof, cornersOf, beamsUnder, BEAM } from '../src/openroofs.js';
 import { newTrim } from '../src/trim.js';
 import { featureHeight } from '../src/world.js';
 import { unpackPlace } from '../src/baked.js';
@@ -76,3 +76,13 @@ test('the app\'s own city has a gas station you can ride through', async () => {
 });
 
 test('every baked place still builds', () => { assert.ok(readdirSync(new URL('../data/places/', import.meta.url)).length >= 50); });
+
+test('a flat roof rests on beams: round it from post to post and joists across, all under it, none in an L\'s missing corner', () => {
+  const L = [{ x: 0, z: 0 }, { x: 14, z: 0 }, { x: 14, z: 5 }, { x: 5, z: 5 }, { x: 5, z: 12 }, { x: 0, z: 12 }];
+  for (const pts of [box(9, 6), box(40, 20), L]) {
+    const o = openRoof({ building: 'roof', 'roof:shape': 'flat' }, pts, 3); settleRoofs([o]); const B = beamsUnder(o), joists = B.filter((q) => !q.main); assert.ok(B.filter((q) => q.main).length === pts.length && joists.length >= 5 && joists.length <= BEAM.most, `${joists.length}`);
+    for (const q of B) for (const s of [-0.5, -0.2, 0.2, 0.5]) { const x = q.x + q.tx * q.l * s * 0.999, z = q.z + q.tz * q.l * s * 0.999; assert.ok(inside(x, z, o.pts), `${x} ${z}`); }
+    for (const q of B) assert.ok(o.y - q.h > OPEN.low - 0.25, 'over your head');
+  }
+  assert.equal(beamsUnder(openRoof({ building: 'roof', amenity: 'fuel' }, box(16, 9), 3)).length, 0); assert.equal(beamsUnder(openRoof({ building: 'roof', 'roof:shape': 'flat' }, box(3, 2), 3)).length, 0, 'a small one is a sheet');
+});
