@@ -45,13 +45,18 @@ const MIX = [
   [18, 23, -161, -154, 0.7, 0.05],            // Hawaii
   [-26, 5, -52, -34, 0.32, 0.02],             // Brazil's coast
   [27, 37, -19, 0, 0.4, 0.12],                // Canaries, Morocco, Andalusia
+  [38.9, 43, -6.8, -1.2, 0, 0.35], [43, 47, 5.6, 12, 0, 0.3],   // the middle of Spain and the Alps with the plain under them: it freezes
   [36, 44.2, -10, 20, 0.12, 0.3],             // western Mediterranean
   [12, 32.6, 25, 60, 0.6, 0.06],              // Middle East
   [-11, 20, 92, 155, 0.55, 0],                // Southeast Asia
   [5, 25, 68, 92, 0.3, 0],                    // India
   [-29, -10, 140, 155, 0.35, 0.05],           // Queensland
   [-36, -29, 140, 155, 0.12, 0.15],           // Sydney
+  [-48, -41.6, 165, 175, 0, 0.35],            // New Zealand's south, with its frosts
   [-48, -34, 165, 180, 0.08, 0.25],           // New Zealand
+  [-39.5, -36, 138, 150, 0.03, 0.08], [-35.5, -31, 115, 139.5, 0.1, 0.15],   // Melbourne; Perth and Adelaide
+  [-35, -29, -72, -70, 0.1, 0.1], [-36, -29, -61, -52, 0.1, 0.06],           // Santiago, the River Plate
+  [18, 26, 105, 123, 0.3, 0.05], [15, 23.5, -107, -92, 0.3, 0.1],            // southern China and Taiwan, Mexico
   [-35, -28, 15, 33, 0.1, 0.3],               // South Africa
   [57, 71, 4, 42, 0, 0.45], [55.5, 59, -8, -1, 0, 0.35], [45.5, 48, 6, 14, 0, 0.4],   // Nordics, Scotland, Alps
   [30, 46, 129, 146, 0.02, 0.3],              // Japan

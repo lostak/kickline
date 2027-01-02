@@ -13,7 +13,7 @@ test('kinds from the map: palms, conifers and leafy trees by genus, species or l
 
 test('by region: palms at Venice Beach and in Dubai, none in Oslo or New York; conifers in Vancouver and Oslo', () => {
   assert.ok(treeMix(33.99, -118.47).palm >= 0.4); assert.ok(treeMix(25.2, 55.2).palm >= 0.5); assert.ok(treeMix(-8.7, 115.1).palm >= 0.4);
-  for (const [a, b] of [[59.9, 10.8], [40.7, -74], [51.5, -0.1], [49.3, -123]]) assert.equal(treeMix(a, b).palm, 0);
+  for (const [a, b] of [[59.9, 10.8], [40.7, -74], [51.5, -0.1], [49.3, -123], [-44.7, 169.1], [-45, 168.7], [40.4, -3.7], [45.5, 9.2]]) assert.equal(treeMix(a, b).palm, 0, `no palm stands the frosts at ${a}, ${b}`); for (const [a, b] of [[41.4, 2.2], [-33.45, -70.65], [43.3, 5.4], [-36.9, 174.8], [22.3, 114.2], [39.5, -0.4], [38.7, -9.1]]) assert.ok(treeMix(a, b).palm >= 0.05, `palms at ${a}, ${b}`);
   assert.ok(treeMix(49.3, -123).pine >= 0.4 && treeMix(59.9, 10.8).pine >= 0.4 && treeMix(40.7, -74).pine < 0.1);
   // over many trees the shares come out as given; the map's own word always wins; wide crowns are leafy
   const mix = { palm: 0.4, pine: 0.2 }, n = { palm: 0, pine: 0, broad: 0 };

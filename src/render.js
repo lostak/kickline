@@ -785,12 +785,14 @@ function asphaltMaterial(mat, stone = false, pave = null) {
 // from 3D noise (stable per tree), darker underneath, a slow sway in the wind. FOLIAGE_TIME drives the wind
 // (render() moves it). near: the trees close by, in sprays of leaves on branches (leaves.js); the same tree's plain
 // crown is left out there. Trunks are drawn by it as well (aFol.z below 0: wood).
+const common = (a, b) => (b ? common(b, a % b) : a);
 // Where a finely cut tile of ground meets a coarser one its points come down onto the straight line the other one draws between its own:
 // with a point of the land's rise between them there was a slit, and the sky shone through it, a white line across the lawn.
+// (Cut in 20 and in 8, neither has all points of the other: both keep to the 4 they share. Before, such an edge had no height at all, and was a hole.)
 // pos: x, y, z of all points, the tile's n x n from `base` on (row by row along x); beside: points a side of the tiles at -x, +x, -z, +z
 export function hemTile(pos, base, n, beside) {
   beside.forEach((m, k) => {
-    if (m >= n) return; const c = (n - 1) / (m - 1), at = (b) => (base + (k === 0 ? b : k === 1 ? (n - 1) * n + b : k === 2 ? b * n : b * n + n - 1)) * 3 + 1;
+    const c = (n - 1) / common(n - 1, m - 1); if (c === 1) return; const at = (b) => (base + (k === 0 ? b : k === 1 ? (n - 1) * n + b : k === 2 ? b * n : b * n + n - 1)) * 3 + 1;
     for (let b = 1; b < n - 1; b++) { const t = (b % c) / c; if (t) { const b0 = b - b % c; pos[at(b)] = pos[at(b0)] * (1 - t) + pos[at(b0 + c)] * t; } }
   });
 }
