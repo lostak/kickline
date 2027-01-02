@@ -83,9 +83,9 @@ export class DeckRoom {
 
   // ---- the buttons under it ----
   bar() {
-    const q = this.q, rows = [], sw = (on, pick) => el('div', { className: 'dk-sw' }, ...COLORS.map((c) => { const b = btn('', () => pick(c), { className: c === on ? 'on' : '', title: c }); b.style.background = c; b.setAttribute('aria-label', 'Color ' + c); b.setAttribute('aria-pressed', c === on); return b; })); this.sliders = null; this.text = null; this.box.classList.remove('typing');
+    const q = this.q, rows = [], sw = (on, pick) => el('div', { className: 'dk-sw' }, ...COLORS.map((c) => { const b = btn('', () => pick(c), { className: c === on ? 'on' : '', title: c }); b.style.background = c; b.setAttribute('aria-label', 'Color ' + c); b.setAttribute('aria-pressed', c === on); return b; })); this.sliders = null; this.text = null; this.typing(false);
     if (q) {
-      if (q.k === 't') { const t = this.text = el('input', { id: 'dkText', value: q.t, maxLength: MOST.text, autocomplete: 'off', enterKeyHint: 'done' }); t.setAttribute('aria-label', 'Your words'); if (matchMedia('(pointer:coarse)').matches) { t.onfocus = () => this.box.classList.add('typing'); t.onblur = () => this.box.classList.remove('typing'); }      // (a phone's keyboard takes half the page: the board and the words get the rest)
+      if (q.k === 't') { const t = this.text = el('input', { id: 'dkText', value: q.t, maxLength: MOST.text, autocomplete: 'off', enterKeyHint: 'done' }); t.setAttribute('aria-label', 'Your words'); if (matchMedia('(pointer:coarse)').matches) { t.onfocus = () => this.typing(true); t.onblur = () => this.typing(false); }      // (a phone's keyboard takes half the page: the board and the words get the rest)
         t.oninput = () => { this.edit({ t: t.value }, 'text'); }; t.onkeydown = (e) => { if (e.key === 'Enter') t.blur(); }; rows.push(t);
         rows.push(el('div', { className: 'dk-sw' }, ...FONTS.map((f, i) => { const b = btn(FONT_NAMES[i], () => { this.edit({ f: i }, ''); this.bar(); }, { className: 'txt' + (q.f === i ? ' on' : '') }); b.style.fontFamily = f[0]; b.style.fontWeight = f[1]; return b; }))); }
       if (q.k !== 'p') rows.push(sw(q.c, (c) => { this.edit({ c }, ''); this.bar(); }));
@@ -99,6 +99,9 @@ export class DeckRoom {
     rows.push(el('div', { className: 'dk-add' }, tab('dkPhoto', 'Photo', () => this.file.click()), tab('dkWords', 'Words', () => { if (this.add({ k: 't', t: String(this.h.name() || 'Kickline').slice(0, MOST.text), f: 0, c: '#ffffff', s: 1.3, r: -Math.PI / 2 })) this.text.select(); }), tab('dkArt', 'Sticker', open('art')), tab('dkColor', 'Color', open('base'))));
     this.tools.replaceChildren(...rows); this.undoB.disabled = !this.was.length;
   }
+
+  // (drawn for its new room right away: on a phone with much to do the observer's word of it came late, or not at all)
+  typing(on) { if (this.box.classList.contains('typing') === on) return; this.box.classList.toggle('typing', on); this.draw(); }
 
   // ---- the picture ----
   get wide() { return (this._w ||= wideBy(this.cv.getContext('2d'))); }
