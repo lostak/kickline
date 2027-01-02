@@ -290,7 +290,7 @@ test('portal build: under 250 MB and 1,500 files, every import there, first down
   // the first download up to skating: the page, every module main.js pulls in, three, supabase, fonts,
   // and the biggest park's bake (+ its photo when baked) = what CrazyGames measures to gameplayStart
   const page = readFileSync(join(out, 'index.html'), 'utf8'), graph = [...page.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]);      // (that these are all, and no module is missing in them: tests/pack.test.js)
-  assert.ok(graph.includes('src/main.js') && graph.length > 10 && graph.length < 45, `${graph.length} files of code at the start`); for (const f of graph) assert.ok(has.has(f), f);
+  assert.ok(graph.includes('src/main.js') && graph.length > 10 && graph.length < 48, `${graph.length} files of code at the start`); for (const f of graph) assert.ok(has.has(f), f);
   const size = (p) => statSync(join(out, p)).size;
   const fonts = files.filter((f) => f.path.startsWith('vendor/fonts/')).reduce((n, f) => n + f.size, 0);
   // (a park's own bake with its own photo. Only the build on main has the photos: elsewhere the biggest is counted in, so a pull request is stopped, not main)

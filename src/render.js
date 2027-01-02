@@ -140,6 +140,7 @@ import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
 import { SKIN_GLSL, skinTexture } from './leafskin.js';
+import { beginPainting } from './brush.js';
 import { bladesOf, drawBlades, meshOf, newBlades } from './blades.js';
 import { drawStreetSigns, plaqueHeight } from './streetsigns.js';
 import { OWN } from './shops.js';
@@ -1126,7 +1127,7 @@ export class Scene3D {
     this.build();
     this.L = null;
     this.cells = new Cells(); this.closeup = new Closeup();
-    setTimeout(() => spare(() => warmFacade()), 60);
+    if (!beginPainting()) setTimeout(() => spare(() => warmFacade()), 60);
     castAside(this.sun); this.shadowCache = new ShadowCache(this.renderer, this.scene, this.camera, this.sun, () => this.L);
     // depth-texture copies (the cache's blits) are a risk on some phone GPU drivers: the Android app copies by drawing
     if (settings && settings.shadowCopy) { this.shadowCache.byDraw = settings.shadowCopy === 'draw'; this.shadowCache.enabled = settings.shadowCopy !== 'off'; }

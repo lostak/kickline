@@ -8,11 +8,12 @@
 // and warming the cache ahead of the loaders is part of what's measured. Budgets are in units of a CPU calibration loop run in the same throttled
 // page, so a slower machine (hosted CI) gets proportionally more time and a slower game still fails.
 // GPU work isn't budgeted: software GL here is nothing like a phone GPU.
-// Run: node tests/browser/load.smoke.mjs   (LOAD_REPORT=1 prints the timeline)
+// What is measured is the site as a release puts it up: packed (scripts/web.mjs), which is what everybody gets.
+// Run: node tests/browser/load.smoke.mjs   (LOAD_REPORT=1 prints the timeline; LOAD_SRC=1 the modules as they are written, LOAD_PROF=1 with them a profile by function)
 import { createServer } from 'node:http';
 import { createServer as createHttps } from 'node:https';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash, X509Certificate } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -24,6 +25,7 @@ import { encodeRGB, terrariumRGB } from '../pngenc.js';
 import { packPlace } from '../../src/baked.js';
 import { makeFrame } from '../../src/geo.js';
 import { featured } from '../../src/featured.js';
+import { webPack } from '../../scripts/web.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -97,7 +99,11 @@ const TILEJSON = JSON.stringify({ tiles: ['https://tiles.openfreemap.org/planet/
 // ---------- server + browser ----------
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
 const OFFLINE_CONFIG = "export const SUPABASE_URL = ''; export const SUPABASE_ANON_KEY = ''; export const GOOGLE_AUTH = false; export const online = () => false;";
-let mode = 'baked';
+let mode = 'baked', site = '';
+if (!process.env.LOAD_SRC) {      // the pack of this very code, with nobody to talk to
+  const code = mkdtempSync(join(tmpdir(), 'kl-code-')); for (const d of ['src', 'vendor', 'index.html']) cpSync(join(ROOT, d), join(code, d), { recursive: true }); writeFileSync(join(code, 'src/net/config.js'), OFFLINE_CONFIG);
+  site = mkdtempSync(join(tmpdir(), 'kl-site-')); await webPack(site, { root: code }); rmSync(code, { recursive: true, force: true }); process.on('exit', () => rmSync(site, { recursive: true, force: true }));
+}
 const seen = {};
 const srv = createServer(async (q, r) => {
   const path = q.url.split('?')[0];
@@ -110,6 +116,7 @@ const srv = createServer(async (q, r) => {
   let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
   if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
   if (p.endsWith('/')) p += 'index.html';
+  if (site) p = [join(site, p.slice(ROOT.length)), p].find((f) => { try { return statSync(f).isFile(); } catch { return false; } }) || p;
   try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
   catch { r.writeHead(404); r.end(); }
 });

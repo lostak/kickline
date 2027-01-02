@@ -13,6 +13,9 @@ import { CLIMATE_PALETTES, builtIn } from './region.js';
 import { AGE, ageOf, rowFor } from './built.js';
 import { glassOdds, MASONRY } from './skyline.js';
 import { spare } from './spare.js';
+import { WT, WALL_LAYERS, wallLayers } from './paints.js';
+import { painted } from './brush.js';
+export { WALL_LAYERS, STUCCO, wallTexels } from './paints.js';
 import { cells, more, packed, corners } from './bag.js';
 
 // wall colours by what the building is (OSM building=*); a building:colour tag always wins
@@ -67,7 +70,7 @@ export const ROWS = [
 export const swings = (row) => !!ROWS[row].rail;
 export const ROW = Object.fromEntries(ROWS.map((r, i) => [r.name, i]));
 // what the wall is made of: a layer of the wall texture each
-export const MATS = ['brick', 'stucco', 'boards', 'concrete', 'stone', 'metal', 'tile'], WALL_LAYERS = 6;      // tile: glazed squares with a painted pattern, drawn by the shader alone
+export const MATS = ['brick', 'stucco', 'boards', 'concrete', 'stone', 'metal', 'tile'];      // tile: glazed squares with a painted pattern, drawn by the shader alone
 // A tiled front: the side of a tile (m; the pattern repeats every two), the glazes, and how much of each of the four patterns is ink
 export const TILE = { side: 0.14, colors: ['#8fa6bd', '#a9bccb', '#c3cdd0', '#8fae9b', '#afc2aa', '#d8c795', '#d3cfb8', '#b98d72', '#9fb5b8'], ink: [0.28, 0.24, 0.40, 0] };
 export const MAT = Object.fromEntries(MATS.map((m, i) => [m, i]));
@@ -582,47 +585,8 @@ export function wallGeometry(W) {
 
 // ---- the wall texture: six materials, 2 m x 2 m each, as layers. R: light and dark (128 = the wall's colour),
 // GB: which way the surface leans, A: how rough ----
-const WT = 256;
-export const STUCCO = { grain: 0.17, trowel: 0.3 };
 // Close to a wall that texture is 8 mm a pixel: the grain of the plaster goes over it once more, much smaller. at: how many times to a meter; seen: m a pixel, all of it and none of it
 export const GRAIN = { at: 2.6, seen: [0.0025, 0.006], deep: 0.8, tone: 0.55 };
-export function wallTexels() { const g = wallLayers(); for (;;) { const r = g.next(); if (r.done) return r.value; } }
-function* wallLayers() {                                 // (a layer at a time, so loading can do it in the gaps)
-  const N = WT, px = new Uint8Array(N * N * 4 * WALL_LAYERS), H = new Float32Array(N * N), A = new Float32Array(N * N), R = new Float32Array(N * N);
-  let s = 7; const grain = new Float32Array(4096); for (let i = 0; i < 4096; i++) { s = (Math.imul(s, 1103515245) + 12345) >>> 0; grain[i] = (s >>> 8) / 16777216; }
-  const g = (i, j) => grain[(i * 61 + j * 127) & 4095];
-  // soft noise that repeats with the tile
-  const soft = (x, y, f) => { const u = (x / N) * f, v = (y / N) * f, i = u | 0, j = v | 0; let a = u - i, b = v - j; a = a * a * (3 - 2 * a); b = b * b * (3 - 2 * b); const p = (m, n) => g(m % f, (n % f) + f * 3); return (p(i, j) * (1 - a) + p(i + 1, j) * a) * (1 - b) + (p(i, j + 1) * (1 - a) + p(i + 1, j + 1) * a) * b; };
-  const edge = (f, w) => Math.min(1, Math.min(f, 1 - f) / w);
-  const LAY = [
-    (x, y) => {                                                               // brick: 25 cm x 8.3 cm, running bond
-      const v = (y / N) * 24, r = v | 0, u = (x / N) * 8 + (r % 2) * 0.5, c = (u | 0) % 8, m = Math.min(edge(u - (u | 0), 0.04), edge(v - r, 0.12)), t = g(c + 11, r + 5);
-      return m < 0.5 ? [1.22 + 0.1 * g(x, y), 0, 1] : [0.80 + 0.36 * t + 0.09 * g(x, y) - (t > 0.93 ? 0.25 : 0), 0.7 + 0.3 * t, 0.9];
-    },
-    (x, y) => { const n = soft(x, y, 128), t = soft(x, y, 28), m = soft(x, y, 8); return [0.93 + 0.07 * n + 0.03 * t + 0.06 * m, STUCCO.grain * n + STUCCO.trowel * t, 0.95]; },   // stucco: sandy, and not quite even where the trowel went (lumps of 3 cm looked like crumpled paper)
-    (x, y) => { const v = (y / N) * 14, f = v - (v | 0), t = g(v | 0, 40); return [(0.95 + 0.08 * t + 0.03 * soft(x, y, 32)) * (f > 0.9 ? 0.62 : 1), 1.5 * (1 - f), 0.7]; },   // boards, each lapped over the next
-    (x, y) => {                                                               // concrete: panel joints and tie holes
-      const e = Math.min(edge(x / N, 0.012), edge(y / N, 0.012)), hx = ((x / N) * 2) % 1 - 0.5, hy = ((y / N) * 2) % 1 - 0.5, tie = hx * hx + hy * hy < 0.0012;
-      return [(0.92 + 0.1 * soft(x, y, 6) + 0.06 * soft(x, y, 48)) * (e < 1 || tie ? 0.62 : 1), e < 1 || tie ? 0 : 0.8, 0.88];
-    },
-    (x, y) => {                                                               // cut stone: 1 m x 50 cm
-      const v = (y / N) * 4, r = v | 0, u = (x / N) * 2 + (r % 2) * 0.5, m = Math.min(edge(u - (u | 0), 0.014), edge(v - r, 0.028)), t = g((u | 0) % 2 + 7, r + 60);
-      return m < 1 ? [0.66, 0, 1] : [0.92 + 0.1 * t + 0.07 * soft(x, y, 40), 1, 0.85];
-    },
-    (x, y) => { const f = ((x / N) * 16) % 1, w = Math.min(1, Math.max(0, 0.5 + 1.6 * Math.sin(f * 6.2832))); return [0.88 + 0.14 * w + 0.05 * soft(x, y, 4), 1.1 * w, 0.55]; },   // ribbed metal
-  ];
-  for (let L = 0; L < LAY.length; L++) {
-    const f = LAY[L];
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const o = y * N + x, q = f(x, y); A[o] = q[0]; H[o] = q[1]; R[o] = q[2]; }
-    let mean = 0; for (let o = 0; o < N * N; o++) mean += A[o]; mean /= N * N;                    // from far off a wall is just its colour
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const o = y * N + x, p = (L * N * N + o) * 4, dx = H[y * N + ((x + N - 1) & (N - 1))] - H[y * N + ((x + 1) & (N - 1))], dy = H[((y + N - 1) & (N - 1)) * N + x] - H[((y + 1) & (N - 1)) * N + x];
-      px[p] = Math.min(255, (A[o] / mean) * 128); px[p + 1] = 128 + Math.max(-1, Math.min(1, dx * 0.8)) * 127; px[p + 2] = 128 + Math.max(-1, Math.min(1, dy * 0.8)) * 127; px[p + 3] = R[o] * 255;
-    }
-    yield L;
-  }
-  return px;
-}
 let wallTex = null, making = null;
 // Gets the textures ready while a map is still downloading, a slice at a time; whoever needs them sooner finishes the job
 export function warmFacade(later = spare) {
@@ -633,7 +597,7 @@ export function warmFacade(later = spare) {
 }
 export function wallTexture(texels = null) {
   if (wallTex) return wallTex;
-  for (let r; !texels; ) { making = making || wallLayers(); r = making.next(); if (r.done) texels = r.value; }
+  texels = texels || painted('wall'); for (let r; !texels; ) { making = making || wallLayers(); r = making.next(); if (r.done) texels = r.value; }
   const t = new THREE.DataArrayTexture(texels, WT, WT, WALL_LAYERS);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
   return (wallTex = t);
