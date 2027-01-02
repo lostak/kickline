@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { betsOf, betStanding, nextBet, Bet, Bets, betCard, betsHTML, betSlip, tries, TRIES, EACH, LONG } from '../src/bets.js';
+import { betsOf, betStanding, nextBet, Bet, Bets, betCard, rowOf, betsHTML, betSlip, tries, TRIES, EACH, LONG } from '../src/bets.js';
 import { partsOfSticker, stickerSVG, paintSticker } from '../src/tourui.js';
 import { Progress, mergeProgress, joinedBets, ACHIEVEMENTS, GEAR } from '../src/progress.js';
 import { STOPS } from '../src/tour.js';
@@ -50,6 +50,10 @@ test('rolling slowly up to one who stands there takes the bet; "Not now" ends it
   for (let i = 0; i < 3; i++) B.fell([], true); assert.equal(B.on, null); assert.match(pop, /Bet again/); go(3); assert.equal(B.on, null); B.tap('again', 'venice'); assert.equal(B.on.k, 1); go(0.1, 'denver', null); assert.equal(B.on, null, 'left the park: no bet');
   have.venice = 3; B.tap('venice', ''); go(1.4); B.bank(line(...'abcde')); assert.equal(have.venice, 7); assert.match(pop, /sticker is yours/); go(30); assert.equal(B.on, null, 'nothing left to bet');
   B.page(); assert.equal((pop.match(/<button /g) || []).length, STOPS.length); assert.equal((pop.match(/class="got"/g) || []).length, 1); assert.match(betSlip('on', 'venice', 0, ''), /The locals bet you/); delete globalThis.document;
+});
+test('the row on the card: yours first, at least two you can still win, the one nearest to you next', () => {
+  const ids = STOPS.map((q) => q.id), row = (n, o = {}) => rowOf(betStanding({ ...Object.fromEntries(ids.slice(0, n).map((id) => [id, 7])), ...o }));
+  assert.deepEqual(row(0), ids.slice(0, 5)); assert.deepEqual(row(2), ids.slice(0, 5)); assert.deepEqual(row(10), [...ids.slice(7, 10), ...ids.slice(10, 12)]); assert.deepEqual(row(1, { bondi: 3 }), [ids[0], 'bondi', ...ids.slice(1, 4)]); assert.deepEqual(row(ids.length), ids.slice(-5)); assert.equal((betCard(betStanding({ venice: 7 })).match(/class="got"/g) || []).length, 1);
 });
 test('a sticker for every city, each another one, its name inside the ribbon', () => {
   const all = STOPS.map((q) => stickerSVG(q.id)); assert.equal(new Set(all).size, STOPS.length); all.forEach((s, i) => { assert.ok(s.includes(`>${STOPS[i].place.toUpperCase()}</text>`)); assert.ok(!/NaN|undefined/.test(s), STOPS[i].id); const P = partsOfSticker(STOPS[i].id); assert.ok(P.layers.length >= 5 && P.name.length * P.size * 0.72 < 82, P.name); });

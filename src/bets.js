@@ -88,10 +88,13 @@ export const tries = (n) => (n === 1 ? 'last try' : `${n} tries`);
 
 // ---- what you see of it ----
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]), dots = (m) => [0, 1, 2].map((k) => `<i class="${m >> k & 1 ? 'on' : ''}"></i>`).join('');
+// five stickers in a row: yours first, then the next ones you can win, those in gray
+const ROW = 5;
+export function rowOf(S) { const won = STOPS.filter((q) => S.full(q.id)), left = STOPS.filter((q) => !S.full(q.id)).sort((a, b) => S.n(b.id) - S.n(a.id)), k = Math.min(won.length, left.length ? ROW - 2 : ROW); return [...won.slice(won.length - k), ...left].slice(0, ROW).map((q) => q.id); }
 /** The card on the menu */
 export function betCard(S) {
   const t = S.next ? (S.won ? `${S.won} of ${S.total} bets won, ${S.stickers} of ${S.parks} stickers. Next: ${stopOf(S.next.id).place}` : 'Roll up to the skaters at a real park: they bet you three things. Win all three and the city\'s sticker is yours, for a deck of your own') : `All ${S.total} bets won. Every city's sticker is yours.`;
-  return `<h2>Locals' bets</h2><div class="meta">${esc(t)}</div><div class="row">${S.next ? `<button class="btn go" type="button" data-bet="${S.next.id}">${S.won ? 'Next bet' : 'Take a bet'}</button>` : ''}<button class="btn" type="button" data-bets>Stickers</button></div>`;
+  return `<div class="fan" aria-hidden="true">${rowOf(S).map((id) => `<i class="${S.full(id) ? 'got' : ''}">${stickerSVG(id)}</i>`).join('')}</div><h2>Locals' bets</h2><div class="meta">${esc(t)}</div><div class="row">${S.next ? `<button class="btn go" type="button" data-bet="${S.next.id}">${S.won ? 'Next bet' : 'Take a bet'}</button>` : ''}<button class="btn" type="button" data-bets>Stickers</button></div>`;
 }
 /** The page with every city's sticker. nameOf(id): the park's name */
 export function betsHTML(S, nameOf = () => '') {
@@ -106,7 +109,7 @@ export function betSlip(what, id, k, who, mask = 0) {
 }
 
 const CSS = `.stk{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;margin:10px 0}.stk button{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;padding:10px 6px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);text-align:center}.stk button:focus-visible{background:rgba(255,255,255,.1)}
-.stk svg{width:92px;height:92px;filter:grayscale(1) brightness(.62);opacity:.5}.stk .got svg{filter:drop-shadow(0 3px 5px rgba(0,0,0,.5));opacity:1}.stk b{font-size:14px;line-height:1.2}.stk small{color:var(--dim);font-size:13px;line-height:1.25}.stk .got small{color:var(--lime)}.dots{display:flex;gap:5px;padding:2px 0}.dots i{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--dim)}.dots .on{background:var(--lime);border-color:var(--lime)}#stampPop svg.stick{width:80px;height:74px;flex:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}`;
+.stk svg{width:92px;height:92px;filter:grayscale(1) brightness(.62);opacity:.5}.stk .got svg{filter:drop-shadow(0 3px 5px rgba(0,0,0,.5));opacity:1}.stk b{font-size:14px;line-height:1.2}.stk small{color:var(--dim);font-size:13px;line-height:1.25}.stk .got small{color:var(--lime)}.dots{display:flex;gap:5px;padding:2px 0}.dots i{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--dim)}.dots .on{background:var(--lime);border-color:var(--lime)}.fan{display:flex;justify-content:center;margin:0 0 8px;padding:0 10px}.fan i{flex:0 1 84px;min-width:0;margin:0 -7px}.fan i:nth-child(odd){transform:rotate(-7deg)}.fan i:nth-child(even){transform:translateY(5px) rotate(6deg)}.fan svg{display:block;width:100%;height:auto;filter:grayscale(1) brightness(.75) drop-shadow(0 2px 3px rgba(0,0,0,.5))}.fan .got svg{filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}#stampPop svg.stick{width:80px;height:74px;flex:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}`;
 export const NEAR = 4.6, SLOW = 3.2, STAY = 0.45, AGAIN = 20;
 /** The bets of this device's rider. h: what main.js lends: { have(): progress's bets, win(id, k), pop(html), say(text), line(), page(html), nameOf(id), go(id), deck() } */
 export class Bets {
