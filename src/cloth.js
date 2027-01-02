@@ -105,7 +105,7 @@ vec3 kWeave( float i, vec3 p, float w, vec3 col, inout float h ) {
 		float y = p.y, rib = i < 2.5 ? 0.0 : i < 4.5 ? 1.0 - smoothstep( -0.236, -0.232, y ) : ( 1.0 - smoothstep( 0.056, 0.061, y ) ), a = u / r;
 		float fuzz = ( kSpeck( vec2( u, y ) * 320.0 ) * 0.55 + kSpeck( vec2( u + y, y - u ) * 120.0 ) * 0.45 - 0.5 ); col *= 1.0 + 0.2 * fuzz * kFine( w, 0.006 ); h += 0.0006 * fuzz * kFine( w, 0.004 ) * ( 1.0 - rib );
 		float n = i < 4.5 ? 30.0 : 92.0, wave = sin( a * n ); h += rib * 0.0009 * wave * kFine( w, 6.2832 * r / n ); col *= 1.0 + rib * ( 0.13 * wave * kFine( w, 6.2832 * r / n ) - 0.07 );
-		float seam = i < 2.5 ? kLine( y - 0.012, 0.0012, w ) : i < 4.5 ? kLine( y + 0.234, 0.001, w ) : max( kLine( y - 0.0615, 0.001, w ), kLine( c * r + 0.004, 0.0012, w ) * step( y, 0.4 ) ); h -= 0.0012 * seam; col *= 1.0 - 0.28 * seam;
+		float seam = i < 2.5 ? 0.0 : i < 4.5 ? kLine( y + 0.234, 0.001, w ) : max( kLine( y - 0.0615, 0.001, w ), kLine( c * r + 0.004, 0.0012, w ) * step( y, 0.4 ) ); h -= 0.0012 * seam; col *= 1.0 - 0.28 * seam;
 	} else if ( i < 11.5 ) {                       // a knitted hat
 		float a = atan( p.z, p.x ), wave = sin( a * 52.0 ), f = kFine( w, 6.2832 * r / 52.0 ); h += 0.0016 * wave * f; col *= 1.0 + 0.16 * wave * f + 0.14 * ( kSpeck( vec2( a * 52.0, p.y * 420.0 ) ) - 0.5 ) * kFine( w, 0.004 );
 	} else if ( i < 12.5 ) {                       // a cap of six panels

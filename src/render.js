@@ -3914,6 +3914,17 @@ export function buildSkater(look = {}) {
     arm.userData = { elbow, hand, side: z };
     torso.add(arm); arms.push(arm);
   }
+  // Nothing of a body is stiff: at the knee, the elbow, the shoulder and the hip the cloth goes round the bend (fuse.js), and the back is a spine: the
+  // hoodie's hem goes with the hips, which turn and lean a third as far as the chest, and what is between winds from the one to the other
+  const PELVIS = 0.35, step = THREE.MathUtils.smoothstep, hips = (q) => q.identity().slerp(torso.quaternion, PELVIS), against = (q, a) => q.copy(a).invert(), qHip = new THREE.Quaternion();
+  const past = (at, dir, span, turn) => ({ at, turn, w: (y) => step((y - at) * dir, -span, span) });      // (half at the joint itself)
+  for (let i = 0; i < 2; i++) {
+    const { hip, knee } = legs[i], A = arms[i], { elbow } = A.userData, soft = (o, list) => { o.children.find((m) => m.isMesh).userData.soft = list; };
+    soft(hip, [past(-THIGH, -1, 0.1, (q) => q.copy(knee.quaternion)), past(0, 1, 0.08, (q) => against(q, hip.quaternion).multiply(hips(qHip)))]); soft(knee, [past(0, 1, 0.1, (q) => against(q, knee.quaternion))]);
+    soft(A, [past(-0.3, -1, 0.075, (q) => q.copy(elbow.quaternion)), past(0, 1, 0.07, (q) => against(q, A.quaternion))]); soft(elbow, [past(0, 1, 0.075, (q) => against(q, elbow.quaternion))]);
+  }
+  body.children.find((m) => m.isMesh).userData.soft = [{ at: 0, turn: hips, w: (y) => step(y, -0.1, 0.02) }];
+  torso.children.find((m) => m.isMesh).userData.soft = [{ at: 0, turn: (q) => against(q, torso.quaternion).multiply(hips(qHip)), w: (y) => 1 - step(y, 0.03, 0.42) }];
   // How the board sits on the rail for each grind: pitch (+ = nose down), yaw, roll, and where
   // along the deck (dz) and how far below the rail top (dy) the contact point is.
   const POSE = {
@@ -3953,6 +3964,7 @@ export function buildSkater(look = {}) {
   let slam = null, slamB = 0, wheelA = 0, wheelW = 0, wallW = 0;
   const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0), wallAt = new THREE.Vector3(0, 0, 1), Y_NEG = new THREE.Vector3(0, -1, 0);
   const vSlam = new THREE.Vector3();
+  let openW = 0; const OPEN = 0.42;                            // rad: how far the chest is open to the way you go
   let bertW = 0, coffW = 0, hipY = 0, bailT = 0, pushW = 0, windW = 0, boneW = 0, wpW = 0, towW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
   let headA = 0, headV = 0, lookDown = 0; const eHead = new THREE.Euler();    // the head's turn on the neck
@@ -4130,6 +4142,8 @@ export function buildSkater(look = {}) {
     torso.rotation.x = 0.18 * pw * mir;
     torso.rotation.y = -0.45 * pw * mir + spinL;
     torso.rotation.z = (-0.15 - c * 0.35) * (1 - pw) - 0.08 * pw;
+    // rolling, the chest opens toward where you go while the feet and hips stand across; not with a hand on the board or the lip, and not sideways on a rail
+    { const sideways = s.grind && /slide|Darkslide|Primo/i.test(s.grind.name || ''), on = s.walk || s.bail > 0 || s.grab || s.lip || s.powerslide || s.wallride || sideways || s.tow || s.coffin ? 0 : s.flip ? 0.35 : Math.min(1, Math.hypot(s.vel.x, s.vel.z) / 2); openW += (on - openW) * Math.min(1, dt * 7); torso.rotation.y -= OPEN * openW * mir * (1 - pw); }
     // tucked on a hill: chest down on the front knee, turned to look where you are going
     windW += ((s.tuck && s.grounded ? 1 : 0) - windW) * Math.min(1, dt * 6); if (windW > 0.01) { torso.rotation.z -= 0.62 * windW; torso.rotation.y -= 0.7 * windW * mir; }
     if (cw > 0) { torso.rotation.z += (-0.3 - torso.rotation.z) * cw; torso.rotation.y *= 1 - cw; torso.rotation.x *= 1 - cw; }
@@ -4168,7 +4182,7 @@ export function buildSkater(look = {}) {
     turnR += ((s.grounded && !s.grind && dt > 0 ? Math.max(-3, Math.min(3, dy / dt)) : 0) - turnR) * Math.min(1, dt * 6);
     const hv = Math.hypot(s.vel.x, s.vel.z), spd = Math.min(1, hv / 9);
     // [x: swing out along the board (tail arm +, nose arm -), y: twist, z: forward(+) / back(-), elbow bend]
-    const T = [[0.62 + 0.18 * spd, 0, 0.22, 0.55], [-(0.62 + 0.18 * spd), 0, 0.22, 0.55]];
+    const wide = 0.46 + 0.34 * spd, T = [[wide, 0, 0.22, 0.55], [-wide, 0, 0.22, 0.55]];      // (the faster, the wider)
     const tm = Math.sin(s.time * 2.1) * 0.06 * (0.3 + spd);                  // a little life while rolling
     T[0][2] += tm; T[1][2] -= tm;
     // carving: arms counter the turn, the outside arm rides higher

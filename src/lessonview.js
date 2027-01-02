@@ -3,6 +3,7 @@
 // physics; this only plays the film: slower while it matters, held, dragged back and forth, and looked at from any side.
 // Made and fetched the first time somebody asks (main.js). tests/browser/lessons.smoke.mjs.
 import * as THREE from '../vendor/three.module.min.js';
+import { fuse } from './fuse.js';
 import './cloth.js';
 import { buildSkater } from './render.js';
 import { film, lessons, heldAt, saidAt, rowsOf, slowAt, STAGES, lineOf } from './lessons.js';
@@ -78,7 +79,7 @@ export class LessonRoom {
       const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true }); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.15; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
       const S = this.scene = new THREE.Scene(); S.background = new THREE.Color(C.back); S.fog = new THREE.Fog(C.back, 11, 30); this.camera = new THREE.PerspectiveCamera(39, 1, 0.1, 60); S.add(new THREE.HemisphereLight('#cfd6ff', '#4a3f52', 1.5));
       const sun = this.sun = new THREE.DirectionalLight('#fff0dc', 2.6); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 16 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02; S.add(sun, sun.target);
-      this.sk = buildSkater({ fine: true }); this.sk.setGear(this.h.look()); this.sk.root.traverse((o) => { if (o.isMesh) o.castShadow = true; }); S.add(this.sk.root); this.place = null;
+      this.sk = buildSkater({ fine: true }); this.sk.setGear(this.h.look()); this.sk.root.traverse((o) => { if (o.isMesh) o.castShadow = true; }); fuse(this.sk.root); S.add(this.sk.root); this.place = null;
     } catch { this.renderer = null; this.pic.classList.add('hide'); }       // (no second picture to be had: the keys and the words say it alone)
   }
   /** The thing it is done on, and the line the board will take through the air */
