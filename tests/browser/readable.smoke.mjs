@@ -78,7 +78,7 @@ try {
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${view.replace(/\W+/g, '-')}-custom.png` }), await page.evaluate(() => document.querySelector('[data-gfx=shadows]').scrollIntoView()), await page.screenshot({ path: `${process.env.SHOTS}/${view.replace(/\W+/g, '-')}-custom2.png` });
     // a skater's name is never broken in the middle, also with letters twice as big
     for (const big of [1, 2]) {
-      const nm = await page.evaluate(async (big) => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById('mProf').click();
+      const nm = await page.evaluate(async (big) => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.querySelector('#profBody').replaceChildren(); document.getElementById('mProf').click(); while (!document.querySelector('#profBody h2')) await new Promise((r) => setTimeout(r, 20));      // (its page is fetched when it is first asked for)
         const { wholeName } = await import('./src/profilepage.js'), st = document.createElement('style'), h = document.querySelector('#profBody h2'); h.textContent = 'LedgeWolf66';
         if (big > 1) st.textContent = '.pf-hero h2{font-size:48px}'; document.body.append(st); wholeName(h);
         const r = document.createRange(); r.selectNodeContents(h); const nm = { lines: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size, px: parseFloat(getComputedStyle(h).fontSize), long: h.classList.contains('long') }; st.remove(); return nm; }, big);
