@@ -103,11 +103,11 @@ vec3 kWeave( float i, vec3 p, float w, vec3 col, inout float h ) {
 		}
 	} else if ( i < 5.5 ) {                        // fleece
 		float y = p.y, rib = i < 2.5 ? 0.0 : i < 4.5 ? 1.0 - smoothstep( -0.236, -0.232, y ) : ( 1.0 - smoothstep( 0.056, 0.061, y ) ), a = u / r;
-		float fuzz = ( kSpeck( vec2( u, y ) * 320.0 ) * 0.55 + kSpeck( vec2( u + y, y - u ) * 120.0 ) * 0.45 - 0.5 ); col *= 1.0 + 0.2 * fuzz * kFine( w, 0.006 ); h += 0.0006 * fuzz * kFine( w, 0.004 ) * ( 1.0 - rib );
-		float n = i < 4.5 ? 30.0 : 92.0, wave = sin( a * n ); h += rib * 0.0009 * wave * kFine( w, 6.2832 * r / n ); col *= 1.0 + rib * ( 0.13 * wave * kFine( w, 6.2832 * r / n ) - 0.07 );
+		float fuzz = ( kSpeck( vec2( u, y ) * 320.0 ) * 0.55 + kSpeck( vec2( u + y, y - u ) * 120.0 ) * 0.45 - 0.5 ); col *= 1.0 + 0.2 * fuzz * kFine( w, 0.006 ); h += 0.0006 * fuzz * kFine( w * 2.0, 0.006 ) * ( 1.0 - rib );
+		float n = i < 4.5 ? 30.0 : 92.0, wave = sin( a * n ); h += rib * 0.0009 * wave * kFine( w * 2.0, 6.2832 * r / n ); col *= 1.0 + rib * ( 0.13 * wave * kFine( w, 6.2832 * r / n ) - 0.07 );
 		float seam = i < 2.5 ? 0.0 : i < 4.5 ? kLine( y + 0.234, 0.001, w ) : max( kLine( y - 0.0615, 0.001, w ), kLine( c * r + 0.004, 0.0012, w ) * step( y, 0.4 ) ); h -= 0.0012 * seam; col *= 1.0 - 0.28 * seam;
 	} else if ( i < 11.5 ) {                       // a knitted hat
-		float a = atan( p.z, p.x ), wave = sin( a * 52.0 ), f = kFine( w, 6.2832 * r / 52.0 ); h += 0.0016 * wave * f; col *= 1.0 + 0.16 * wave * f + 0.14 * ( kSpeck( vec2( a * 52.0, p.y * 420.0 ) ) - 0.5 ) * kFine( w, 0.004 );
+		float a = atan( p.z, p.x ), wave = sin( a * 52.0 ), f = kFine( w, 6.2832 * r / 52.0 ); h += 0.0016 * wave * kFine( w * 2.0, 6.2832 * r / 52.0 ); col *= 1.0 + 0.16 * wave * f + 0.14 * ( kSpeck( vec2( a * 52.0, p.y * 420.0 ) ) - 0.5 ) * kFine( w, 0.004 );
 	} else if ( i < 12.5 ) {                       // a cap of six panels
 		float a = abs( fract( atan( p.z, p.x ) * 0.95493 ) - 0.5 ), d = ( 0.5 - a ) * r * 1.0472, on = step( 0.05, p.y ); h -= 0.001 * on * kLine( d, 0.0008, w ); col *= 1.0 - 0.2 * on * kLine( d, 0.0008, w ) - 0.12 * on * kLine( d - 0.004, 0.0005, w ) * kFine( w, 0.006 );
 	} else {                                       // a shoe: toe cap, side, heel

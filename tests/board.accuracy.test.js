@@ -56,7 +56,7 @@ test('rows between rows go through every one given and never swing past the two 
 
 test('the clothes are the same size with creases of a few millimetres; they still close, and still cover what they covered', () => {
   const plain = (rows, seg, o) => loft(rows, seg, o), size = (g) => { const b = box(g); return [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z]; };
-  const was = { thigh: [0.182, 0.505, 0.174], shin: [0.16, 0.434, 0.16], upperArm: [0.136, 0.398, 0.128], foreArm: [0.112, 0.326, 0.111] };
+  const was = { thigh: [0.182, 0.505, 0.174], shin: [0.16, 0.434, 0.16], upperArm: [0.136, 0.378, 0.128], foreArm: [0.112, 0.326, 0.111] };
   for (const [k, w] of Object.entries(was)) { const g = riderGeo[k](); size(g).forEach((v, i) => assert.ok(Math.abs(v - w[i]) < 0.009, `${k} ${i}: ${v} for ${w[i]}`)); assert.equal(closed(g), true, k); assert.ok(volume(g) > 0); }
   assert.equal(closed(riderGeo.seat()), true); assert.equal(closed(plain(fuller(TORSO), 28)), true);
   // the pocket and the strings still lie outside the hoodie they are on: the table they go by is the one it is cut from

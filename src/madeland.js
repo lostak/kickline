@@ -4,7 +4,7 @@
 // Worked out in small bits once you are in, the same on every phone. tests/madeland.accuracy.test.js.
 import { rain } from './erosion.js';
 import { makeGrid } from './geo.js';
-import { MESAS } from './desertview.js';
+import { MESAS } from './landlook.js';
 
 const cell = (i, j, s) => { let t = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(s, 1442695041)) | 0; t = Math.imul(t ^ (t >>> 13), 1274126177); return ((t ^ (t >>> 16)) >>> 0) / 4294967296; };
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };

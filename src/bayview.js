@@ -1,10 +1,11 @@
 // What stands around Fogline Heights (hilltown.js) past the streets: the steps between the blocks, a hanging bridge over
 // the mouth of the bay, a lighthouse on the far shore whose light goes round at night, sails on the water and a bank of fog coming in under the bridge. All
-// of it is only looked at, never ridden on, and it is a handful of draw calls. bridgePlan and stepTreads are pure
+// of it is only looked at, never ridden on, and it is a handful of draw calls. bridgePlan and stepTreads (landlook.js) are pure
 // (tests/hilltown.accuracy.test.js).
 import * as THREE from '../vendor/three.module.min.js';
 import { drawSoarers } from './birdview.js';
 import { SOAR } from './soar.js';
+import { stepTreads } from './landlook.js';
 import { matter } from './matter.js';
 
 export const BRIDGE = { x: -455, z0: 205, z1: 690, deck: 38, wide: 15, thick: 3.4, towers: [0.27, 0.73], tall: 108, sag: 58, hang: 11, colour: 0x4f9a8b };   // m, up from the water
@@ -27,17 +28,6 @@ export function bridgePlan(B = BRIDGE) {
     for (let z = B.z0 + B.hang; z < B.z1 - 2; z += B.hang) { const y = cable((z - B.z0) / L); if (y > B.deck + 2 && !B.towers.some((t) => Math.abs(at(t) - z) < 4)) boxes.push({ x, y: (y + B.deck) / 2, z, w: 0.3, h: y - B.deck, d: 0.3 }); }
   }
   return { boxes, cable };
-}
-
-export const TREAD = { rise: 0.15, least: 0.42 };
-/** The treads of a flight down the line pts ([{ x, z }]), width wide: [{ x, z, y, d }], y the top, d how deep, on ground(x, z) */
-export function stepTreads(pts, ground) {
-  const out = [];
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i], l = Math.hypot(b.x - a.x, b.z - a.z), ux = (b.x - a.x) / l, uz = (b.z - a.z) / l, at = (u) => ground(a.x + ux * u, a.z + uz * u);
-    for (let u = 0; u < l - 0.05;) { let d = TREAD.least; const y0 = at(u); while (d < 2.4 && Math.abs(at(Math.min(l, u + d)) - y0) < TREAD.rise) d += 0.1; d = Math.min(d, l - u); out.push({ x: a.x + ux * (u + d / 2), z: a.z + uz * (u + d / 2), y: at(u + d / 2), d, yaw: Math.atan2(ux, uz) }); u += d; }
-  }
-  return out;
 }
 
 const boxesOf = (list, mat, name) => {

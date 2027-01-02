@@ -9,7 +9,6 @@ import { LIFT, TrafficView, UNDER, underCar } from './trafficview.js';
 import { HEADS } from './headlights.js';
 import { mixNow, pictureOf, tier } from './graphics.js';
 import { SQUARES, bankMesh, hasBank } from './shorebank.js';
-import { BirdView, Perched } from './birdview.js';
 import { PeopleView } from './peopleview.js';
 import { BACK } from './backstreets.js';
 import { BikeView } from './bikeview.js';
@@ -76,7 +75,7 @@ import { Post, UPSCALE } from './post.js';
 import { lightRows, shineRows } from './ao.js';
 import { TOWN_EDGE, edgeFrom, hillsMesh, horizon, landOf, layHills } from './hills.js';
 import { landSpec, madeLand, lieOf } from './madeland.js';
-import { BANDS } from './desertview.js';
+import { BANDS, stepTreads } from './landlook.js';
 import { SHELTER, shelter, shine } from './shelter.js';
 import { realSky, skyVector } from './sun.js';
 import { inkOf, sectionTrim, sectionWalls, sectionsOf } from './blockfronts.js';
@@ -91,9 +90,7 @@ import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing, streetNear } from './dressing.js';
 import { piecesGeometry, Ghost } from './pieceview.js';
-import { drawBay, stepTreads } from './bayview.js';
 const STAIR_PATH = 1.2;      // m: a tread deeper than this is no step any more
-import { drawDesert } from './desertview.js';
 import { lightFor } from './maplight.js';
 import { CLOCK, trainClock } from './trains.js';
 import { gateAt } from './trainlines.js';
@@ -119,6 +116,7 @@ import { Brackets, bracketGroup } from './brackets.js';
 import { powerPoles, powerLines, perchRows } from './powerlines.js';
 import { poleShape, wiresOf, wireMesh } from './powerview.js';
 import { afterSun, lightThrough, skin } from './sss.js';
+import { GRAB, grabPose } from './grabs.js';
 import { newBends, PIECE, plainInto, WOVEN, wornBy } from './outfit.js';
 import { plainShadows } from './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
@@ -1654,10 +1652,9 @@ export class Scene3D {
   // the neighbourhood loaded after the level: swap out the stand-in skyline and widen the ground ring
   // what is to be seen from a made place (made.js): its bay and the bridge over it
   buildView(level) {
-    if (level.geo.view === 'none') return; if (level.geo.view === 'ward') { this.view = level.geo.drawView(this.L, this.world, level.geo.ward, { low: tier(this.settings, 'hills') === 'low' }); return; } if (level.geo.view === 'desert') { this.view = drawDesert(this.L, this.world, level.geo, tier(this.settings, 'hills') === 'low'); return; }
-    const W = level.geo.surround.water, sea = W ? W.level(0, W.half * 0.3) ?? 0 : 0;
-    this.view = drawBay(this.L, this.world, { sea, steps: level.geo.steps || [] });
-    if (this.farRing) this.farRing.position.y = sea - 0.6;
+    if (level.geo.view === 'none') return; const W = level.geo.surround.water, sea = W ? W.level(0, W.half * 0.3) ?? 0 : 0;
+    this.view = level.geo.drawView(this.L, this.world, level.geo, { low: tier(this.settings, 'hills') === 'low', sea });      // (each town brings its own)
+    if (W && this.farRing) this.farRing.position.y = sea - 0.6;
   }
 
   // the waves go on while you see any water; and once the place stands, the map that its rays are followed over is drawn, a little a frame (watertrace.js; not on Low)
@@ -2401,9 +2398,14 @@ export class Scene3D {
   // The lacy shadows of trees in leaf (leafShadow): a shader of their own, so they come after the first picture, all at once
   laceTrees() { this.laceDue = false; this.laced = true; for (const o of treesIn(this.L)) { const k = o.material.userData.foliage.kind; if (o.name === 'crowns' && o.castShadow && (k === 'broad' || k === 'pine')) o.customDepthMaterial = leafShadow(k); } if (this.shadowCache) this.shadowCache.slide(); }
   // Pigeons (birds.js, birdview.js). Their program is made once you are in, and they show when it is ready
-  setBirds(max) {
-    if (this.birds) { this.L.remove(this.birds.root); this.birds.dispose(); this.birds = null; } if (!max) return;
+  async setBirds(max) {
+    const n = (this.birdsN = (this.birdsN || 0) + 1), L0 = this.L;
+    if (this.birds) { this.L.remove(this.birds.root); this.birds.dispose(); this.birds = null; } if (!max) return; const { BirdView } = await import('./birdview.js'); if (this.birdsN !== n || this.L !== L0) return;      // (fetched once you are in: birds are never the first thing you see)
     const v = this.birds = new BirdView(max), L = this.L; keepsSnow(v.root, SNOW.on.none); lampAll(v.root); L.add(v.root); this.compileLate(v.meshes).then(() => { v.ready = true; });
+  }
+  // the power lines, and the birds that sit on them
+  async hangWires(W) {
+    const L = this.L, m = wireMesh(W, tier(this.settings, 'street') === 'low' ? 4 : 6), rows = perchRows(W), v = rows.length ? new (await import('./birdview.js')).Perched(rows) : null, all = v ? [m, v.mesh] : [m]; if (v) lampAll(v.mesh); if (L && this.L === L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } });
   }
   groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => { const h = this.world.height(x, z), S = this.world.skin; return S ? h + S.over(x, z, h) : h; }, (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
   drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
@@ -3592,7 +3594,7 @@ export class Scene3D {
     this.tendClouds(); this.tendSky(); this.tendBounce();
     if (this.skins && this.skins.length && !(this.opening || (this.townSteps && this.townSteps.length))) this.tendSkin();
     if (typeof this.wires === 'function') { if (!(this.opening || (this.townSteps && this.townSteps.length))) this.wires = this.wires(); }      // (two frames for it)
-    else if (this.wires) { const L = this.L, W = this.wires, m = wireMesh(W, tier(this.settings, 'street') === 'low' ? 4 : 6), rows = perchRows(W), v = rows.length ? new Perched(rows) : null, all = v ? [m, v.mesh] : [m]; this.wires = null; if (v) lampAll(v.mesh); if (L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } }); }
+    else if (this.wires) { const W = this.wires; this.wires = null; this.hangWires(W); }
     if (!this.weaving && !this.opening && !(this.townSteps && this.townSteps.length)) this.weaveLate();
     if (this.signsLate && !(this.opening || (this.townSteps && this.townSteps.length))) { const m = this.signsLate, L = this.L; this.signsLate = null; lampAll(m); this.compileLate([m]).then(() => { if (L && this.L === L) L.add(m); }); }
     if (this.perched) this.perched.update(this.camera.position.x, this.camera.position.z);
@@ -3964,6 +3966,7 @@ export function buildSkater(look = {}) {
   let slam = null, slamB = 0, wheelA = 0, wheelW = 0, wallW = 0;
   const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0), wallAt = new THREE.Vector3(0, 0, 1), Y_NEG = new THREE.Vector3(0, -1, 0);
   const vSlam = new THREE.Vector3();
+  let grabK = 0, grabG = grabPose('Indy');                      // grabs.js: how far into one, and which
   let openW = 0; const OPEN = 0.42;                            // rad: how far the chest is open to the way you go
   let bertW = 0, coffW = 0, hipY = 0, bailT = 0, pushW = 0, windW = 0, boneW = 0, wpW = 0, towW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
@@ -4143,7 +4146,11 @@ export function buildSkater(look = {}) {
     torso.rotation.y = -0.45 * pw * mir + spinL;
     torso.rotation.z = (-0.15 - c * 0.35) * (1 - pw) - 0.08 * pw;
     // rolling, the chest opens toward where you go while the feet and hips stand across; not with a hand on the board or the lip, and not sideways on a rail
-    { const sideways = s.grind && /slide|Darkslide|Primo/i.test(s.grind.name || ''), on = s.walk || s.bail > 0 || s.grab || s.lip || s.powerslide || s.wallride || sideways || s.tow || s.coffin ? 0 : s.flip ? 0.35 : Math.min(1, Math.hypot(s.vel.x, s.vel.z) / 2); openW += (on - openW) * Math.min(1, dt * 7); torso.rotation.y -= OPEN * openW * mir * (1 - pw); }
+    { const sideways = s.grind && /slide|Darkslide|Primo/i.test(s.grind.name || ''), on = s.walk || s.bail > 0 || s.grab || s.lip || s.powerslide || s.wallride || sideways || s.tow || s.coffin ? 0 : (s.flip ? 0.35 : Math.min(1, Math.hypot(s.vel.x, s.vel.z) / 2)) * (1 - Math.min(1, Math.abs(spinL) / 0.3));      // (in a spin they lead it)
+      openW += (on - openW) * Math.min(1, dt * 7); torso.rotation.y -= OPEN * openW * mir * (1 - pw); }
+    // a grab: you fold down to the board, and it comes up to you
+    if (s.grab && !(s.bail > 0)) grabG = grabPose(s.grab.name); grabK = Math.max(0, Math.min(1, grabK + (s.grab && !(s.bail > 0) ? GRAB.IN : -GRAB.OUT) * dt)); const gw = grabK * grabK * (3 - 2 * grabK);
+    if (gw > 0) { const R = torso.rotation, [a, b, c] = grabG.torso; R.set(R.x + (a - R.x) * gw, R.y + (b - R.y) * gw, R.z + (c - R.z) * gw); }
     // tucked on a hill: chest down on the front knee, turned to look where you are going
     windW += ((s.tuck && s.grounded ? 1 : 0) - windW) * Math.min(1, dt * 6); if (windW > 0.01) { torso.rotation.z -= 0.62 * windW; torso.rotation.y -= 0.7 * windW * mir; }
     if (cw > 0) { torso.rotation.z += (-0.3 - torso.rotation.z) * cw; torso.rotation.y *= 1 - cw; torso.rotation.x *= 1 - cw; }
@@ -4212,13 +4219,7 @@ export function buildSkater(look = {}) {
       T[k] = down; T[1 - k] = plantN === 'Ho-Ho' ? [0, 0, 3.05, 0.04] : [0, 0, 0.1, 0.05];
     }
     if (s.grab) {
-      // which hand grabs where, and how the board is tweaked
-      const nm = s.grab.name || '';
-      if (/Christ/.test(nm)) { T[0] = [0, 0, -2.4, 0.05]; T[1] = [0, 0, 2.4, 0.05]; }
-      else if (/Indy|Stalefish/.test(nm)) { T[1] = [/Stale/.test(nm) ? -0.6 : 0.3, 0, 1.7, 0.15]; T[0] = [0.6, 0, -0.9, 0.5]; }
-      else if (/Method/.test(nm)) { T[0] = [0.4, 0, -1.5, 0.15]; T[1] = [-0.6, 0, 1.2, 0.5]; board.rotation.z += 0.45; board.rotation.x += -0.2; }
-      else if (/Japan/.test(nm)) { T[0] = [-0.5, 0, -1.7, 0.15]; T[1] = [-0.6, 0, 1.0, 0.5]; board.rotation.x += 0.35; }
-      else { T[0] = [0.3, 0, -1.65, 0.15]; T[1] = [-0.6, 0, 1.0, 0.5]; }            // Melon and friends
+      T[1 - grabG.hand] = grabG.free; T[grabG.hand] = grabG.off ? [grabG.hand ? -1.5 : 1.5, 0, 0.05, 0.03] : [grabG.hand ? -0.1 : 0.1, 0, 0.5, 0.2];      // (and the other one on the board: reachFor)
     }
     if (bailT > 0) { const fl = Math.sin(s.time * 9) * 0.5; T[0] = [1.4 + fl, 0, 1.2, 0.3]; T[1] = [-1.4 - fl, 0, 1.0, 0.3]; }
     if (s.walk) {
@@ -4308,7 +4309,12 @@ export function buildSkater(look = {}) {
       qa.setFromRotationMatrix(mArm.makeBasis(vT.set(0, 1, 0), vD.set(0, 0, -mir), vP.set(-mir, 0, 0))); body.quaternion.slerp(qa, cw);
       vHold.set(0, DECK + 0.13 + 0.5 * Math.sin(Math.PI * cw) * 0.5, 0.06 * mir); const hipAt = vK.set(0, 0.86, 0).add(body.position).lerp(vHold, cw); body.position.copy(hipAt).sub(vS.set(0, 0.86, 0).applyQuaternion(body.quaternion));
     }
+    if (gw > 0) {
+      const G = grabG, [hx, hy, hz] = G.hip, B = body.position; B.x += (hx - B.x) * gw; B.y += (hy - 0.86 - B.y) * gw; B.z += (hz - B.z) * gw; qz.setFromEuler(eUp.set(...G.turn));
+      if (G.hold) { board.position.lerp(vHold.set(...G.hold), gw); board.quaternion.slerp(qz, gw); } else { const k = 1 + 0.06 * Math.sin(s.time * 3.1); board.position.addScaledVector(vHold.set(...G.board), gw); board.quaternion.multiply(qa.identity().slerp(qz, gw * k)); }
+    }
     board.updateMatrix(); body.updateMatrix(); bodyInv.copy(body.matrix).invert();
+    if (gw > 0) reachFor(grabG.hand, vHold.set(...grabG.at).applyMatrix4(board.matrix), grabG.hold ? Math.max(0, gw * 2.4 - 1.4) : gw);
     if (bw > 0) reachFor(mir > 0 ? 1 : 0, vT.set(0.2 * (ps ? ps.side : 1), 0.04, 0.84 * mir), bw);
     if (cw > 0) for (let i = 0; i < 2; i++) reachFor(i, vT.set((i ? 0.11 : -0.11) * mir, DECK + 0.36 + i * 0.05, -0.3 * mir), cw);       // arms crossed on your chest, like it says
     if (flatOn && fl.up > 1e-3) for (let i = 0; i < 2; i++) reachFor(i, vHold.set(0.03, DECK + 0.03, i ? 0.24 : -0.24).applyMatrix4(board.matrix), Math.min(1, fl.up * 3.5));
@@ -4332,6 +4338,7 @@ export function buildSkater(look = {}) {
         if (fl.w[i] > 1e-3) f.lerp(fl.at[i], fl.w[i]);
         if (upW > 1e-3) f.lerp(tmp.set(i ? 0.16 : -0.02, 0.1, L.z * 1.7).applyMatrix4(body.matrix), Math.min(1, upW * 3));     // (up there with you, one a little ahead of the other)
       }
+      if (gw > 0 && grabG.off) f.lerp(tmp.set(grabG.off[0], grabG.off[1], (i ? 1 : -1) * grabG.off[2]).applyMatrix4(body.matrix), gw);      // (legs straight down, the board is in your hand)
       if (cw > 0) f.lerp(tmp.set(i ? 0.05 : -0.05, DECK + 0.1 + (i ? 0.07 : 0), 0.8 * mir), cw);              // legs out in front, one over the other
       if (bailT > 0) { tmp.set(0.2, 0.1, L.z * 2).applyMatrix4(body.matrix); f.lerp(tmp, bailT); }
       f.y += ANKLE;
@@ -4366,6 +4373,7 @@ export function buildSkater(look = {}) {
       const L = legs[i], back = i === pushLeg;
       poleF.copy(POLE_FWD); poleF.z *= mir;
       pole.copy(POLE_SIDE).lerp(poleF, pw * (back ? 1 : 0.6));
+      if (gw > 0) pole.lerp(poleF.set(grabG.knees[0], grabG.knees[1], (i ? 1 : -1) * grabG.knees[2]), gw);
       if (walkW > 1e-3) pole.lerp(poleF.set(0, 0.1, 1), walkW);           // on foot the knees bend the way you face, walking backward too
       solveLeg(L, footT[i], pole);
       L.foot.position.copy(footT[i]); L.foot.position.y -= ANKLE;
@@ -4375,6 +4383,7 @@ export function buildSkater(look = {}) {
       qa.setFromEuler(L.foot.rotation);
       if (cw > 0.01) qa.slerp(qz.setFromEuler(eUp.set(-1.35 * mir, mir > 0 ? 0 : Math.PI, 0)), cw);              // toes up
       if (upW > 1e-3) qa.premultiply(qz.identity().slerp(body.quaternion, Math.min(1, upW * 2.5)));
+      else if (gw > 0.5 && grabG.off) { /* nothing under them */ }
       else if (flatOn && fl.w[i] > 0.5) { /* off the deck: the sole stays level */ }
       else if (onBoard && !(back && (pushing || wpW > 0.4)) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
       if (back && wpW > 0.4) qa.setFromUnitVectors(Y_NEG, wallAt);        // sole flat on the wall

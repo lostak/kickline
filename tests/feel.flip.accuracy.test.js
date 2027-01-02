@@ -71,13 +71,13 @@ test('shoulders lead air spins: 0.07 rad per rad/s, capped at 0.45', () => {
   near(spinLeadFor(2), 0.14, 1e-12);
   assert.equal(spinLeadFor(6.6), 0.45);
   assert.equal(spinLeadFor(-9), -0.45);
-  const { sk, s } = rider();
+  const { sk, s } = rider(); for (let i = 0; i < 60; i++) frame(sk, s); const rolling = sk.parts.torso.rotation.y; near(rolling, -0.42, 0.01, 'rolling, the chest is open to where you go');
   s.grounded = false; s.air = { t: 0.2, popped: true, flips: [], grabs: [], spin: 0, startY: 0, maxY: 0 };
   for (let i = 0; i < 20; i++) { s.yaw += 6.6 * DT; frame(sk, s); }
   assert.ok(sk.parts.torso.rotation.y > 0.4, `torso ahead by ${sk.parts.torso.rotation.y}`);
   s.grounded = true; s.air = null;
   for (let i = 0; i < 40; i++) frame(sk, s);
-  near(sk.parts.torso.rotation.y, 0, 0.01, 'square again after landing');
+  near(sk.parts.torso.rotation.y, rolling, 0.01, 'as before again after landing');
 });
 
 test('concrete joints: every 4 m line crossed counts once', () => {
