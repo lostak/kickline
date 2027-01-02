@@ -92,6 +92,8 @@ export const ACHIEVEMENTS = [
   A('city-1', 'Hometown Medal', 'Win a medal in the City Series.', 'cityMedals', 1, 100),
   A('city-gold', 'This Is My City', 'Win all eleven Opens of the City Series.', 'cityGolds', CITY.length, 2500, 'deck-city'),
   A('rank-8', 'Top Eight', 'Be among the best eight of the world ranking.', 'rankTop', 4, 500),
+  A('cover-1', 'On the Cover', 'Put the trick of the month on the magazine\'s cover.', 'covers', 1, 300, 'shoes-press'),
+  A('cover-4', 'Cover Regular', 'Be on the cover in four different months.', 'covers', 4, 1500, 'hat-press'),
   A('final-1', 'Champion', 'Win a Final.', 'titles', 1, 1500, 'hat-final'),
   A('rank-1', 'World Number One', 'Lead the world ranking.', 'rankTop', 11, 3000, 'deck-world'),
   A('rivals-10', 'Unspelled', 'Beat every rival, The Mayor included.', 'rivals', 10, 2500, 'deck-letters'),
@@ -186,11 +188,13 @@ export const GEAR = [
   G('deck-open', 'deck', 'The Open', '#8c1d2f', { ach: 'open-gold' }, { pattern: 'stars', glow: 0.45 }),
   G('deck-world', 'deck', 'Number One', '#f4f1e6', { ach: 'rank-1' }, { pattern: 'globe', glow: 0.5 }),
   G('hat-final', 'hat', 'Champion', '#e0b12e', { ach: 'final-1' }),
+  G('hat-press', 'hat', 'Headline', '#ff5a36', { ach: 'cover-4' }),
   G('hat-gap', 'hat', 'Gap Reader', '#0e7c86', { ach: 'gaps-20' }),
   G('hat-letter', 'hat', 'Letterman', '#7a1f2b', { ach: 'rivals-5' }),
   G('shoes-podium', 'shoes', 'Podium', '#c8ff2e', { ach: 'circuit-39' }),
   G('shoes-spring', 'shoes', 'Springs', '#ff8a3d', { ach: 'overs-100' }),
   G('shoes-taped', 'shoes', 'Taped Up', '#9aa0a8', { ach: 'bail-50' }),
+  G('shoes-press', 'shoes', 'Front Page', '#f4efe2', { ach: 'cover-1' }),
   G('shoes-gold', 'shoes', 'Gold', '#ffcc33', { ach: 'perfect-250' }, { glow: 0.3 }),
 ];
 export const SLOTS = ['deck', 'wheels', 'hoodie', 'pants', 'hat', 'shoes'];
@@ -316,6 +320,8 @@ export class Progress {
     if (k === 'owned') return Object.values(this.d.pockets).filter((v) => v === 2).length;
     return this.d.stats[k] || 0;
   }
+  // a magazine cover (covers.js): of every month, '2027-01', only the first that went on the front counts
+  cover(month, front) { if (!front) return false; const m = +month.replace('-', ''); if (!(m > (this.d.stats.coverMonth || 0))) return false; this.best('coverMonth', m); this.add('covers'); return true; }
   // a street spot found (1), or made yours (2): true the first time
   pocket(id, own = false) {
     const was = this.d.pockets[id] || 0, now = own ? 2 : 1; if (was >= now) return false;

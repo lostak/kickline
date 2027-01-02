@@ -108,6 +108,7 @@ import { ownSigns, useSigns } from './facade.js';
 import { standing } from './spotbest.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { PART, Takes } from './takes.js';
+import { frameAt, runUp } from './tape.js';
 import { Coach, needleOf, sayFall, tipFor } from './fall.js';
 import { StreetTape } from './streettape.js';
 import { CallSheet, clipSounds } from './clip.js';
@@ -686,7 +687,7 @@ function renderPanel() {
   const prev = stats.daily[today];
   const dp = dailyAt();
   $('circuitCard').innerHTML = cardHTML(circuitNow(), (n) => prog.d.circuit[n]);
-  $('rivalCard').innerHTML = rivalCard(rivalsNow()); $('gapCard').innerHTML = gapCard(gapsNow()); $('tourCard').innerHTML = tourCard(tourNow()); $('overCard').innerHTML = overCard(overNow()); $('openCard').innerHTML = openCard(openNow(), finalIs());
+  $('rivalCard').innerHTML = rivalCard(rivalsNow()); $('gapCard').innerHTML = gapCard(gapsNow()); $('tourCard').innerHTML = tourCard(tourNow()); $('overCard').innerHTML = overCard(overNow()); $('openCard').innerHTML = openCard(openNow(), finalIs()); coverCard().catch(() => { /* no shelf: no card */ });
   $('dailyCard').innerHTML = `
     <h2>Daily #${daily.number}</h2>
     <div class="meta">${esc(dp.name)}${dp.city ? `, ${esc(dp.city)}` : ''} · ${SESSION_SECONDS} s${st ? ` · ${st}-day streak` : ''}</div>
@@ -1181,7 +1182,7 @@ function banked(res) {
   if (tour) owned(tour.bank(res));
   if (story && story.on) story.bank(res);
   if (res.mult >= 3) toast(`+${fmt(res.value)}`, 'good');
-  if (res.mult >= 3 && worthIt(res.value)) offerReplay();
+  if (res.mult >= 3 && worthIt(res.value)) offerReplay(); if (first) coverShot(first.t);
 }
 
 // ---------------- lines ----------------
@@ -1793,7 +1794,7 @@ function stopReplay(done = false) {
   if (!g.replay) return;
   if (clipper && clipper.on) clipper.stop(done === true);
   if (studio) studio.close();
-  if (room && room.on) { room.close(); tuneRadio(); }
+  if (room && room.on) { room.close(); tuneRadio(); } if (desk && desk.on) desk.close();
   g.replay = null; scene.ago = 0; film.reset(); sound.grind(false); sound.scrape(false); $('rSave').textContent = 'Save video'; document.body.classList.remove('filming');
   document.body.classList.remove('replaying'); $('tReplay').setAttribute('aria-pressed', 'false');
   edges.clear(); stepClock.reset(); prevPose = stillView = null;
@@ -1825,11 +1826,18 @@ function replayFrame(dt) {
 // A line worth seeing again (as good as your best here since you came, or nearly) offers its replay for a few seconds
 let chipT = 0, bestHere = 0;
 function worthIt(v) { const ok = v >= Math.max(3000, bestHere * 0.8); bestHere = Math.max(bestHere, v); return ok; }
-function offerReplay() {
+function offerReplay(cover = false) {
   if (g.replay || g.daily || g.over || g.open || watch.on || maker.on || (tut && !tut.done) || (story && story.on)) return;
-  $('clipChip').classList.remove('hide'); clearTimeout(chipT); chipT = setTimeout(() => $('clipChip').classList.add('hide'), 6000);
+  const C = $('clipChip'); C.textContent = cover ? 'Cover shot' : 'Replay that'; cover ? (C.dataset.shot = 1) : delete C.dataset.shot; C.classList.remove('hide'); clearTimeout(chipT); chipT = setTimeout(() => $('clipChip').classList.add('hide'), 6000);
 }
-$('clipChip').onclick = () => { $('clipChip').classList.add('hide'); startReplay(); };
+$('clipChip').onclick = () => { const C = $('clipChip'); C.classList.add('hide'); startReplay(); if (C.dataset.shot) openCover(); };
+// a line with the very trick this month's cover is to show, and you are not on it yet: says so, now and then
+let coverSaid = -1e9;
+async function coverShot(from) {
+  const now = new Date(), m = now.getFullYear() * 100 + now.getMonth() + 1, t = g.time; if ((prog.d.stats.coverMonth || 0) >= m || t - coverSaid < 150) return;
+  try { const { briefOf, momentsOf, COVER } = await import('./covers.js'), b = briefOf(now), f = replays.f.filter((q) => q.t >= from - 1.5 && q.t <= t); if (f.length < 2 || !momentsOf(f, sheet.c).some((q) => b.ok(q) && q.points >= COVER.hint)) return; coverSaid = t; offerReplay(true); } catch { /* not this time */ }
+}
+let stood = null;      // where on the tape the rider was shown last: { f: frames, t }
 let replayWas = null;                                 // the frame before, for what a replay sounds like
 // ---- a replay as a video (clipper.js, fetched with the first replay)
 let clipper = null, clipperAt = null;
@@ -1878,7 +1886,7 @@ function shelve() {
 }
 // ---- your part: the best lines here in one video, on the beat (part.js, partroom.js, fetched then)
 let room = null, roomAt = null;
-const cutter = () => (room && room.on ? room : studio && studio.on ? studio : null);      // which of the two is open
+const cutter = () => (room && room.on ? room : studio && studio.on ? studio : desk && desk.on ? desk : null);      // which of the three is open
 async function openPart() {
   if (!g.replay || !takes.ready || (clipper && clipper.on) || cutter()) return; const clip = g.replay;
   try { const m = await (roomAt = roomAt || import('./partroom.js')); room = room || new m.PartRoom({
@@ -1889,6 +1897,35 @@ async function openPart() {
   if (g.replay !== clip) return; replayWas = null; if (radio) radio.tune(null); g.replay = await room.open();
 }
 $('rPart').onclick = openPart;
+// ---- a trick of it on the cover of a magazine (covers.js, coverpage.js, coverroom.js, fetched then), and the shelf they stand on (coverbox.js)
+let desk = null, deskAt = null, coverBox = null, coverList = [], coverURLs = [];
+const coverMod = () => (deskAt = deskAt || Promise.all([import('./covers.js'), import('./coverroom.js'), import('./tape.js')]).catch((e) => { deskAt = null; throw e; }));
+async function openCover() {
+  if (!g.replay || (clipper && clipper.on) || cutter()) return; const clip = g.replay, old = takes.list.find((t) => t.frames === clip.f); let M;
+  try { M = await coverMod(); } catch { return toast('The cover did not load', 'bad'); } const [C, R, T] = M;
+  if (g.replay !== clip) return; const frames = old && clip.f !== replays.f ? clip.f : T.wholeTape(replays.f, clip.f.at(-1).t), moments = C.momentsOf(frames, old ? old.sheet.c : sheet.c); if (!moments.length) return toast('Land a trick first: then there is something to put on it');
+  desk = desk || new R.CoverRoom({ root: $('hud'), scene, world: () => level.world, sun: () => (scene.dark || !scene.sky ? null : scene.sky.material.uniforms.sunDir.value), brief: () => C.briefOf(), who: () => ({ who: crew.me().name, park: (level.spot && level.spot.name) || level.name || 'Kickline', city: level.key === 'city' ? 'Kickline City' : (level.spot && level.spot.city) || '', no: coverList.length + 1, credit: level.geo && level.key !== 'city' ? $('attrib').textContent.split(' · Terrain')[0].trim() : '' }), stop: () => stopReplay(), took: coverTaken, say: (t) => toast(t) });
+  replayWas = null; g.replay = desk.open(frames, moments);
+}
+$('rCover').onclick = openCover;
+function coverTaken({ canvas, moment, grade }) {
+  canvas.toBlob(async (blob) => {
+    if (!blob) return toast('The picture didn\'t work out. Try once more', 'bad'); const now = new Date(), month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`; prog.cover(month, grade.cover); saveProgress(); showCover({ blob, name: moment.name });
+    await coverShelf().then((B) => B.put({ when: +now, month, name: moment.name, park: (level.spot && level.spot.name) || level.name || '', sum: grade.sum, cover: grade.cover, blob })); coverCard();
+  }, 'image/jpeg', 0.93);
+}
+function showCover(c) { if (clipUrl) URL.revokeObjectURL(clipUrl); clipUrl = URL.createObjectURL(c.blob); $('photoImg').src = clipUrl; $('photoImg').alt = `Magazine cover: ${c.name}`; $('photo').querySelector('h2').textContent = 'Your cover'; open('photo'); import('./clip.js').then((m) => mediaRow('photo', () => ({ blob: c.blob, name: m.clipName(`Cover ${c.name}`, 'jpg') }))); }
+const coverShelf = async () => (coverBox = coverBox || new (await import('./coverbox.js')).CoverBox());
+/** The month's card on the first page, and the shelf behind it */
+async function coverCard() {
+  const B = await coverShelf(), { frontOf } = await import('./coverbox.js'), { briefOf } = await import('./covers.js'), b = briefOf(); coverList = await B.all(); const top = frontOf(coverList, b.key); for (const u of coverURLs) URL.revokeObjectURL(u); coverURLs = coverList.map((c) => URL.createObjectURL(c.blob));
+  $('coverCard').innerHTML = `<h2>Cover of the month</h2>${top ? `<img class="cvTop" src="${coverURLs[coverList.indexOf(top)]}" alt="Your cover of ${esc(b.name)}: ${esc(top.name)}">` : ''}<div class="meta"><b>${esc(b.name)}:</b> ${top ? `you are on it with a ${esc(top.name)}, ${top.sum.toFixed(1)} of 10. A better one takes its place.` : `${esc(b.ask)}. ${esc(b.how)}. Then open the replay and choose Cover.`}</div><div class="row"><button class="btn go" data-cover="go">${top ? 'Skate for a better one' : 'Skate for it'}</button>${coverList.length ? `<button class="btn" data-cover="all">Your covers · ${coverList.length}</button>` : ''}</div>`;
+  $('cvMonth').textContent = `${b.name}: ${b.ask.toLowerCase()}. ${b.how}.`; $('cvShelf').innerHTML = coverList.map((c, i) => `<figure><button type="button" data-cover="${i}"><img src="${coverURLs[i]}" alt="Cover: ${esc(c.name)}"></button><figcaption><b>${esc(c.name)}</b><small>${esc(c.park)} · ${c.sum.toFixed(1)}${c.cover ? ' · Cover' : ''}</small><button type="button" class="btn" data-drop="${c.id}">Remove</button></figcaption></figure>`).join('') || '<p class="meta">None yet. Land a trick, open the replay and choose Cover.</p>';
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('[data-cover],[data-drop]'); if (!b) return; if (b.dataset.drop) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Sure?'; return; } await (await coverShelf()).drop(+b.dataset.drop); return coverCard(); }
+  const w = b.dataset.cover; if (w === 'all') return open('covers'); if (w === 'go') { closeAll(); const at = store.get('last', '') || 'harbor-plaza'; return goTo(at); } showCover(coverList[+w]);
+});
 let clipUrl = null;
 function videoCard(v) {
   if (clipUrl) URL.revokeObjectURL(clipUrl); clipUrl = URL.createObjectURL(v.blob); const el = $('clipV'); el.src = clipUrl; el.style.aspectRatio = `${v.w} / ${v.h}`; el.muted = false; closeAll(); open('clip'); el.play().catch(() => { /* its own play button is there */ });
@@ -1901,7 +1938,7 @@ async function mediaRow(id, what) {
   share.classList.toggle('hide', !ways.share); for (const b of [share, save]) b.onclick = async () => { b.disabled = true; try { const r = await m.mediaOut(f.blob, f.name, b.dataset.out); if (r === 'saved') toast(ways.app ? 'Saved to your gallery' : 'Saved', 'good'); if (r === 'failed') toast('Saving didn\'t work', 'bad'); } finally { b.disabled = false; } };
 }
 function photo() {
-  try { const url = scene.snapshot(); $('photoImg').src = url; open('photo'); fetch(url).then((r) => r.blob()).then((blob) => import('./clip.js').then((c) => mediaRow('photo', () => ({ blob, name: c.clipName(level.spot.name || level.name, 'jpg') })))); } catch { toast('Photo failed', 'bad'); }
+  try { const url = scene.snapshot(); $('photoImg').src = url; $('photoImg').alt = 'Snapshot of the skater in the city'; $('photo').querySelector('h2').textContent = 'Photo'; open('photo'); fetch(url).then((r) => r.blob()).then((blob) => import('./clip.js').then((c) => mediaRow('photo', () => ({ blob, name: c.clipName(level.spot.name || level.name, 'jpg') })))); } catch { toast('Photo failed', 'bad'); }
 }
 // share (phone share sheet) or copy (desktop), and say so on the button for a moment
 async function copy(text, btn, data = null) {
@@ -2684,6 +2721,7 @@ function frame(now) {
       skDt = 0; if (stillView) view = stillView;
       if (!modal && !g.replay && !(story && story.on && story.camera(dt))) updatePlayCamera(dt, view);
     }
+    const R = g.replay; if (!R || !R.f || still) stood = null; else { if (!stood || stood.f !== R.f) stood = { f: R.f, t: null }; if (R.held) for (const [t, d] of runUp(R.f, stood.t, R.t)) scene.updateSkater(frameAt(R.f, t).frame, d); stood.t = R.t; }      // (a picture that stands still, moved to: they get there as they would have)
     scene.updateSkater(view, skDt); shine(still ? 0 : dt, view);
     maker.tick(now); if (maker.go) toBuilt();                                 // (also with a menu open: friends are still building)
     // (friends see you stand still, not coast on and snap back)
@@ -2732,4 +2770,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { stepBack, goTo, get deckRoom() { return deckRoom; }, openDeckRoom, addTrick, chase, get padOn() { return padOn; }, get keyRoom() { return keyRoom; }, theKeys, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { stepBack, goTo, get deckRoom() { return deckRoom; }, openDeckRoom, addTrick, chase, get padOn() { return padOn; }, get keyRoom() { return keyRoom; }, theKeys, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get desk() { return desk; }, openCover, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

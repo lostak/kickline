@@ -459,6 +459,7 @@ body.replaying #combo,body.replaying #meters,body.replaying #hud .tc,body.replay
 #rSave{display:none}body.replaying #rSave:not(.hide){display:block;position:absolute;right:calc(16px + var(--sar));bottom:calc(9vh + 14px + var(--sab));min-height:48px;padding:0 20px;border-radius:24px;border:0;background:var(--lime);color:#14160a;font:800 15px Manrope,system-ui,sans-serif;pointer-events:auto;z-index:3}body.replaying:not(.touch) #rSave:not(.hide){bottom:max(calc(9vh + 14px),126px)}@media (orientation:landscape) and (max-height:500px){body.touch.replaying #rSave:not(.hide){right:auto;left:50%;transform:translateX(-50%)}}
 #rEdit{display:none}body.replaying:not(.filming) #rEdit{display:block;position:absolute;right:calc(16px + var(--sar));bottom:calc(9vh + 70px + var(--sab));min-height:48px;padding:0 20px;border-radius:24px;border:1px solid rgba(200,255,46,.6);background:rgba(16,18,40,.75);color:var(--lime);font:800 15px Manrope,system-ui,sans-serif;pointer-events:auto;z-index:3}body.replaying:not(.touch) #rEdit{bottom:max(calc(9vh + 70px),182px)}@media (orientation:landscape) and (max-height:500px){body.touch.replaying #rEdit{right:auto;left:calc(50% + 74px);bottom:calc(9vh + 14px + var(--sab))}}
 #rPart{display:none}body.replaying:not(.filming) #rPart:not(.hide){display:block;position:absolute;right:calc(16px + var(--sar));bottom:calc(9vh + 126px + var(--sab));min-height:48px;padding:0 20px;border-radius:24px;border:1px solid rgba(200,255,46,.6);background:rgba(16,18,40,.75);color:var(--lime);font:800 15px Manrope,system-ui,sans-serif;pointer-events:auto;z-index:3}body.replaying:not(.touch) #rPart:not(.hide){bottom:max(calc(9vh + 126px),238px)}@media (orientation:landscape) and (max-height:500px){body.touch.replaying #rPart:not(.hide){right:auto;left:50%;transform:translateX(-50%);bottom:calc(9vh + 70px + var(--sab))}}
+#rCover{display:none}body.replaying:not(.filming) #rCover:not(.hide){display:block;position:absolute;right:calc(16px + var(--sar));bottom:calc(9vh + 182px + var(--sab));min-height:48px;padding:0 20px;border-radius:24px;border:1px solid rgba(200,255,46,.6);background:rgba(16,18,40,.75);color:var(--lime);font:800 15px Manrope,system-ui,sans-serif;pointer-events:auto;z-index:3}body.replaying:not(.touch) #rCover:not(.hide){bottom:max(calc(9vh + 182px),238px)}@media (orientation:landscape) and (max-height:500px){body.touch.replaying #rCover:not(.hide){right:auto;left:50%;transform:translateX(-50%);bottom:calc(9vh + 70px + var(--sab))}}
 body.filming #rSave{background:rgba(16,18,40,.75)!important;color:#fff!important}body.filming #rSave::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:#ff3b3b;margin-right:8px}
 #clipV{display:block;margin:0 auto;max-width:100%;max-height:min(62vh,calc(100vh - 230px));border-radius:12px;background:#000}
 body.replaying #tReplay{border-color:var(--lime);color:var(--lime)}
@@ -526,7 +527,8 @@ body.touch #meters{bottom:calc(190px + var(--sab));width:200px}
 .seg{display:flex;background:rgba(255,255,255,.07);border-radius:12px;padding:3px}.seg button{min-height:38px;padding:0 11px;border:0;background:none;border-radius:9px;font-size:13.5px;font-weight:600;color:var(--dim)}.seg button.on{background:var(--lime);color:#111}
 #gfx .heavy{margin-left:6px;font-style:normal;font-size:8px;letter-spacing:1px;color:var(--lime);vertical-align:middle}.gfxnote{margin:8px 0 6px;font-size:13px;color:var(--dim)}
 .set select{max-width:150px}.gfxbar{position:sticky;bottom:-14px;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;padding:5px 6px 5px 14px;background:#2a2f49;box-shadow:0 4px 18px #0008;border-radius:12px;font-size:14px;font-weight:600}.gfxbar .btn{flex:none;white-space:nowrap}
-#photoImg{width:100%;border-radius:10px;display:block}
+#photoImg{width:100%;max-height:calc(100dvh - 190px);object-fit:contain;border-radius:10px;display:block}
+#coverCard .cvTop{float:right;width:84px;border-radius:6px;margin:0 0 8px 12px;box-shadow:0 4px 14px rgba(0,0,0,.45)}#coverCard .row{clear:both}#cvShelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:14px}#cvShelf figure{margin:0;display:grid;gap:6px;align-content:start}#cvShelf figure>button{padding:0;border:0;background:none;cursor:pointer}#cvShelf img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px;display:block}#cvShelf figcaption{display:grid;gap:3px}#cvShelf figcaption b{font:700 14px/1.25 Manrope,system-ui,sans-serif;overflow-wrap:anywhere}#cvShelf small{font-size:12.5px;color:var(--dim)}#cvShelf .btn{min-height:44px}
 pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px;padding:12px;font:600 15px Manrope}
 .big{font-size:52px;color:var(--lime)}
 
@@ -770,6 +772,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
     <button id="lvlChip" class="lvl-chip" type="button" title="Your level, gear and achievements (G)" onclick="document.getElementById('tLocker').click()"></button>
     <div class="daily" id="dailyCard"></div>
     <div class="daily" id="circuitCard"></div>
+    <div class="daily" id="coverCard"></div>
     <div class="daily" id="overCard"></div>
     <div class="daily" id="rivalCard"></div>
     <div class="daily" id="gapCard"></div>
@@ -796,6 +799,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
   <div id="rBars" aria-hidden="true"><i></i><i></i></div>
   <button id="clipChip" type="button" class="hide">Replay that</button>
   <button id="rSave" type="button" class="hide">Save video</button>
+  <button id="rCover" type="button" title="Put a trick of it on the cover of a magazine">Cover</button>
   <button id="rPart" type="button" class="hide" title="Your best lines here in one video, on the beat">Your part</button>
   <button id="rEdit" type="button" title="Cut it into shots, each with its own camera">Edit</button>
   <div id="rTag" role="status" aria-live="polite"><b>REPLAY</b> <span id="rRate"></span><div class="rProg"><i id="rProg"></i></div><small id="rHint" data-say="replay"></small></div>
@@ -956,6 +960,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
   <div class="row"><button class="btn go hide" type="button" data-out="share">Share</button><button class="btn" type="button" data-out="save">Save</button><button class="btn" data-close type="button">Close</button></div>
 </div></div>
 
+<div class="modal hide" id="covers"><div class="glass"><h2>Your covers</h2><p class="meta" id="cvMonth"></p><div id="cvShelf"></div><div class="row"><button class="btn go" data-close type="button">Close</button></div></div></div>
 <div class="modal hide" id="clip"><div class="glass">
   <h2>Your clip</h2><video id="clipV" controls playsinline loop></video>
   <div class="row"><button class="btn go hide" type="button" data-out="share">Share</button><button class="btn" type="button" data-out="save">Save</button><button class="btn" data-close type="button">Close</button></div>
