@@ -460,6 +460,7 @@ export function warmPlace({ id, lat, lon }, { signal, imageryZoom = 19, radius =
   return n;
 }
 export async function loadPlace({ id, name, lat, lon }, opts = {}) {
+  const traced = import('./tracings.js'); traced.catch(() => {});      // (the parks traced from above: wanted by the time the level is put together)
   const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500, bake = null, treesAfter = null } = opts, pack = opts.pack ? await opts.pack : null, quick = opts.quick !== false && !pack;
   // the park lookup (or the bake download) takes a moment: start on the tiles the park is sure to need
   if (!pack) warmPlace({ id, lat, lon }, { signal, imageryZoom, radius, maxTexture, bake, quick, far: surroundR > radius });
@@ -510,7 +511,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const [around, terrain, lidar] = await Promise.all([houseP, terrainP, lidarP]);
   progress('Shaping the ground');
   args = { ...args, around, terrain: terrain && reframe(terrain, frameGuess, frame), lidar };
-  let lvl = assembleLevel(args);
+  await traced; let lvl = assembleLevel(args);
   // the neighbourhood past the roamable area (real buildings, trees, low-res aerial ground; scenery only).
   // When the park has its own buildings it finishes in the background, after you're already skating;
   // when the map server didn't deliver, we wait for it to make solid buildings.

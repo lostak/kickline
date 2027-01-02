@@ -8,6 +8,7 @@ import { Session } from '../src/net/session.js';
 import { roadNet, Traffic, drivesLeft, carLook } from '../src/drive.js';
 import { footNet, People, personLook } from '../src/people.js';
 import { makeBlocker } from '../src/canopy.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';

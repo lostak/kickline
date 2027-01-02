@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prefetch, terrainTilesNear, terrainTileRange, TERRAIN_URL } from '../src/geodata.js';
 import { loadBaked, packPlace } from '../src/baked.js';
+import '../src/tracings.js';
 import { warmPlace } from '../src/place.js';
 import { makeFrame } from '../src/geo.js';
 

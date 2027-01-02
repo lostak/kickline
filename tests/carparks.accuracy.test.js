@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LOT, asphalt, baysOf, boxRound, carsIn, cornersOf, lanesOf, linesOf, lotsOf } from '../src/carparks.js';
 import { pointInPoly, makeFrame } from '../src/geo.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { carHere, carsMeet, carFootprint } from '../src/streetscape.js';
 import { aroundQuery } from '../src/geodata.js';

@@ -10,6 +10,7 @@ import { LANE } from '../src/people.js';
 import { buildNew, townPlan, SHARED } from '../src/newtown.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 
 const real = (id) => { const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url)))), L = assembleLevel({ id: 'way/1', name: id, lat: d.lat, lon: d.lon, ring: d.park ? ringOf(d.park) : [], parkTags: d.park ? d.park.tags : {}, around: d.around, terrain: null, lidar: null, radius: d.radius }); return { ...L, dressing: L.dress([], []) }; };

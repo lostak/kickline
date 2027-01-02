@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { makeFrame, makeGrid, minAreaRect, inscribedRect, pointInPoly } from '../src/geo.js';
 import { buildPark, classifyTags, equipmentFromTags } from '../src/parkgen.js';

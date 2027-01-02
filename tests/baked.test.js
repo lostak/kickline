@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { packPlace, unpackPlace, packElement, unpackElement, within, loadBaked, BAKE_VERSION } from '../src/baked.js';
 import { ringOf, parkQuery, aroundQuery, pickPark } from '../src/geodata.js';
+import '../src/tracings.js';
 import { loadPlace, assembleLevel } from '../src/place.js';
 import { makeFrame } from '../src/geo.js';
 

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { AGE, KNOWN, ageOf, builtOf, rowFor, wallOf, yearOf } from '../src/built.js';
 import { MAT, ROW, ROWS, buildingLook } from '../src/facade.js';
 import { unpackPlace } from '../src/baked.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { ringOf } from '../src/geodata.js';
 

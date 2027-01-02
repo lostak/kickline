@@ -6,6 +6,7 @@ import { ARCH, goesThrough, wayThrough, cutThrough, cutArchways, raisedCeiling, 
 import { buildingLook, planWalls, cutBelow, FLAG, neighbours } from '../src/facade.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 
 const box = (x0, x1, z0, z1) => [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }], area = (p) => { let a = 0; for (let i = 0; i < p.length; i++) { const b = p[(i + 1) % p.length]; a += p[i].x * b.z - b.x * p[i].z; } return Math.abs(a) / 2; };

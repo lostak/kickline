@@ -3,6 +3,7 @@ import { KINDS, kindOf } from '../src/carkinds.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
+import '../src/tracings.js';
 import { overAny, assembleLevel } from '../src/place.js';
 import { polyFeature, featureHeight } from '../src/world.js';
 import { pointInPoly } from '../src/geo.js';

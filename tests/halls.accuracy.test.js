@@ -1,5 +1,6 @@
 // Large, deep, low buildings the map says nothing about are halls, not hundred-meter houses (place.js hallAlone)
 import { test } from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
+import '../src/tracings.js';
 import { hallAlone, HALL, littleOne, isPier, cornerKey } from '../src/place.js'; import { unpackPlace } from '../src/baked.js'; import { ringOf } from '../src/geodata.js'; import { assembleLevel, climateOf } from '../src/place.js'; import { buildingLook, planWalls, FLAG, MAT, ROW, WORK } from '../src/facade.js'; import { openRoof } from '../src/openroofs.js'; import { areaOf as ringSize } from '../src/rooflife.js';
 const gap = (q, r) => Math.min(...r.map((a, i) => { const b = r[(i + 1) % r.length], dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.z - a.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(a.x + dx * t - q.x, a.z + dz * t - q.z); }));
 const box = (w, d) => [{ x: 0, z: 0 }, { x: w, z: 0 }, { x: w, z: d }, { x: 0, z: d }], yes = { building: 'yes' }, ask = (t, w, d, h = 6, c = 'cascadia') => hallAlone(t, box(w, d), w * d, h, c);

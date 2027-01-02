@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { CURB_H, SIDEWALK_W } from '../src/streets.js';
 import { PIT, inTown, treePits } from '../src/treepits.js';

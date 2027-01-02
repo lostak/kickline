@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { openSpot, SPOT } from '../src/openspot.js';
+import '../src/tracings.js';
 import { assembleLevel, layOf } from '../src/place.js';
 import { plainHouses } from '../src/outlines.js';
 import { unpackPlace } from '../src/baked.js';

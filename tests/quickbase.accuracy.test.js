@@ -2,6 +2,7 @@
 // (rails.js deckRails) skip work they don't need. Checked against the long way round, point by point.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { deckRails } from '../src/rails.js';
 

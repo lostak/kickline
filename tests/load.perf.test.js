@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { overpass, loadAround, parkFeaturesQuery } from '../src/geodata.js';
+import '../src/tracings.js';
 import { loadPlace } from '../src/place.js';
 import { makeFrame } from '../src/geo.js';
 import { encodeRGB, terrariumRGB } from './pngenc.js';

@@ -5,6 +5,7 @@ import { levelStreets, profile, GRADE } from '../src/streetgrade.js';
 import { makeGrid } from '../src/geo.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 
 const HILL = 0.22, hill = (x) => HILL * x;                       // as steep as Shibuya beside Miyashita Park

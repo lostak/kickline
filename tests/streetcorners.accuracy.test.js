@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { streetCorners, CORNER } from '../src/streetcorners.js';
 import { inCurb, SIDEWALK_W } from '../src/streets.js';
 import { createCity } from '../src/citystreets.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';

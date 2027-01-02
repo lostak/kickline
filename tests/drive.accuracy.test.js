@@ -8,6 +8,7 @@ import { signalPhase, SIGNAL_CYCLE, parkingSides, parkedCars, CAR } from '../src
 import { knock, createSkater } from '../src/physics.js';
 import { counts } from '../src/net/skate.js';
 import { World } from '../src/world.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';

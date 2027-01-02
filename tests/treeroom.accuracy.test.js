@@ -6,6 +6,7 @@ import { settleTrees, CURB_OFF, BEHIND } from '../src/treeroom.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
 import { pointInPoly } from '../src/geo.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 
 const R = [{ hw: 4, pts: [{ x: -80, z: 0 }, { x: 80, z: 0 }] }], none = () => false;

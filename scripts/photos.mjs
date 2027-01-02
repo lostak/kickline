@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { FEATURED } from '../src/featured.js';
+import '../src/tracings.js';
 import { RADIUS } from '../src/place.js';
 import { unpackPlace } from '../src/baked.js';
 import { parkPlace } from '../src/geodata.js';

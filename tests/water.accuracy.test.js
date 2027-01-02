@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { waterFromTiles, waterField, waterBase, floodWorld, inWater, withWater, KINDS, SHORE, LAP, HARBOUR_PIERS } from '../src/water.js';
 import { makeFrame, lonToPx, latToPx, pxToLon, pxToLat } from '../src/geo.js';
+import '../src/tracings.js';
 import { placeWater } from '../src/place.js';
 import { World } from '../src/world.js';
 import { SparkPool } from '../src/sparks.js';

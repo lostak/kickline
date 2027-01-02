@@ -1,6 +1,7 @@
 // Buildings look like what they are (OSM building=*, building:colour, roof:shape).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../src/tracings.js';
 import { buildingKind } from '../src/place.js';
 
 // node has no canvas: a stand-in 2D context that accepts every drawing call (textures aren't checked here)

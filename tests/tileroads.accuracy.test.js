@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { roadsFromTiles, tilesFor } from '../src/surround.js';
+import '../src/tracings.js';
 import { loadPlace } from '../src/place.js';
 import { junctions } from '../src/streetscape.js';
 import { makeFrame, lonToPx, latToPx } from '../src/geo.js';

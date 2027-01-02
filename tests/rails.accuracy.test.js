@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { railKind, trackCount, railLines, railGeometry, crossingTest, trackOffsets, bedPixels, GAUGE, TRACK_GAP, BED_H, RAIL_H, RAIL_W, TRAM_LIFT, SLEEPER } from '../src/rails.js';
 import { Scene3D } from '../src/render.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { makeFrame } from '../src/geo.js';
 

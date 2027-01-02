@@ -3,6 +3,7 @@
 // same time, a little wider, and is used when the park turns out to be within that margin.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import '../src/tracings.js';
 import { loadPlace, PIN_SLACK, RADIUS } from '../src/place.js';
 import { makeFrame } from '../src/geo.js';
 

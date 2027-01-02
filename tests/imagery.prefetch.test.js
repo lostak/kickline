@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { imageryTiles, imageryTilesNear, prefetchZoom, PREFETCH_TURNS } from '../src/geodata.js';
 import { packPlace } from '../src/baked.js';
+import '../src/tracings.js';
 import { loadPlace } from '../src/place.js';
 import { makeFrame } from '../src/geo.js';
 
