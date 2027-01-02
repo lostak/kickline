@@ -112,6 +112,7 @@ export const ACHIEVEMENTS = [
 // unlock: { level } or { ach } (from an achievement). Level 1 items are the starter set.
 const G = (id, slot, name, color, unlock, extra = {}) => ({ id, slot, name, color, unlock, ...extra });
 export const GEAR = [
+  G('deck-own', 'deck', 'Your own', '#121218', { level: 1 }),      // (what you made yourself: owndeck.js. Only look() gives it its picture, so that somebody else's is never shown with yours)
   G('deck-lime', 'deck', 'Lime', '#c8ff2e', { level: 1 }),
   G('deck-sky', 'deck', 'Sky', '#58c4ff', { level: 1 }),
   G('deck-hot', 'deck', 'Hot', '#ff5a36', { level: 1 }),
@@ -370,6 +371,7 @@ export class Progress {
   look() {
     const out = {};
     for (const slot of [...SLOTS, ...BODY]) { const g = gearById(this.d.look[slot]); out[slot] = this.unlocked(g) ? g : gearById(DEFAULT_LOOK[slot]); }
+    if (out.deck.id === 'deck-own') out.deck = this.ownBase ? { ...out.deck, color: this.ownBase, pattern: 'own' } : gearById(DEFAULT_LOOK.deck);      // (ownBase: its color, '' while there is none on this device)
     return out;
   }
   equip(id) {

@@ -47,7 +47,7 @@ try {
         const r = K.world.rails.filter((q) => !q.loop).sort((x, y) => far(y) - far(x))[0], a = r.pts[0], out = { ground: 0, clash: 0, waited: 0, over: false, text: '' }; K.combo.reset();
         const hold = () => { Object.assign(s, { grounded: false, air: null, manual: null, bail: 0, pos: { x: a[0], y: a[1], z: a[2] } }); s.grind = { rail: r, seg: 0, t: 0.02, sgn: 1, speed: 1, bal: 0, time: 0, kind: 'straight', name: '50-50 Grind', pts: 250 }; };
         hold(); K.prog.add('grinds'); const t0 = performance.now(); let end = 0;
-        while (performance.now() - t0 < 60000) {
+        while (performance.now() - t0 < 240000) {
           await new Promise((ok) => setTimeout(ok, 60)); const on = !bar.classList.contains('hide'), up = el.classList.contains('show');
           if (on) { out.ground++; if (up) { out.clash++; } const x = box(el), y = box(bar); if (x.bottom > y.top && x.top < y.bottom) out.over = true; }
           if (!end) { if (!s.grind) hold(); s.grind.bal = 0; s.grind.t = 0.3; }

@@ -21,7 +21,7 @@ const srv = createServer(async (q, r) => {
 });
 await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
 const origin = `http://127.0.0.1:${srv.address().port}`, T = { timeout: 300000, polling: 50 };
-const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const SIZES = { phone: [412, 915, 28, 24, 0], small: [320, 640, 24, 48, 0], side: [915, 412, 0, 0, 34], tablet: [1280, 800, 24, 24, 0] };
 try {
   await Promise.all(Object.entries(SIZES).map(async ([view, [width, height, sat, sab, sal]]) => {
@@ -42,7 +42,7 @@ try {
         const cut = words.filter((e) => { const r = document.createRange(); r.selectNodeContents(e); const q = r.getBoundingClientRect(), own = e.closest('.spot,.hero,.daily,.st-start,.btn,.sk'), c = (own || P).getBoundingClientRect(); return q.left < c.left - 1 || q.right > c.right + 1 || (own && (q.top < c.top - 1 || q.bottom > c.bottom + 1)); }).map((e) => e.textContent);
         const over = []; for (const c of P.querySelectorAll('.hero')) { const a = c.querySelector('.tx').getBoundingClientRect(), b = c.querySelector('.btn').getBoundingClientRect(); if (a.right > b.left && a.bottom > b.top && b.bottom > a.top) over.push(c.textContent); }
         const top = Math.min(...first); P.scrollTop = 1e6; await new Promise((ok) => setTimeout(ok, 60)); const last = Math.max(...[...P.children].filter(shown).map((e) => e.getBoundingClientRect().bottom)), wide = P.scrollWidth > P.clientWidth + 1; P.scrollTop = 0;
-        return { on: [...document.querySelectorAll('#homeTabs [aria-selected=true]')].map((e) => e.dataset.tab), imgs: P.querySelectorAll('img').length, dead: [...P.querySelectorAll('img')].filter((i) => i.naturalWidth !== 480).map((i) => i.src), cut, over, top, last, end: Math.min(box.bottom, bar.left < 50 && bar.height > 200 ? innerHeight : bar.top), wide, shown: [...P.children].filter(shown).map((e) => e.id) };
+        return { on: [...document.querySelectorAll('#homeTabs [aria-selected=true]')].map((e) => e.dataset.tab), imgs: P.querySelectorAll('img').length, dead: [...P.querySelectorAll('img')].filter((i) => i.naturalWidth !== 480 || (i.getClientRects().length && (i.getBoundingClientRect().height < 60 || i.getBoundingClientRect().width < 60))).map((i) => i.src), cut, over, top, last, end: Math.min(box.bottom, bar.left < 50 && bar.height > 200 ? innerHeight : bar.top), wide, shown: [...P.children].filter(shown).map((e) => e.id) };
       }, id);
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/home-${view}-${id}.png` });
       assert.deepEqual(seen.on, [id]); assert.deepEqual([seen.dead, seen.cut, seen.over, seen.wide], [[], [], [], false], `${view} ${id}`); assert.ok(seen.imgs >= 53 + 3 + 7, `${seen.imgs} pictures`);

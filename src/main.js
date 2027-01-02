@@ -15,7 +15,8 @@ import { shareOrCopy, shareLabel, canShare } from './share.js';
 import { Spectator, riderOf, wantsRide, pickRider, isTap, popAt, edgeSpot, farText } from './spectate.js';
 import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
 import { Tutorial } from './tutorial.js';
-import { Progress, levelFor, mergeProgress } from './progress.js';
+import { Progress, GEAR, levelFor, mergeProgress } from './progress.js';
+import { ownDeck, likest } from './owndeck.js';
 import { createWorld, buildSpots } from './world.js';
 import { MADE, madePlace } from './made.js';
 import { createCity } from './citystreets.js';
@@ -252,6 +253,7 @@ const storyMod = APP ? await import('./story/game.js') : null;
 if (storyMod) storyMod.registerGear();
 const home = APP ? new (await import('./home.js')).Home(document) : null;      // (the app's first page: home.js)
 const prog = new Progress(store.get('progress', null));   // XP, achievements, gear (progress.js)
+const DECKS = Object.fromEntries(GEAR.filter((g) => g.slot === 'deck' && g.unlock.level && g.id !== 'deck-own').map((g) => [g.id, g.color])), ownColor = () => { prog.ownBase = ownDeck().design ? ownDeck().design.base : ''; }; ownColor();
 const stats = store.get('stats', { best: {}, lines: {}, daily: {}, visited: {} });
 stats.visited = stats.visited || {};
 $('loadbar').style.width = '35%';
@@ -425,7 +427,7 @@ function bingoTick() {
 }
 crew.onKept = (sec) => { const best = sec > (prog.stat('keptAlive') || 0); prog.best('keptAlive', sec); saveProgress(); return best; };
 crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
-crew.lookIds = () => Object.values(prog.look()).map((g) => g.id).join(',');
+crew.lookIds = () => Object.values(prog.look()).map((g) => (g.id === 'deck-own' ? likest(g.color, DECKS) : g.id)).join(',');      // (your own deck stays on this device: others see one of a color like it)
 // a trick landed right next to somebody landing theirs: it goes into your line, if you are still on your board
 crew.onDoubles = (h) => {
   prog.add('doubles'); if (!s || s.bail) return;
@@ -2166,8 +2168,15 @@ const theGarage = () => (garageAt = garageAt || import('./garage.js').then(({ Ga
   prog, coarse,
   onEquip: (id) => { if (!prog.equip(id)) return false; scene.setGear(prog.look()); saveProgress(); syncProgress(); return true; },
   onChange: () => { scene.setGear(prog.look()); saveProgress(); syncProgress(); },
+  design: openDeckRoom,
   who: () => { const b = crew.b, me = b && b.me ? b.me() : null, L = levelFor(prog.xp); return { name: me && !me.guest ? me.skater_name : '', level: L.level, title: titleFor(L.level) }; },
 }))).catch((e) => { garageAt = null; console.warn('locker', e); toast('The locker did not load. Check your connection and try again.'); return null; }));
+// the page where you make your own deck (deckroom.js), over the Locker
+let deckRoom = null, deckRoomAt = null, deckDone = null;
+async function openDeckRoom(done) {
+  deckDone = done; try { const m = await (deckRoomAt = deckRoomAt || import('./deckroom.js')); deckRoom = deckRoom || new m.DeckRoom({ name: () => { const b = crew.b, me = b && b.me ? b.me() : null; return me && !me.guest ? me.skater_name : ''; }, done: (made) => { ownColor(); scene.setGear(prog.look()); if (deckDone) deckDone(made); } }); deckRoom.open(); }
+  catch (e) { deckRoomAt = null; console.warn('deck', e); toast('That page did not load. Try again.'); }
+}
 async function openLocker(station) { closeAll(); const L = garage || await theGarage(); if (L) L.open(typeof station === 'string' ? station : 'skater'); }
 $('gProf').onclick = () => openProfile();
 $('mProf').onclick = () => openProfile();
@@ -2708,4 +2717,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { stepBack, addTrick, chase, get padOn() { return padOn; }, get keyRoom() { return keyRoom; }, theKeys, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { stepBack, get deckRoom() { return deckRoom; }, openDeckRoom, addTrick, chase, get padOn() { return padOn; }, get keyRoom() { return keyRoom; }, theKeys, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

@@ -51,7 +51,8 @@ if grep -q "ANR in com.lostak.kickline" "$L"; then
   timeout 20 adb root >/dev/null 2>&1 && sleep 3; timeout 20 adb shell 'cat $(ls -t /data/anr/anr_* | head -1)' 2>/dev/null | grep -A 28 -m 1 '^"main"' | cut -c1-200
 fi
 PID=$(timeout 10 adb shell pidof com.lostak.kickline)
-LAST=$(grep -o 'KLSTATE {.*}' "$L" | tail -1 | sed 's/^KLSTATE //')
+# (Medium goes on to the first page by itself after 95 s, which a slow machine gets to while this still looks on: what counts is how it was in the game)
+LAST=$(grep -o 'KLSTATE {.*}' "$L" | { [ "$NAME" = tutorial-medium ] && grep -E '"t":([0-9]|[1-8][0-9]|9[0-4]),' || cat; } | tail -1 | sed 's/^KLSTATE //')
 echo "last: $LAST  pid: ${PID:-none}"
 ok=1
 [ -n "$PID" ] || { echo "FAIL: app process gone"; ok=0; }
@@ -115,6 +116,32 @@ import json, sys
 a, b = [json.loads(open(f).read().split('\n')[0].split(' ', 1)[1]) if open(f).read().strip() else {} for f in sys.argv[1:3]]
 sys.exit(0 if a and b and a['card'] >= 0 and a['free'] > 0 and a['low'] >= 0 and b['walk'] and -200 < b['walk'][1] < -130 and abs(b['walk'][0]) < 12 and b['kept'] and b['kept']['up']['walk'] == b['walk'] and not b['lost'] else 1)
 PY
+  # a photo for your own deck: a real finger on PHOTO brings up the phone's own page of photos, and the one chosen there lands on the board
+  timeout 20 adb shell "mkdir -p /sdcard/Pictures; screencap -p /sdcard/Pictures/kick.png" || true; timeout 20 adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null 2>&1 || true
+  for i in $(seq 1 40); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLDECK {.*}' > /tmp/deck.txt; [ -s /tmp/deck.txt ] && break; sleep 2; done; cat /tmp/deck.txt; timeout 20 adb exec-out screencap -p > "$S/$NAME-deck.png" || true
+  read -r PX PY < <(python3 -c "import json;d=json.loads(open('/tmp/deck.txt').read().split(' ',1)[1].split('\n')[0]);print(d['x'],d['y'])" 2>/dev/null || echo "0 0"); timeout 20 adb shell input tap "$PX" "$PY" || true; sleep 8
+  timeout 20 adb shell dumpsys activity activities 2>/dev/null | grep -iE 'topResumedActivity|mResumedActivity' | head -2 | tee /tmp/picker.txt; timeout 20 adb exec-out screencap -p > "$S/$NAME-photos.png" || true
+  grep -qiE 'photopicker|documentsui|PickActivity' /tmp/picker.txt || { echo "FAIL: the phone's page of photos did not come up"; ok=0; }
+  for i in 1 2 3; do
+    timeout 40 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true; timeout 20 adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null || true
+    read -r PX PY < <(python3 - /tmp/ui.xml <<'PY'
+import re, sys
+T = open(sys.argv[1], errors='ignore').read(); best = None
+for m in re.finditer(r'<node [^>]*>', T):
+    n = m.group(0); g = lambda k: (re.search(k + r'="([^"]*)"', n) or [0, ''])[1]; b = re.findall(r'\d+', g('bounds'))
+    if len(b) == 4 and re.search(r'kick\.png|^(Photo|Media|Picture|Image) taken|^Photo ', g('text') + '|' + g('content-desc'), re.M) or 'icon_thumbnail' in g('resource-id'):
+        best = best or ((int(b[0]) + int(b[2])) // 2, (int(b[1]) + int(b[3])) // 2)
+print(*(best or (0, 0)))
+PY
+)
+    echo "photo at $PX $PY"; [ "${PX:-0}" != 0 ] && timeout 20 adb shell input tap "$PX" "$PY"; sleep 6; timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLPHOTO {.*}' > /tmp/photo.txt; [ -s /tmp/photo.txt ] && break
+  done
+  cat /tmp/photo.txt; timeout 20 adb exec-out screencap -p > "$S/$NAME-deckphoto.png" || true; [ -s /tmp/photo.txt ] || grep -oE '(text|content-desc)="[^"]+"' /tmp/ui.xml | head -40
+  python3 - /tmp/deck.txt /tmp/photo.txt <<'PY' || { echo "FAIL: a photo on your own deck"; ok=0; }
+import json, sys
+a, b = [json.loads(open(f).read().split('\n')[0].split(' ', 1)[1]) if open(f).read().strip() else {} for f in sys.argv[1:3]]
+sys.exit(0 if a and b and a['low'] >= 0 and a['top'] >= 0 and a['board'] > 60 and b['k'] == 'p' and b['bytes'] > 300 and not b['lost'] else 1)
+PY
 fi
 # other graphics chosen while you ride: the game goes on while they are made (the page does it by itself 130 s in)
 if [ "$NAME" = desert ]; then
@@ -163,7 +190,7 @@ PY
 fi
 # the Circuit: its card on the menu, stop 1, the card after the run with a star on it
 if [ "$NAME" = tutorial-medium ]; then
-  # first the three rooms of the first page, each photographed
+  # first the three rooms of the first page, each photographed: pictures with a height (an older WebView once drew them 0 high), and the tabs above the notice about updates, which a fresh install shows at the bottom
   for room in play parks challenges; do
     for i in $(seq 1 60); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -q "KLROOM $room" && break; sleep 2; done; timeout 20 adb exec-out screencap -p > "$S/$NAME-home-$room.png" || true
   done
@@ -172,7 +199,7 @@ if [ "$NAME" = tutorial-medium ]; then
 import json, sys
 T = open(sys.argv[1]).read().split('\n')[0]
 L = json.loads(T.split(' ', 1)[1]) if T else []
-sys.exit(0 if [d['id'] for d in L] == ['play', 'parks', 'challenges'] and all(d['imgs'] > 0 and d['ok'] == d['imgs'] and d['tabs'] >= 0 and d['top'] >= 0 and d['wide'] <= 1 for d in L) else 1)
+sys.exit(0 if [d['id'] for d in L] == ['play', 'parks', 'challenges'] and all(d['imgs'] > 0 and d['ok'] == d['imgs'] and d['tabs'] >= 0 and d['top'] >= 0 and d['wide'] <= 1 and d['low'] >= 60 and d['sum'] >= 40 for d in L) else 1)
 PY
   for i in $(seq 1 60); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLCIRCUIT {.*}' > /tmp/circuit.txt; [ -s /tmp/circuit.txt ] && break; sleep 3; done
   sleep 4; timeout 20 adb exec-out screencap -p > "$S/$NAME-circuit.png" || true

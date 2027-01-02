@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -19,6 +20,7 @@ import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -77,7 +79,7 @@ public class MainActivity extends Activity {
         banner.setPadding(dp(16), dp(12), dp(16), dp(12));
         banner.setVisibility(View.GONE);
         FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        root.addView(banner, bl);
+        root.addView(banner, bl); banner.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (b - t != ob - ot) v.post(this::pushInsets); });
         setContentView(root);
         padForInsets();
         immersive();
@@ -151,6 +153,12 @@ public class MainActivity extends Activity {
             @Override public boolean onConsoleMessage(ConsoleMessage m) {
                 Log.i("KicklineWeb", m.messageLevel() + " " + m.message() + " @" + m.sourceId() + ":" + m.lineNumber());
                 return true;
+            }
+            // a photo for your own deck (src/deckroom.js): the phone's own page of photos, which needs no permission
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                picked(null); picking = cb;
+                try { startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK); return true; }
+                catch (Exception e) { Log.w("KicklineWeb", "no page of photos", e); picking = null; return false; }
             }
         });
         web.setWebViewClient(new WebViewClient() {
@@ -266,6 +274,14 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); if (web != null) web.saveState(out); }
     @Override protected void onDestroy() { if (web != null) web.destroy(); super.onDestroy(); }
 
+    private static final int PICK = 41;
+    private ValueCallback<Uri[]> picking;
+    // (always answered, with nothing too: a page that waits for an answer never asks again)
+    private void picked(Uri u) { ValueCallback<Uri[]> cb = picking; picking = null; if (cb != null) cb.onReceiveValue(u == null ? null : new Uri[] { u }); }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (request == PICK) picked(result == RESULT_OK && data != null ? data.getData() : null); else super.onActivityResult(request, result, data);
+    }
+
     @Override public void onBackPressed() {
         if (web == null) { super.onBackPressed(); return; }
         // one step out of what is open (main.js stepBack); on the list: leave the app (keeps it in memory)
@@ -297,13 +313,13 @@ public class MainActivity extends Activity {
         });
     }
 
-    // The banner lies over the bottom of the page, where the Ollie button is: never while skating.
+    // The banner lies over the bottom of the page, where the Ollie button is: never while skating. Everywhere else the page ends above it (pushInsets), as the tabs are down there.
     // The page says when a run starts and ends (Bridge.playing).
     boolean bannerOn, playing;
-    void drawBanner() { banner.setVisibility(bannerOn && !playing ? View.VISIBLE : View.GONE); }
+    void drawBanner() { banner.setVisibility(bannerOn && !playing ? View.VISIBLE : View.GONE); pushInsets(); }
 
     String insetsJson() {
-        float d = getResources().getDisplayMetrics().density;
+        float d = getResources().getDisplayMetrics().density; int inB = this.inB + (banner != null && banner.getVisibility() == View.VISIBLE ? banner.getHeight() : 0);
         return "{\"t\":" + Math.round(inT / d) + ",\"r\":" + Math.round(inR / d) + ",\"b\":" + Math.round(inB / d) + ",\"l\":" + Math.round(inL / d) + "}";
     }
     void pushInsets() {
@@ -355,7 +371,11 @@ public class MainActivity extends Activity {
             // then the page to put the buttons where you want them (KLPADS): where WALK is, for a real finger to drag (emulator-check.sh), and once the phone's Back has closed it, where it went
             + "function pads(){document.querySelectorAll('.modal').forEach(function(m){m.classList.add('hide')});document.getElementById('tHelp').click();document.getElementById('hPads').click();var n=0,d=devicePixelRatio,I=window.__klInsets||{},T=setInterval(function(){var P=k.pads;if(++n<300&&!(P&&P.on))return;clearInterval(T);if(!P)return console.log('KLPADS {}');"
             + "setTimeout(function(){var A=P.rects(),w=A.walk,c=document.querySelector('#padRoom .glass').getBoundingClientRect(),low=0,top=9999;for(var q in A){low=Math.max(low,A[q].y+A[q].h);top=Math.min(top,A[q].y)}console.log('KLPADS '+JSON.stringify({x:Math.round((w.x+w.w/2)*d),y:Math.round((w.y+w.h/2)*d),by:Math.round(170*d),card:Math.round(c.top-(I.t||0)),free:Math.round(top-c.bottom),low:Math.round(innerHeight-(I.b||0)-low)}));"
-            + "var C=setInterval(function(){if(P.on)return;clearInterval(C);console.log('KLPADEND '+JSON.stringify({walk:P.p.up.walk||null,kept:JSON.parse(localStorage.getItem('kickline.settings')).pads||null,lost:k.scene.renderer.getContext().isContextLost()}))},200)},1500)},200)}}"
+            + "var C=setInterval(function(){if(P.on)return;clearInterval(C);console.log('KLPADEND '+JSON.stringify({walk:P.p.up.walk||null,kept:JSON.parse(localStorage.getItem('kickline.settings')).pads||null,lost:k.scene.renderer.getContext().isContextLost()}));setTimeout(deck,6000)},200)},1500)},200)}"
+            // and the page of your own deck (KLDECK): where PHOTO is, for a real finger; the phone's page of photos comes up, and what is chosen there lands on the board (KLPHOTO)
+            + "function deck(){document.querySelectorAll('.modal').forEach(function(m){m.classList.add('hide')});k.openDeckRoom(function(){});var n=0,d=devicePixelRatio,I=window.__klInsets||{},T=setInterval(function(){var D=k.deckRoom;if(++n<300&&!(D&&D.on&&D.V))return;clearInterval(T);if(!D)return console.log('KLDECK {}');"
+            + "setTimeout(function(){var b=document.getElementById('dkPhoto').getBoundingClientRect(),t=document.getElementById('dkDone').getBoundingClientRect();console.log('KLDECK '+JSON.stringify({x:Math.round((b.x+b.width/2)*d),y:Math.round((b.y+b.height/2)*d),low:Math.round(innerHeight-(I.b||0)-b.bottom),top:Math.round(t.top-(I.t||0)),board:Math.round(D.V.k)}));"
+            + "var C=setInterval(function(){var q=D.d.items[0];if(!q)return;clearInterval(C);console.log('KLPHOTO '+JSON.stringify({k:q.k,ar:Math.round(q.ar*100)/100,bytes:q.src.length,lost:k.scene.renderer.getContext().isContextLost()}))},300)},1500)},200)}}"
             // the desert, begun on Low: Medium is chosen in Settings while you ride. How many graphics programs that made between two frames, and the longest
             // wait (KLGFX): all at once it stood still for seconds (Bradley, Dec 27 2026: "changing the settings ... freezes the whole site")
             + "if(k&&k.level&&k.level.spot&&k.level.spot.id=='dryfork')setTimeout(function(){var P=WebGL2RenderingContext.prototype,L=P.linkProgram,n=0,most=0,all=0,slow=0,fr=0,t=performance.now(),b=t,on=1;"
@@ -379,7 +399,7 @@ public class MainActivity extends Activity {
             // the first page's three rooms, 15 s each to be photographed (KLROOM), and what was measured in them (KLHOME): the pictures in sight, the tabs over the system's bar, the first card under the other one
             + "function rooms(go){var L=['play','parks','challenges'],n=0,all=[];(function next(){if(n>=L.length){console.log('KLHOME '+JSON.stringify(all));return go()}var id=L[n++];document.querySelector('#homeTabs [data-tab='+id+']').click();"
             + "setTimeout(function(){var P=document.getElementById('panel'),I=window.__klInsets||{},on=function(e){return e.getClientRects().length>0},im=[].filter.call(P.querySelectorAll('img'),function(i){return on(i)&&i.getBoundingClientRect().top<innerHeight}),b=document.querySelector('#homeTabs button').getBoundingClientRect(),c=[].filter.call(P.children,on)[0];c=(c.id=='homeChips'?c.firstElementChild:c).getBoundingClientRect();"
-            + "all.push({id:id,imgs:im.length,ok:im.filter(function(i){return i.naturalWidth==480}).length,tabs:Math.round(innerHeight-b.bottom-(I.b||0)),top:Math.round(c.top-(I.t||0)),wide:P.scrollWidth-P.clientWidth});console.log('KLROOM '+id)},5000);setTimeout(next,15000)})()}"
+            + "all.push({id:id,imgs:im.length,ok:im.filter(function(i){return i.naturalWidth==480}).length,tabs:Math.round(innerHeight-b.bottom-(I.b||0)),top:Math.round(c.top-(I.t||0)),wide:P.scrollWidth-P.clientWidth,low:Math.min.apply(null,im.map(function(i){var q=i.getBoundingClientRect();return Math.round(Math.min(q.width,q.height))})),sum:Math.round(innerHeight-b.bottom)});console.log('KLROOM '+id)},8000);setTimeout(next,22000)})()}"
             // then a game of S.K.A.T.E. against the first rival (KLRIVAL): they set one, seen through the camera, and lose on the next; its clock goes faster than a slow test phone draws (and the camera waits for you to land, which at a picture a second takes too long: set down)
             + "function rival(){var Q=function(s){return document.querySelector(s)},o={go:0,cam:0,far:0,bar:''};Q('#rMap').click();setTimeout(function(){o.card=Q('#rivalCard').textContent;Q('#rivalCard [data-rival]').click();setTimeout(function(){"
             + "var D=k.duel;o.hash=location.hash;o.view=k.g.view;D.rnd=function(){return 0};if(D.g.phase=='set'&&D.g.turn==0)D.skate('miss');var p0=null,i=setInterval(function(){if(D.filming&&D.go.kind=='land'){o.go++;if(!k.duelCam.on&&k.s.air){var P=k.s.pos;P.y=k.world.height(P.x,P.z);k.s.vel={x:0,y:0,z:0};k.s.air=null;k.s.grounded=true}if(k.duelCam.on)o.cam++;else o.no=[!!k.s.air,!!k.s.walk,k.duelCam.off,k.duelCam.free,document.hidden,Q('.modal:not(.hide)')?Q('.modal:not(.hide)').id:''];var p=D.pose().pos;p0=p0||p;o.far=Math.max(o.far,Math.hypot(p.x-p0.x,p.z-p0.z));o.bar=Q('#skBar').textContent}"

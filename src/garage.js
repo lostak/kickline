@@ -17,6 +17,7 @@ import { GEAR, SLOTS, BODY, SELF, ACHIEVEMENTS, gearById, PRESET_N } from './pro
 import { POSES, poseById, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, orbitFrom, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photo.js';
 
 // ---------------- room + layout (pure) ----------------
+import { ownDeck } from './owndeck.js';
 import { ROOM, PLINTH, EYE } from './room.js';
 export { ROOM, PLINTH, EYE };
 // each wall: the direction its face points into the room, and the "along" axis seen from inside
@@ -195,8 +196,14 @@ function neonTex(text, sub, color, color2) {
     g.font = '700 46px Manrope, sans-serif'; g.shadowColor = color2; g.shadowBlur = 20; g.fillStyle = color2; g.fillText(sub, w / 2, h * 0.84);
   });
 }
+// your own deck (owndeck.js), or the place where it will hang
+function ownArt() {
+  if (ownDeck().design) { const t = new THREE.CanvasTexture(ownDeck().canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+  return tex(128, 512, (g, w, h) => { g.fillStyle = '#20243f'; g.fillRect(0, 0, w, h); g.strokeStyle = '#c8ff2e'; g.lineWidth = 5; g.setLineDash([16, 12]); g.beginPath(); g.roundRect(9, 9, w - 18, h - 18, w / 2 - 9); g.stroke(); g.fillStyle = '#c8ff2e'; g.fillRect(w / 2 - 24, h * 0.36 - 5, 48, 10); g.fillRect(w / 2 - 5, h * 0.36 - 24, 10, 48); g.translate(w / 2, h * 0.64); g.rotate(-Math.PI / 2); g.font = '800 30px "Chakra Petch", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('YOUR OWN', 0, 0); });
+}
 // deck bottoms: Kickline's own graphics, one canvas per deck
 function deckArt(gr, locked) {
+  if (gr.id === 'deck-own') return ownArt();
   return tex(128, 512, (g, w, h) => {
     const c = gr.color;
     const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, c); grd.addColorStop(1, shade(c, -0.35));
@@ -659,6 +666,7 @@ export class Garage {
     });
     this.root.querySelector('#gStations').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) { this.go(b.dataset.st); this.renderPanel(); } });
     this.root.querySelector('#gPanel').addEventListener('click', (e) => {
+      if (e.target.closest('[data-design]')) { this.h.design?.((made) => this.designed(made)); return; }
       const b = e.target.closest('[data-pick]'); if (b) { this.select(b.dataset.pick); return; }
       const w = e.target.closest('[data-wear]'); if (w) { this.wearPreset(+w.dataset.wear); return; }
       const sv = e.target.closest('[data-psave]'); if (sv) { this.savePreset(+sv.dataset.psave); return; }
@@ -698,6 +706,7 @@ export class Garage {
       if (p.look()[gr.slot].id !== gr.id && this.h.onEquip(gr.id) !== false) this.dress();
     } else if (gr) {
       if (this.station !== gr.slot) this.go(gr.slot);
+      if (gr.id === 'deck-own' && !ownDeck().design) { this.sel = id; this.renderPanel(); this.h.design?.((made) => this.designed(made)); return; }
       if (p.unlocked(gr)) {
         this.preview = null;
         const changed = p.look()[gr.slot].id !== gr.id;
@@ -714,6 +723,8 @@ export class Garage {
     }
     this.renderPanel();
   }
+  /** back from the page of your own deck: it is on your board and on the wall */
+  designed(made) { if (made && ownDeck().design) { this.sel = 'deck-own'; this.h.onEquip('deck-own'); this.refreshItems(); this.kickflip(); } this.renderPanel(); }
   kickflip() { if (!this.hop) this.hop = { t: 0 }; }
   // next / previous wall (a flick on a phone, PageDown / PageUp on a computer)
   step(k) {
@@ -944,10 +955,12 @@ const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF
 export const SLOT_NAME = { deck: 'Deck', wheels: 'Wheels', hoodie: 'Hoodie', pants: 'Pants', hat: 'Hat', shoes: 'Shoes' };
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function swatch(g, look) {
+  if (g.id === 'deck-own') return 'background:conic-gradient(#ff5a36,#ffcc33,#c8ff2e,#4dffc3,#58c4ff,#a98bff,#ff2e88,#ff5a36)';
   const col = g.color === 'deck' ? look.deck.color : g.color || 'transparent';
   return `background:${esc(col)}${g.glow ? `;box-shadow:0 0 ${6 + g.glow * 10}px ${esc(col)}` : ''}`;
 }
 function infoGear(g, p, look) {
+  if (g.id === 'deck-own') { const have = !!ownDeck().design; return `<div class="ginfo own"><i style="${swatch(g, look)}"></i><div><b>${esc(g.name)}</b><span>${have ? (look.deck.id === g.id ? 'Equipped' : 'Tap to wear it') : 'Your photos, words and stickers on a board'}</span><small>It stays on this device.</small></div><button class="btn go" type="button" data-design>${have ? 'Change it' : 'Make it'}</button></div>`; }
   const li = lockInfo(g, p), on = look[g.slot].id === g.id;
   return `<div class="ginfo${li.locked ? ' locked' : ''}"><i style="${swatch(g, look)}"></i><div><b>${esc(g.name)}</b><span>${on ? 'Equipped' : li.locked ? esc(li.text) : 'Tap to wear it'}</span>${li.locked ? `<small>${esc(li.sub || '')}</small><em><u style="width:${Math.round(100 * (li.pct || 0))}%"></u></em><small>Previewing on your skater</small>` : ''}</div></div>`;
 }

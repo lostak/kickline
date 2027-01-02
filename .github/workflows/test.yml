@@ -41,7 +41,7 @@ jobs:
           - portal clip appstart rivals
           - hear lessons keymap gamepad back home
           - regain hilltown ward packs
-          - tour part pads
+          - tour part pads deckroom
     env:
       TZ: UTC
     steps:

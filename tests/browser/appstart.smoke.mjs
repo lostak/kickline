@@ -19,7 +19,7 @@ const srv = createServer(async (q, r) => {
 });
 await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
 const origin = `http://127.0.0.1:${srv.address().port}`;
-const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
 // one phone: what it has stored, how its last run ended. Returns { page, q(): the quality now }
 async function phone(stored = {}, { exit, url = '', hash = '', late = 0, battery } = {}) {

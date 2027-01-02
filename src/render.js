@@ -168,6 +168,7 @@ import { NearCars, NEAR as CAR_NEAR, FEW, RANGE as CAR_RANGE, MOVING, handOver a
 import { spare } from './spare.js';
 import { ShadowCache, castAside, solidShadow, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 import { Swap, sameKind } from './swap.js';
+import { ownDeck } from './owndeck.js';
 import { BARE, NONE, EDGE_GLSL, curbAt, onOthers } from './roadedge.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -4525,8 +4526,9 @@ function roofGeometry(roofs) {
 
 const patterns = new Map();
 function deckPattern(kind, color) {
-  const key = kind + color;
+  const key = kind === 'own' ? kind : kind + color;
   if (patterns.has(key)) return patterns.get(key);
+  if (kind === 'own') { const t = new THREE.CanvasTexture(ownDeck().canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; ownDeck().on(() => { t.needsUpdate = true; }); patterns.set(key, t); return t; }
   const c = document.createElement('canvas'); c.width = 32; c.height = 128;
   const x = c.getContext('2d');
   x.fillStyle = color; x.fillRect(0, 0, 32, 128);
