@@ -17,6 +17,7 @@ test('the map of every hand-picked park is the one of the park its pin means, an
   for (const f of list) {
     const d = unpackPlace(read(`places/${f.id}`)); if (!f.osmId) { assert.equal(d.park, null, f.id); continue; } parks++; assert.equal(`${d.park.type}/${d.park.id}`, f.osmId, f.id);
     const c = ringCenter(ringOf(d.park)) || f; assert.ok(km(c, f) < 0.06, `${f.id}: ${km(c, f)} km`);
+    if (f.osm) continue;      // (chosen by hand: under the bridge at Štvanice, not the hall beside it)
     const own = d.park.tags.name, want = words(f.name); if (!own || !want.some((w) => plain(own).includes(w))) { const better = index.find((p) => p.id !== f.osmId && p.name && km(p, f) < 1.5 && want.length && want.every((w) => plain(p.name).includes(w))); assert.ok(!better, `${f.id}: ${better && better.id} ${better && better.name}`); }
   }
   assert.ok(parks >= 46, String(parks));

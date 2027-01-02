@@ -15,6 +15,7 @@ export const SEEDS = {
   'pier62': {"Heelflip":[1,2],"50-50 Grind":[2],"Manual":[1,2],"Impossible":[1],"Air 180":[1]},
   'livi': {"Varial Kickflip":[1,2],"Method Air":[1,2],"Double Kickflip":[1,3],"Stalefish Grab":[1],"Indy Grab":[1]},
   'rom': {"360":[1],"Melon Grab":[1,2],"Method Air":[1,2],"Heelflip":[1,2],"Manual":[1,2]},
+  'petrusse': {"Nosegrind":[1,4],"180 Kickflip":[1,2,5],"Impossible":[1,4],"Stalefish Grab":[1],"Smith Grind":[1,4]},
   'plainpalais': {"Varial Kickflip":[1,3],"5-0 Grind":[1,8],"Hardflip":[1,3],"Pop Shove-it":[1,4],"Double Kickflip":[1]},
   'bordeaux': {"Pop Shove-it":[1,2],"Kickflip":[1,2],"Tre Flip":[1,2],"Heelflip":[1,2],"50-50 Grind":[1,2,6]},
   'prado': {"360":[1,4],"Indy Grab":[1],"Method Air":[1],"Impossible":[1,4],"180 Kickflip":[1,3]},

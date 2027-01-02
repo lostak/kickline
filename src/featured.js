@@ -50,7 +50,7 @@ export const FEATURED = [
   P('faelled', 'Fælledparken Skatepark', 'Copenhagen, Denmark', 55.69945, 12.56302, 'eu', 'way/119587567'),
   P('malmo', 'Stapelbäddsparken', 'Malmö, Sweden', 55.6141, 12.9784, 'eu'),
   P('mellow', 'Mellowpark', 'Berlin, Germany', 52.45592, 13.56352, 'eu', 'way/24039173'),
-  P('stvanice', 'Štvanice Skatepark', 'Prague, Czechia', 50.09578, 14.44171, 'eu', 'relation/3949551'),
+  P('stvanice', 'Štvanice Skatepark', 'Prague, Czechia', 50.09743, 14.43669, 'eu', 'node/386620211'),
   P('oslo', 'Voldsløkka Skatepark', 'Oslo, Norway', 59.92930, 10.75684, 'eu', 'way/845591015'),
 
   P('bondi', 'Bondi Skatepark', 'Sydney, Australia', -33.8912, 151.2768, 'ap'),
