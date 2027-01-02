@@ -1831,6 +1831,7 @@ function offerReplay(cover = false) {
   const C = $('clipChip'); C.textContent = cover ? 'Cover shot' : 'Replay that'; cover ? (C.dataset.shot = 1) : delete C.dataset.shot; C.classList.remove('hide'); clearTimeout(chipT); chipT = setTimeout(() => $('clipChip').classList.add('hide'), 6000);
 }
 $('clipChip').onclick = () => { const C = $('clipChip'); C.classList.add('hide'); startReplay(); if (C.dataset.shot) openCover(); };
+let hitAt = 0;      // when a knee, a hip or a hand last hit the ground in a fall, g.time
 let stood = null;      // where on the tape the rider was shown last: { f: frames, t }
 let replayWas = null;                                 // the frame before, for what a replay sounds like
 // ---- a replay as a video (clipper.js, fetched with the first replay)
@@ -2700,7 +2701,7 @@ function frame(now) {
       if (!modal && !g.replay && !(story && story.on && story.camera(dt))) updatePlayCamera(dt, view);
     }
     const R = g.replay; if (!R || !R.f || still) stood = null; else { if (!stood || stood.f !== R.f) stood = { f: R.f, t: null }; if (R.held) for (const [t, d] of runUp(R.f, stood.t, R.t)) scene.updateSkater(frameAt(R.f, t).frame, d); stood.t = R.t; }      // (a picture that stands still, moved to: they get there as they would have)
-    scene.updateSkater(view, skDt); shine(still ? 0 : dt, view);
+    scene.updateSkater(view, skDt); const hit = scene.skater.takeThud(); if (hit > 1.4 && g.time - hitAt > 0.1) { hitAt = g.time; sound.body(Math.min(1, hit / 5)); } shine(still ? 0 : dt, view);
     maker.tick(now); if (maker.go) toBuilt();                                 // (also with a menu open: friends are still building)
     // (friends see you stand still, not coast on and snap back)
     crew.extra = duel ? duel.tick(still ? 0 : dt, s) : liner.tick(still ? 0 : dt, tState.push || tState.ollie || (padNow && (padNow.y < -0.5 || padNow.down.includes(0))) || has('KeyW', 'ArrowUp', 'Space'));

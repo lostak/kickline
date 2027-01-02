@@ -118,6 +118,7 @@ import { poleShape, wiresOf, wireMesh } from './powerview.js';
 import { afterSun, lightThrough, skin } from './sss.js';
 import { GRAB, grabPose } from './grabs.js';
 import { Bend, BEND } from './bend.js';
+import { frameOf, riseOf, startTumble, stepTumble } from './tumble.js';
 import { newBends, PIECE, plainInto, WOVEN, wornBy } from './outfit.js';
 import { plainShadows } from './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
@@ -3974,7 +3975,7 @@ export function buildSkater(look = {}) {
   let grabK = 0, grabG = grabPose('Indy');                      // grabs.js: how far into one, and which
   const bend = new Bend(); let deepW = 1;                                     // bend.js: how far the knees are bent
   let openW = 0; const OPEN = 0.42;                            // rad: how far the chest is open to the way you go
-  let bertW = 0, coffW = 0, hipY = 0, bailT = 0, pushW = 0, windW = 0, boneW = 0, wpW = 0, towW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
+  let thud = 0, bertW = 0, coffW = 0, hipY = 0, bailT = 0, pushW = 0, windW = 0, boneW = 0, wpW = 0, towW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
   let headA = 0, headV = 0, lookDown = 0; const eHead = new THREE.Euler();    // the head's turn on the neck
   let walkW = 0, walkPh = 0, climbW = 0, boneBack = false;                     // on foot (walk.js): blend, gait phase
@@ -4042,7 +4043,25 @@ export function buildSkater(look = {}) {
   const POLE_SIDE = new THREE.Vector3(1, 0.15, 0), POLE_FWD = new THREE.Vector3(0.35, 0.1, 1), poleF = new THREE.Vector3();
   const roomAt = { x: 0, z: 0 }, roomTo = { x: 0, z: 0 };
   const stand = { up: 0, x: NaN, z: NaN };
+  // ---- a fall (tumble.js): the joints of the pose you fell out of go on by themselves, and the rider is posed by them
+  let tum = null, tumW = 0; const tAt = { x: 0, y: 0, z: 0, yaw: 0 }, tumF = { hip: [0, 0, 0], up: [0, 0, 0], front: [0, 0, 0], across: [0, 0, 0], chest: [0, 0, 0] }, qTilt = new THREE.Quaternion(), qTum = new THREE.Quaternion(), mTilt = new THREE.Matrix4(), tj = Array.from({ length: 13 }, () => new THREE.Vector3()), tUp = new THREE.Vector3(), tFront = new THREE.Vector3(), tSide = new THREE.Vector3(), tOut = new THREE.Vector3();
+  function letGo(s, world) {
+    root.updateMatrixWorld(true); const at = (o) => o.getWorldPosition(new THREE.Vector3()), P = [at(legs[0].hip), at(legs[1].hip), at(arms[0]), at(arms[1]), at(head).addScaledVector(tUp.set(0, 1, 0).applyQuaternion(head.getWorldQuaternion(qTum)), 0.11), ...[0, 1].map((i) => at(arms[i].userData.elbow)), ...[0, 1].map((i) => at(arms[i].userData.hand)), ...[0, 1].map((i) => at(legs[i].knee)), ...[0, 1].map((i) => at(legs[i].foot).add(tUp.set(0, ANKLE, 0)))];
+    const dx = s.pos.x - root.position.x, dz = s.pos.z - root.position.z, dy = Math.abs(s.pos.y - root.position.y) > 1 ? s.pos.y - root.position.y : 0; tumW = 1; return startTumble(P.map((p) => [p.x + dx, p.y + dy, p.z + dz]), s.vel, Math.sin(s.time * 7.7), world ? s.pos.y - world.height(s.pos.x, s.pos.z, false, s.pos.y) : 0);
+  }
+  // what of it is under the rider's own frame (tilt), and the body by it, as far as w
+  function lieDown(w) {
+    frameOf(tum, tumF); tilt.updateWorldMatrix(true, false); mTilt.copy(tilt.matrixWorld).invert(); qTilt.setFromRotationMatrix(mTilt); for (let i = 0; i < 13; i++) tj[i].fromArray(tum.p, i * 3).applyMatrix4(mTilt); tUp.fromArray(tumF.up).applyQuaternion(qTilt); tFront.fromArray(tumF.front).applyQuaternion(qTilt); tSide.fromArray(tumF.across).applyQuaternion(qTilt);
+    qTum.setFromRotationMatrix(mArm.makeBasis(tFront, tUp, tSide)); const hipAt = vHold.set(0, 0.86, 0).applyQuaternion(body.quaternion).add(body.position).lerp(vT.addVectors(tj[0], tj[1]).multiplyScalar(0.5), w); body.quaternion.slerp(qTum, w); body.position.copy(hipAt).sub(vS.set(0, 0.86, 0).applyQuaternion(body.quaternion));
+    tSide.fromArray(tumF.chest).applyQuaternion(qTilt); torso.quaternion.slerp(qz.setFromAxisAngle(Y_AX, Math.atan2(tSide.dot(tFront), tSide.dot(vD.crossVectors(tFront, tUp)))), w);
+    body.updateMatrix(); torso.updateMatrix(); mTilt.multiplyMatrices(body.matrix, torso.matrix).invert(); vD.copy(tj[4]).applyMatrix4(mTilt).sub(head.position).normalize(); if (vD.y < 0.75) { const k = 0.66 / Math.max(1e-3, Math.hypot(vD.x, vD.z)); vD.set(vD.x * k, 0.75, vD.z * k).normalize(); } head.quaternion.slerp(qz.setFromUnitVectors(Y_AX, vD), w);
+    for (let i = 0; i < 2; i++) {      // the arms, by their elbows
+      const A = arms[i], S = vS.copy(A.position), E = vK.copy(tj[5 + i]).applyMatrix4(mTilt).sub(S).normalize(), H = vD.copy(tj[7 + i]).applyMatrix4(mTilt).sub(vT.copy(tj[5 + i]).applyMatrix4(mTilt)).normalize(), c = Math.max(-1, Math.min(1, E.dot(H))); H.addScaledVector(E, -c); if (H.lengthSq() < 1e-6) H.set(1, 0, 0).addScaledVector(E, -E.x); H.normalize();
+      A.quaternion.slerp(qz.setFromRotationMatrix(mArm.makeBasis(H, vT.copy(E).negate(), vP.crossVectors(H, vT))), w); const e = A.userData.elbow.rotation; e.z += (Math.acos(c) - e.z) * w; e.x *= 1 - w; e.y *= 1 - w;
+    }
+  }
   function update(s, dt, world) {
+    if (s.bail > 0 && !tum && !s.walk) tum = letGo(s, world);
     root.position.set(s.pos.x, s.pos.y + standOn(stand, s, dt, world), s.pos.z);
     // on a rail the ground normal means nothing (a ledge edge would tip you sideways): stay upright
     // on a wall the wheels are on the face: the board stands up against it (≈70°), rider leaning in
@@ -4253,6 +4272,7 @@ export function buildSkater(look = {}) {
     }
     // bails: the rider goes down toward where they were heading, the board flies off on its own
     bailT = s.bail > 0 ? Math.min(1, bailT + dt * 4) : Math.max(0, bailT - dt * 3);
+    if (tum) { if (s.bail > 0) { tAt.x = root.position.x; tAt.y = s.pos.y; tAt.z = root.position.z; tAt.yaw = s.yaw; thud = Math.max(thud, stepTumble(tum, dt, (x, z, y) => { const g = world.height(x, z, false, y); return world.skin ? g + world.skin.over(x, z, g) : g; }, tAt, riseOf(s.bail))); tumW = 1; } else { tumW = bailT * bailT * (3 - 2 * bailT); if (bailT <= 0) tum = null; } }
     if (s.bail > 0 && !slam) slam = startSlam(s);
     const fd = slam ? slam.dir : 1;
     body.rotation.z = -0.35 * bailT - leanA * 0.7 * (1 - bailT);
@@ -4264,7 +4284,7 @@ export function buildSkater(look = {}) {
       if (s.bail > 0) stepSlam(slam, dt, world);
       root.updateMatrixWorld(true);
       // the board leaves your feet at once (the rider takes a beat to go down)
-      slamB = s.bail > 0 ? Math.min(1, slamB + dt * 20) : bailT;
+      slamB = s.bail > 0 ? Math.min(1, slamB + dt * 20) : bailT * bailT;
       tilt.worldToLocal(vSlam.copy(slam.p)).multiplyScalar(slamB);
       board.position.copy(vSlam);
       board.rotation.set(slam.rx * slamB, slam.ry * slamB, 0, 'YXZ');
@@ -4322,6 +4342,7 @@ export function buildSkater(look = {}) {
       const G = grabG, [hx, hy, hz] = G.hip, B = body.position; B.x += (hx - B.x) * gw; B.y += (hy - 0.86 - B.y) * gw; B.z += (hz - B.z) * gw; qz.setFromEuler(eUp.set(...G.turn));
       if (G.hold) { board.position.lerp(vHold.set(...G.hold), gw); board.quaternion.slerp(qz, gw); } else { const k = 1 + 0.06 * Math.sin(s.time * 3.1); board.position.addScaledVector(vHold.set(...G.board), gw); board.quaternion.multiply(qa.identity().slerp(qz, gw * k)); }
     }
+    if (tum) lieDown(tumW);
     board.updateMatrix(); body.updateMatrix(); bodyInv.copy(body.matrix).invert();
     if (gw > 0) {      // (the hand goes there along a line of its own, out round your hip: turned straight from one pose to the other, an arm that ends behind you went through you in a frame)
       const w = grabG.hold ? Math.max(0, gw * 2.4 - 1.4) : gw, to = vHold.set(...grabG.at).applyMatrix4(board.matrix); if (w < 1) { const h = handAt(grabG.hand, vReach), out = (grabG.hand ? -1 : 1) * 0.22 * Math.sin(Math.PI * w); to.lerp(h, 1 - w); to.z += out; }
@@ -4345,14 +4366,14 @@ export function buildSkater(look = {}) {
         const w = catchWeight(pr);
         if (w > 0) f.lerp(tmp.set(0, DECK, L.z * 2.1).applyMatrix4(board.matrix), w);
       } else if (hip) { f.set(0.03, DECK + 0.16 * Math.min(1, -hipY / 0.35), L.z * 1.7); f.y = Math.max(f.y, DECK + board.position.y); }
-      else f.set(0, DECK, L.z * 2.1).applyMatrix4(board.matrix);
+      else { f.set(0, DECK, L.z * 2.1); if (!(tum && s.bail <= 0)) f.applyMatrix4(board.matrix); }      // (getting up, you step to where the board comes to)
       if (flatOn && !s.flip) {
         if (fl.w[i] > 1e-3) f.lerp(fl.at[i], fl.w[i]);
         if (upW > 1e-3) f.lerp(tmp.set(i ? 0.16 : -0.02, 0.1, L.z * 1.7).applyMatrix4(body.matrix), Math.min(1, upW * 3));     // (up there with you, one a little ahead of the other)
       }
       if (gw > 0 && grabG.off) f.lerp(tmp.set(grabG.off[0], grabG.off[1], (i ? 1 : -1) * grabG.off[2]).applyMatrix4(body.matrix), gw);      // (legs straight down, the board is in your hand)
       if (cw > 0) f.lerp(tmp.set(i ? 0.05 : -0.05, DECK + 0.1 + (i ? 0.07 : 0), 0.8 * mir), cw);              // legs out in front, one over the other
-      if (bailT > 0) { tmp.set(0.2, 0.1, L.z * 2).applyMatrix4(body.matrix); f.lerp(tmp, bailT); }
+      if (tum) f.lerp(tmp.set(tj[11 + i].x, tj[11 + i].y - ANKLE, tj[11 + i].z), tumW); else if (bailT > 0) { tmp.set(0.2, 0.1, L.z * 2).applyMatrix4(body.matrix); f.lerp(tmp, bailT); }
       f.y += ANKLE;
     }
     if (pushing) {
@@ -4387,6 +4408,7 @@ export function buildSkater(look = {}) {
       pole.copy(POLE_SIDE).lerp(poleF, pw * (back ? 1 : 0.6));
       if (gw > 0) pole.lerp(poleF.set(grabG.knees[0], grabG.knees[1], (i ? 1 : -1) * grabG.knees[2]), gw);
       if (walkW > 1e-3) pole.lerp(poleF.set(0, 0.1, 1), walkW);           // on foot the knees bend the way you face, walking backward too
+      if (tum) pole.lerp(poleF.copy(tj[9 + i]).addScaledVector(tj[i], -0.5).addScaledVector(tj[11 + i], -0.5).addScaledVector(tFront, 0.03).normalize(), tumW);
       solveLeg(L, footT[i], pole);
       L.foot.position.copy(footT[i]); L.foot.position.y -= ANKLE;
       // shoes sit across the board; while pushing both turn to point down it, the push foot's toe dips as it swings
@@ -4399,6 +4421,11 @@ export function buildSkater(look = {}) {
       else if (flatOn && fl.w[i] > 0.5) { /* off the deck: the sole stays level */ }
       else if (onBoard && !(back && (pushing || wpW > 0.4)) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
       if (back && wpW > 0.4) qa.setFromUnitVectors(Y_NEG, wallAt);        // sole flat on the wall
+      if (tum) {      // (the sole goes with the shin; lying on your front the toes point back)
+        const Y = vS.subVectors(tj[9 + i], tj[11 + i]).normalize(); const level = step(Y.y, 0.2, 0.65); Y.lerp(Y_AX, level).normalize(); const dn = Math.max(0, Math.min(1, -tumF.front[1])) * 0.85, Z = vD.copy(tFront).multiplyScalar(1 - dn).addScaledVector(Y, -dn - 0.15); Z.addScaledVector(Y, -Z.dot(Y) * level).normalize(); Y.addScaledVector(Z, -Y.dot(Z)).normalize();
+        vT.copy(L.hip.position).applyMatrix4(body.matrix); const far = footT[i].distanceTo(vT); if (far > THIGH + SHIN) footT[i].lerp(vT, 1 - (THIGH + SHIN) / far);      // (a shoe stays on its leg)
+        L.foot.position.copy(footT[i]); L.foot.position.y -= ANKLE; qa.slerp(qz.setFromRotationMatrix(mArm.makeBasis(vP.crossVectors(Y, Z), Y, Z)), tumW); L.foot.position.lerp(vT.set(0, -ANKLE, 0).applyQuaternion(qa).add(footT[i]), tumW);
+      }
       L.foot.quaternion.copy(qa);
       if (toe) L.foot.rotateX(toe);
       if (walkW > 1e-3) L.foot.rotateX(tips[i] * walkW);
@@ -4453,7 +4480,7 @@ export function buildSkater(look = {}) {
   root.userData.drape = () => { if (fine) WOVEN.kit.drape(bends, { torso, legs, arms }); };
   Object.assign(root.userData, { weave() { if (!fine) { fine = true; for (const m of cloths) m.needsUpdate = true; } }, trial: () => woven(matter('cloth', { color: 0xffffff }), true) });      // (trial: a material of the kind it will have, to build its program with)
   root.updateMatrixWorld = function (force) { THREE.Object3D.prototype.updateMatrixWorld.call(this, force); if (this.visible) this.userData.drape(); };
-  return { root, update, setGear, slamState: () => slam, yawState: () => yawSm, parts: { tilt, board, body, torso, head, hair, legs, arms, wheels, trucks }, matte, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
+  return { root, update, setGear, slamState: () => slam, fallen: () => tum, takeThud: () => { const k = thud; thud = 0; return k; }, yawState: () => yawSm, parts: { tilt, board, body, torso, head, hair, legs, arms, wheels, trucks }, matte, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
 }
 
 // a friend's outfit from the gear ids they share (unknown ids are ignored; nothing else is read)
