@@ -32,7 +32,7 @@ async function open(ctx, hash, name) {
   page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
   // 'commit', not 'load': the load event waits on the park's start-up downloads and shader compiles,
   // which take 25-40 s in a third software-GL tab on a 2-core runner. The waits below check the real state.
-  await page.goto(`${origin}/${hash}`, { waitUntil: 'commit' });
+  await page.goto(`${origin}/${hash}`, { waitUntil: 'commit', timeout: 180000 });
   return page;
 }
 async function setup(ctx, name) {

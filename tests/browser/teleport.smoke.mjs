@@ -55,7 +55,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
   const spot = (x, z) => p.evaluate(([a, b]) => { const [u, v] = __kickline.area.v.toScreen(a, b), r = document.getElementById('areaC').getBoundingClientRect(); return [r.left + u, r.top + v]; }, [x, z]);
   const hit = async ([x, y]) => (view.touch ? p.touchscreen.tap(x, y) : p.mouse.click(x, y));
   const shut = () => p.evaluate(() => document.getElementById('area').classList.contains('hide'));
-  await p.goto(BASE + view.url); await start();
+  await p.goto(BASE + view.url, { timeout: 180000 }); await start();
   if (view.touch) await p.evaluate(() => __kickline.openCity('harbor-plaza'));
   await p.waitForFunction(() => __kickline.g.view === 'play');
 
@@ -124,7 +124,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
     // not through a race
     await p.evaluate(() => { const S = __kickline.story; S.start(S.log.find('job-block')); }); await p.waitForFunction(() => __kickline.story.run && __kickline.story.run.live); await storyMap(); await p.touchscreen.tap(...await at(-61, 70)); assert.match(await p.textContent('#stNote'), /middle of this one/);
     await p.evaluate(() => { document.getElementById('stMap').classList.add('hide'); __kickline.story.quit(); __kickline.story.save(); });
-    await p.reload(); await start(); await p.evaluate(() => __kickline.openStory()); await p.waitForFunction(() => !!__kickline.story.been); assert.deepEqual(await p.evaluate(() => [__kickline.story.been.has(-61, 70), __kickline.story.been.has(180, -160)]), [true, false], 'the save remembers');
+    await p.reload({ timeout: 180000 }); await start(); await p.evaluate(() => __kickline.openStory()); await p.waitForFunction(() => !!__kickline.story.been); assert.deepEqual(await p.evaluate(() => [__kickline.story.been.has(-61, 70), __kickline.story.been.has(180, -160)]), [true, false], 'the save remembers');
   }
   assert.deepEqual(errs, [], 'no page errors'); console.log(name + ': ok'); await c.close();
 }

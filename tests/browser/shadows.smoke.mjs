@@ -37,7 +37,7 @@ try {
     const T = Date.UTC(2026, 11, 18, 12), RealDate = Date;
     globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
   });
-  await page.goto(`${origin}/#city`);
+  await page.goto(`${origin}/#city`, { timeout: 180000 });
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 300000 });
   // (the street goes up a piece a frame after you're in: compare two frames once it all stands)
   await page.waitForFunction(() => { const S = window.__kickline.scene; return S.shadowCache.stats.frames > 5 && !(S.townSteps && S.townSteps.length) && !S.leafSteps && !S.carsDue && !(S._ao && S._ao.u && (S._ao.work || S._ao.u.uKAOr.value.z < 1)) && !S.wearDue && !S.muralsDue && !S.laceDue; }, null, { timeout: 420000, polling: 500 }).catch(async (e) => { console.log('still waiting for', JSON.stringify(await page.evaluate(() => { const S = window.__kickline.scene; return { frames: S.shadowCache.stats.frames, steps: S.townSteps && S.townSteps.length, leaves: !!S.leafSteps, cars: S.carsDue, ao: S._ao && !!S._ao.work, wear: !!S.wearDue, murals: !!S.muralsDue }; }))); throw e; });

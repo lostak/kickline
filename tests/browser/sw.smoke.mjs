@@ -40,7 +40,7 @@ try {
   await ctx.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); localStorage.setItem('kickline.sw', '1'); });
   const page = await ctx.newPage(); page.setDefaultTimeout(120000);
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
-  await page.goto(`${origin}/#city`);
+  await page.goto(`${origin}/#city`, { timeout: 180000 });
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 300000 });
   await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 300000 });
   // the first check learns every file the page used and keeps them
@@ -64,7 +64,7 @@ try {
   assert.deepEqual(missing, [], 'every module the page used is kept');
   // repeat visit with the server down: the game still boots into Kickline City
   state.down = true; state.hits.length = 0;
-  await page.reload();
+  await page.reload({ timeout: 180000 });
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 300000 });
   const asked = state.hits.filter((p) => !/\/sw\.js$|\/src\/swcore\.js$/.test(p));
   assert.deepEqual(asked, [], `no game file needed the server: ${asked.join(' ')}`);
@@ -88,17 +88,17 @@ try {
   await ctx2.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); localStorage.setItem('kickline.sw', '1'); });
   const p2 = await ctx2.newPage(); p2.setDefaultTimeout(120000);
   state.patch = { file: 'src/main.js', add: '\nthis is not javascript\n' };
-  await p2.goto(`${origin}/#city`);
+  await p2.goto(`${origin}/#city`, { timeout: 180000 });
   await p2.evaluate(() => navigator.serviceWorker.register('sw.js', { type: 'module', updateViaCache: 'none' }).then(() => navigator.serviceWorker.ready));
   await p2.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 300000 });
-  await p2.reload();                                  // now the broken version is the saved one
+  await p2.reload({ timeout: 180000 });                                  // now the broken version is the saved one
   assert.equal(await p2.evaluate(() => !!window.__kickline), false, 'the saved version does not start');
   state.patch = null;                                 // the repair goes live
   const savedMain = () => p2.evaluate(async () => (await (await caches.open('kickline-app-v1')).match(location.origin + '/src/main.js')).text());
   assert.match(await savedMain(), /this is not javascript/, 'the broken version is the saved one');
   const until = Date.now() + 90e3;
   while (/this is not javascript/.test(await savedMain())) { assert.ok(Date.now() < until, 'the worker renewed the saved version by itself'); await p2.waitForTimeout(1000); }
-  await p2.reload();
+  await p2.reload({ timeout: 180000 });
   await p2.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 300000 });
   console.log('sw smoke ok', JSON.stringify({ files: cached, offlineBoot: true, healed: true, update: second.changed.length }));
 } finally {

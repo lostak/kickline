@@ -190,7 +190,7 @@ async function run(browser, which) {
   });
   // LOAD_PROF=1: print where the main thread spent the load (CPU profile, self and inclusive ms)
   if (process.env.LOAD_PROF) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
-  await page.goto(`${origin}/#stoner`);
+  await page.goto(`${origin}/#stoner`, { timeout: 180000 });
   await page.waitForFunction(() => window.__lt && window.__lt.marks.firstFrame, null, { timeout: 300000, polling: 50 });
   const treesAtStart = await page.evaluate(() => window.__lt.treesAtFirst);
   // the trees read from the photo follow the first frame (place.js treesAfter)

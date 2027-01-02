@@ -51,7 +51,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
   if (only && only !== name) continue;
   const c = await context(view), p = await newPage(c, name), press = (sel) => (view.touch ? p.tap(sel) : p.click(sel));
   const shot = async (n) => { if (!SHOTS) return; await p.evaluate(() => { window.__draw = 3; }); await p.waitForTimeout(1200); await p.screenshot({ path: `${SHOTS}/${name}-${n}.png` }); };
-  const start = async () => { await p.goto('about:blank'); await p.goto(BASE + view.url); await ready(p); if (view.touch) await p.evaluate(() => __kickline.openCity('harbor-plaza')); await p.waitForFunction(() => __kickline.g.view === 'play' && __kickline.s.grounded); };
+  const start = async () => { await p.goto('about:blank', { timeout: 180000 }); await p.goto(BASE + view.url, { timeout: 180000 }); await ready(p); if (view.touch) await p.evaluate(() => __kickline.openCity('harbor-plaza')); await p.waitForFunction(() => __kickline.g.view === 'play' && __kickline.s.grounded); };
   const sheet = async () => { if (view.touch) { await press('#tMore'); await press('#tBoard'); } else await p.keyboard.press('y'); await p.waitForFunction(() => !document.getElementById('board').classList.contains('hide')); };
   const clear = (list) => p.evaluate(([ins, list]) => list.filter((q) => { const e = document.querySelector(q), b = e.getBoundingClientRect(), t = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return !(b.width >= 40 && b.height >= 30 && b.left >= ins.sal && b.top >= ins.sat && b.right <= innerWidth - ins.sar && b.bottom <= innerHeight - ins.sab && t && e.contains(t)); }), [view.in, list]);
   await start(); await sheet(); assert.match(await p.textContent('#boardBody'), /1,000 or more here/); await shot('empty'); await p.evaluate(() => __kickline.closeAll());
@@ -71,11 +71,11 @@ for (const [name, view] of Object.entries(VIEWS)) {
 
 if (!only || only === 'party') {
   const c = await context(VIEWS.desktop); await c.addInitScript(() => { globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 40); });
-  const A = await newPage(c, 'Ana'); await A.goto(`${BASE}#harbor-plaza`); await ready(A); await A.waitForFunction(() => __kickline.g.view === 'play' && __kickline.s.grounded); await line(A, 4000);
+  const A = await newPage(c, 'Ana'); await A.goto(`${BASE}#harbor-plaza`, { timeout: 180000 }); await ready(A); await A.waitForFunction(() => __kickline.g.view === 'play' && __kickline.s.grounded); await line(A, 4000);
   const url = await A.evaluate(() => { const L = __kickline.liner; return L.link(L.list()[0].line); }), at = await A.evaluate(() => { const L = __kickline.liner, f = L.list()[0].line.frames[0].pos; return [f.x, f.z]; }); assert.ok(url.length < 1800, `${url.length} letters`);
   // the friend has an empty shelf of their own
   const B = await newPage(c, 'Bo'); await B.addInitScript(() => { const g = Storage.prototype.getItem, s = Storage.prototype.setItem, own = new Map(), mine = (k) => /kickline\.(lines|linesSent|progress)$/.test(k); Storage.prototype.getItem = function (k) { return mine(k) ? own.get(k) ?? null : g.call(this, k); }; Storage.prototype.setItem = function (k, v) { if (mine(k)) own.set(k, v); else s.call(this, k, v); }; });
-  await B.goto(BASE + url.slice(url.indexOf('#'))); await ready(B); await B.waitForFunction(() => __kickline.liner.run); let b = await st(B); assert.ok(b.hold); assert.ok(Math.hypot(b.me[0] - at[0], b.me[1] - at[1]) < 1.35, 'at the start of it'); assert.match(b.head, /^Behind .+'s line$/); assert.match(b.text, /4,000 to beat/);
+  await B.goto(BASE + url.slice(url.indexOf('#')), { timeout: 180000 }); await ready(B); await B.waitForFunction(() => __kickline.liner.run); let b = await st(B); assert.ok(b.hold); assert.ok(Math.hypot(b.me[0] - at[0], b.me[1] - at[1]) < 1.35, 'at the start of it'); assert.match(b.head, /^Behind .+'s line$/); assert.match(b.text, /4,000 to beat/);
   await B.click('#tutGo'); await B.waitForFunction(() => __kickline.liner.run.t > 0.4); await line(B, 6000); b = await st(B); assert.match(b.head, /^You beat .+'s line by 2,000$/); assert.equal(await B.evaluate(() => __kickline.prog.stat('lineBeaten')), 1); await B.click('#tutSkip');
   // a broken link: the reason, and nothing else happens
   await B.evaluate((h) => { location.hash = h; }, url.slice(url.indexOf('#'), -6)); await B.waitForFunction(() => /did not come through whole/.test(document.getElementById('toast').textContent)); assert.equal((await st(B)).run, false);

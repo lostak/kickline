@@ -27,7 +27,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
   await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   await page.addInitScript(() => localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 3, autoRes: false, coached: true, cityMood: 'golden' })));
-  const play = async (id) => { await page.goto(`${origin}/index.html?app=android#${id}`); await page.waitForFunction((q) => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.level.spot.id === q, id, { timeout: 300000 }); };
+  const play = async (id) => { await page.goto(`${origin}/index.html?app=android#${id}`, { timeout: 180000 }); await page.waitForFunction((q) => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.level.spot.id === q, id, { timeout: 300000 }); };
 
   await play('harbor-plaza');
   await page.waitForFunction(() => { const k = window.__kickline; return k.cars && k.cars.cars.length >= 8 && k.folk && k.folk.folk.length >= 8 && k.cars.cars.some((c) => c.v > 1); }, null, { timeout: 300000 });
@@ -72,7 +72,7 @@ try {
   // rain: held on it is wet, drops fall and the first drop never stalls the game; held clear it is dry again. The app asks nobody for the weather.
   const asked = []; page.on('request', (r) => { if (/open-meteo/.test(r.url())) asked.push(r.url()); });
   await page.addInitScript(() => localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'high', appQ: 3, autoRes: false, coached: true, cityMood: 'golden', weather: 'live' })));
-  await page.goto(`${origin}/package.json`); await play('harbor-plaza'); await page.waitForFunction(() => window.__kickline.scene.townSteps.length === 0, null, { timeout: 300000 });
+  await page.goto(`${origin}/package.json`, { timeout: 180000 }); await play('harbor-plaza'); await page.waitForFunction(() => window.__kickline.scene.townSteps.length === 0, null, { timeout: 300000 });
   const W = await page.evaluate(() => {
     const sc = window.__kickline.scene, gl = sc.renderer.getContext(), px = new Uint8Array(4); window.requestAnimationFrame = () => 0;
     const draw = () => { sc.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return { rain: !!(sc.rainFall && sc.rainFall.visible), programs: sc.renderer.info.programs.length }; };
@@ -87,7 +87,7 @@ try {
   assert.ok(W.blue[2] - W.blue[0] > W.grey[2] - W.grey[0] + 8, `the sky goes grey: ${W.blue} then ${W.grey}`); assert.ok(W.stall < 250, `coming on to rain takes no pause: ${W.stall.toFixed(0)} ms`); assert.deepEqual(asked, [], 'the app asks nobody');
   // Medium: the cars near you
   await page.addInitScript(() => localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'medium', appQ: 3, autoRes: false, coached: true, cityMood: 'day' })));
-  await page.goto(`${origin}/package.json`); await play('harbor-plaza'); await page.waitForFunction(() => { const s = window.__kickline.scene; return s.townSteps.length === 0 && s.nearCars; }, null, { timeout: 300000 });
+  await page.goto(`${origin}/package.json`, { timeout: 180000 }); await play('harbor-plaza'); await page.waitForFunction(() => { const s = window.__kickline.scene; return s.townSteps.length === 0 && s.nearCars; }, null, { timeout: 300000 });
   const C = await page.evaluate(() => {
     const sc = window.__kickline.scene, cam = sc.camera, gl = sc.renderer.getContext(); window.requestAnimationFrame = () => 0;
     // (time stands still between two pictures: leaves sway and traffic lights change, 40 pixels of it on Dec 25 2026)

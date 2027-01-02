@@ -44,7 +44,7 @@ try {
       rpc: async (name, args) => { if (name !== 'submit_score') return { data: null, error: null }; window.__sent.push([args.p_park, args.p_score]); return { data: null, error: window.__offline ? { message: 'TypeError: Failed to fetch' } : null }; },
     }) };
   });
-  const boot = async () => { await page.goto('about:blank'); await page.goto(`${origin}/#city`); await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 300000 }); };
+  const boot = async () => { await page.goto('about:blank', { timeout: 180000 }); await page.goto(`${origin}/#city`, { timeout: 180000 }); await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 300000 }); };
   const owed = () => page.evaluate(() => JSON.parse(localStorage.getItem('kl-owed') || '[]').map((l) => [l.park, l.value, l.user]));
   const board = async () => { await page.evaluate(() => document.getElementById('tBoard').click()); await page.waitForFunction(() => !/Loading/.test(document.getElementById('boardBody').textContent)); return page.evaluate(() => document.getElementById('boardBody').textContent); };
 

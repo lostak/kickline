@@ -42,7 +42,7 @@ try {
     let a = 12345;
     Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   });
-  await page.goto(`${origin}/#city`);
+  await page.goto(`${origin}/#city`, { timeout: 180000 });
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 300000 });
   const st = await page.evaluate(() => { const k = window.__kickline; return { spot: k.level.spot.id, spots: k.world.spots.length, score: k.combo.score, grounded: k.s.grounded }; });
   assert.deepEqual(st, { spot: 'harbor-plaza', spots: 11, score: 0, grounded: true });
@@ -108,7 +108,7 @@ try {
   p2.on('pageerror', (e) => errors.push(e.stack || e.message));
   const ml2 = []; p2.on('request', (r) => { if (r.url().includes('maplibre-gl.js')) ml2.push(r.url()); });
   await p2.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
-  await p2.goto(`${origin}/`);
+  await p2.goto(`${origin}/`, { timeout: 180000 });
   await p2.waitForFunction(() => window.__kickline && window.__kickline.globe.ok === true, null, { timeout: 300000 });
   assert.equal(await p2.evaluate(() => window.__kickline.g.view), 'globe');
   assert.equal(ml2.length, 1, `MapLibre fetched once (preload reused): ${ml2.length}`);

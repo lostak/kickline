@@ -31,7 +31,7 @@ try {
       localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 3, autoRes: false, coached: true, shadows: false, traffic: false })); localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.tutorial', '{"v":true}');
       window.sent = []; window.KicklineApp = { version: () => 't', update: () => '', updateInfo: () => '{}', checkNow() {}, installNow() {}, playing() {}, lastExit: () => 'other', insets: () => '{"t":0,"r":0,"b":0,"l":0}', mediaBegin: (n, t) => { sent.push({ n, t, size: 0 }); return sent.length; }, mediaChunk: (id, b) => { sent[id - 1].size += atob(b).length; return true; }, mediaEnd: (id, share) => { sent[id - 1].share = share; return true; } };
     });
-    await page.goto(`${origin}/index.html?app=android#harbor-plaza`); await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.s.grounded, null, T);
+    await page.goto(`${origin}/index.html?app=android#harbor-plaza`, { timeout: 180000 }); await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.s.grounded, null, T);
     // a card and the button that replays a trick show at the same moment (both follow a landed trick): one never lies on the other, nor on the thumb stick
     const apart = await page.evaluate(async () => {
       const el = document.getElementById('unlock'), chip = document.getElementById('clipChip'), was = [el.className, el.innerHTML, el.style.transition]; el.style.transition = 'none';

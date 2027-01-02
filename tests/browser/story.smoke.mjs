@@ -42,7 +42,7 @@ async function open(view, url, errs, asked) {
     await p.waitForFunction(() => !!window.__kickline);
     await p.evaluate(() => { const S = __kickline.scene, r = S.render.bind(S); window.__draw = 0; S.render = () => { if (window.__draw > 0) { r(); window.__draw--; } }; });
   };
-  await p.goto(BASE + url); await start();
+  await p.goto(BASE + url, { timeout: 180000 }); await start();
   return { c, p, start };
 }
 const until = async (p, f, a, ms = 60000) => {
@@ -104,7 +104,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
 
   // leave mid-mission, reload, continue: same mission
   await p.evaluate(() => { document.getElementById('tMap').click(); }); assert.equal(await p.evaluate(() => [__kickline.story.on, document.body.classList.contains('story')].join()), 'false,false');
-  await p.reload(); await start(); await until(p, () => !!document.getElementById('stStart')); assert.match(await p.textContent('#stStart'), /Continue/);
+  await p.reload({ timeout: 180000 }); await start(); await until(p, () => !!document.getElementById('stStart')); assert.match(await p.textContent('#stStart'), /Continue/);
   await p.tap('#stStart'); await until(p, () => !!__kickline.story.run); assert.equal(await p.evaluate(() => __kickline.story.run.m.id), 'new-wheels', 'picked up where it was left');
 
   // a whole chapter, every step met through the same doors the game uses

@@ -48,7 +48,7 @@ async function open(ctx, hash, name) {
   page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
   // 'commit', not 'load': the load event waits on the park's start-up downloads and shader compiles,
   // which take 25-40 s in a third software-GL tab on a 2-core runner. The waits below check the real state.
-  await page.goto(`${origin}/${hash}`, { waitUntil: 'commit' });
+  await page.goto(`${origin}/${hash}`, { waitUntil: 'commit', timeout: 180000 });
   // (three minutes for each: on GitHub's slowest machines a tab that isn't in front goes over a minute without a turn, and what it waits for is there when it wakes)
   // ask on a timer: by default a wait asks once a drawn frame, and with three tabs drawing in software one of
   // them went most of a minute without a frame, what it waited for long since true
@@ -370,7 +370,7 @@ try {
   C.on('pageerror', (e) => errors.push(`Cy: ${e.stack || e.message}`));
   await C.addInitScript(() => { window.ontouchstart = null; });      // a phone: the touch HUD
   await C.setViewportSize({ width: 412, height: 923 });
-  await C.goto(`${origin}/#party/${code}`, { waitUntil: 'commit' });
+  await C.goto(`${origin}/#party/${code}`, { waitUntil: 'commit', timeout: 180000 });
   await C.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.level.spot.id === 'mini-ramp' && k2.crew.party.at === 2; }, null, { timeout: 300000 });
   // the newest of three software-GL tabs on two cores can wait a long time for a frame: put it in
   // front (as a real phone would be) before tapping, and give the tap time to find it stable

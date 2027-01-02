@@ -43,7 +43,7 @@ async function open(ctx, hash, name) {
   page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
   // ask on a timer, as in party.smoke: by default a wait asks once a drawn frame, and a tab behind another may draw none
   const ask = page.waitForFunction.bind(page); page.waitForFunction = (fn, arg, o) => ask(fn, arg, { polling: 100, ...o });
-  await page.goto(`${origin}/${hash}`, { waitUntil: 'commit' });   // the waits below check the real state (see party.smoke)
+  await page.goto(`${origin}/${hash}`, { waitUntil: 'commit', timeout: 180000 });   // the waits below check the real state (see party.smoke)
   return page;
 }
 async function setup(ctx, name) {

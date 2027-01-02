@@ -24,7 +24,7 @@ async function open(query, hash, stored, size) {
   const ctx = await browser.newContext({ viewport: size, hasTouch: size.width < 600, isMobile: size.width < 600 }), page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.stack || e.message)); page.on('console', (m) => { if (m.type() === 'error' && /Kickline: could not|WebGLProgram|shader/i.test(m.text())) errors.push(m.text().slice(0, 600)); });
   await page.route('**/*', (rt) => { const u = rt.request().url(); if (u.startsWith(origin) || u.startsWith('blob:') || u.startsWith('data:')) return rt.continue(); return rt.abort(); });
   await page.addInitScript((stored) => { const R = Date; window.__day = Date.UTC(2027, 6, 20, 20); const t0 = R.now(), now = () => window.__day + R.now() - t0; window.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(now()); } static now() { return now(); } }; localStorage.setItem('kickline.seen2', '{"v":true}'); for (const [k, v] of Object.entries(stored)) localStorage.setItem('kickline.' + k, JSON.stringify(v)); }, stored);
-  await page.goto(`${origin}/${query}${hash}`); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); return { ctx, page };
+  await page.goto(`${origin}/${query}${hash}`, { timeout: 180000 }); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); return { ctx, page };
 }
 try {
   const { ctx, page } = await open('', '#venice', { settings: { quality: 'medium', autoRes: false, traffic: true, weather: 'clear', realSun: false } }, { width: 640, height: 360 });

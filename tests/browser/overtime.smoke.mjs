@@ -8,7 +8,7 @@ await new Promise((k) => srv.listen(0, '127.0.0.1', k)); const origin = `http://
 try {
   const ctx = await b.newContext({ viewport: { width: 412, height: 823 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' }); await ctx.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   await ctx.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.tutorial', '{"v":true}'); });
-  const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(`${origin}/?app=android`);
+  const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(`${origin}/?app=android`, { timeout: 180000 });
   const seen = (sel) => p.evaluate((q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(); return { w: r.width, h: r.height, in: r.left >= 0 && r.right <= innerWidth + 1, wide: e.scrollWidth <= e.clientWidth + 1 }; }, sel);
   await p.waitForFunction(() => window.__kickline && document.querySelector('#overCard [data-overs]'), null, { timeout: 300000 });
   assert.match(await p.textContent('#overCard'), /Thirty seconds.*Play Harbor Plaza/s); await p.evaluate(() => document.querySelector('#overCard [data-overs]').click());

@@ -9,7 +9,7 @@ await new Promise((k) => srv.listen(0, '127.0.0.1', k)); const origin = `http://
 try {
   const ctx = await b.newContext({ viewport: { width: 412, height: 823 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' }); await ctx.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   await ctx.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.tutorial', '{"v":true}'); });
-  const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(`${origin}/?app=android`);
+  const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(`${origin}/?app=android`, { timeout: 180000 });
   await p.waitForFunction(() => window.__kickline && document.querySelector('#gapCard [data-gaps]'), null, { timeout: 300000 });
   assert.match(await p.textContent('#gapCard'), /\d+ named gaps to find/); await p.evaluate(() => document.querySelector('#gapCard [data-gaps]').click());
   const book = await p.evaluate(() => { const m = document.getElementById('gaps'), G = m.querySelector('.glass'), B = [...m.querySelectorAll('[data-gap]')], W = innerWidth; return { shown: !m.classList.contains('hide'), n: B.length, wide: B.every((q) => q.scrollWidth <= q.clientWidth + 1 && q.getBoundingClientRect().right <= W), glass: G.getBoundingClientRect().right <= W, small: Math.min(...B.map((q) => q.getBoundingClientRect().height)) }; });

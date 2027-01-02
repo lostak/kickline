@@ -24,7 +24,7 @@ async function open(query, hash, stored, size) {
   const ctx = await browser.newContext({ viewport: size, hasTouch: size.width < 600, isMobile: size.width < 600 }), page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.stack || e.message)); page.on('console', (m) => { if (m.type() === 'error' && /Kickline: could not|WebGLProgram|shader/i.test(m.text())) errors.push(m.text().slice(0, 600)); });
   await page.route('**/*', (rt) => { const u = rt.request().url(); if (u.startsWith(origin) || u.startsWith('blob:') || u.startsWith('data:')) return rt.continue(); return rt.abort(); });
   await page.addInitScript((stored) => { localStorage.setItem('kickline.seen2', '{"v":true}'); for (const [k, v] of Object.entries(stored)) localStorage.setItem('kickline.' + k, JSON.stringify(v)); }, stored);
-  await page.goto(`${origin}/${query}${hash}`); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); return { ctx, page };
+  await page.goto(`${origin}/${query}${hash}`, { timeout: 180000 }); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); return { ctx, page };
 }
 // the Seine beside Bercy, 124 m wide: the map's tiles do not come without a network, so this is its water (moved over to where only the viaduct of the Metro crosses it: without the heights of the land the streets' own bridges lie flat)
 const SEINE = [[-724, -944], [-519, -692], [-298, -455], [-190, -335], [-86, -211], [11, -81], [108, 49], [209, 176], [304, 306], [511, 556], [718, 805]];

@@ -31,7 +31,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text().slice(0, 600)); });
   await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
-  await page.goto(`${origin}/vendor/`).catch(() => {});
+  await page.goto(`${origin}/vendor/`, { timeout: 180000 }).catch(() => {});
   await page.setContent('<canvas id="c" width="256" height="256"></canvas>');
   if (process.env.FACADE_DBG) await page.evaluate((n) => { window.__dbg = n; }, +process.env.FACADE_DBG);
   const out = await page.evaluate(async (origin) => {

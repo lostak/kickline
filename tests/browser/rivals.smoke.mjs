@@ -20,7 +20,7 @@ async function phone(viewport) {
   const ctx = await browser.newContext({ viewport, hasTouch: true, isMobile: true, deviceScaleFactor: SHOTS ? 2 : 1 }), page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.stack || e.message));
   await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   await page.addInitScript(() => { if (sessionStorage.getItem('set')) return; sessionStorage.setItem('set', '1'); localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 4 })); });
-  await page.goto(`${origin}/?app=android`); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); return { ctx, page, text: (s) => page.locator(s).innerText() };
+  await page.goto(`${origin}/?app=android`, { timeout: 180000 }); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); return { ctx, page, text: (s) => page.locator(s).innerText() };
 }
 const say = (page, kind, name = '') => page.evaluate(([k, n]) => window.__kickline.duel.skate(k, n), [kind, name]);
 const until = (page, f, arg) => page.waitForFunction(f, arg, { timeout: 300000, polling: 50 });      // (two games at once on a slow machine: a film of a trick took more than a minute there)
@@ -55,7 +55,7 @@ try {
   await page.locator('#rNext').tap(); await until(page, () => window.__kickline.g.view === 'play' && window.__kickline.duel && window.__kickline.duel.rival.id === 'moss'); assert.equal(await page.evaluate(() => window.__kickline.level.spot.id), 'spillway');
   // out of it again: nothing of the game stays behind, and what you won is still there
   await page.evaluate(() => { location.hash = '#mini-ramp'; }); await until(page, () => window.__kickline.level.spot.id === 'mini-ramp'); assert.deepEqual(await page.evaluate(() => [window.__kickline.duel, document.getElementById('hCenter').classList.contains('skgame')]), [null, false]);
-  await page.evaluate(() => { history.replaceState(null, '', location.pathname + location.search); }); await page.reload(); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); assert.match(await text('#rivalCard'), /Moss[^]*Rival 2 of 10[^]*2 of 30 ★/); await ctx.close();
+  await page.evaluate(() => { history.replaceState(null, '', location.pathname + location.search); }); await page.reload({ timeout: 180000 }); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); assert.match(await text('#rivalCard'), /Moss[^]*Rival 2 of 10[^]*2 of 30 ★/); await ctx.close();
   })(), (async () => {
   // sideways: the bar is clear of the score and the buttons
   const L = await phone({ width: 915, height: 412 }); await L.page.evaluate(() => { location.hash = '#vs-pip'; }); await until(L.page, () => window.__kickline.g.view === 'play' && window.__kickline.duel); await hurry(L.page); await lucky(L.page, 0); await until(L.page, () => window.__kickline.duel.mine && window.__kickline.duel.skate('miss')); await mine(L.page, 'match'); await shot(L.page, 'side');

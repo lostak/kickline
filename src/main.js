@@ -670,7 +670,7 @@ function renderPanel() {
   if (APP) {
     // the offline app: a few normal parks, then the fun maps (mega ramps, superpipe, rooftops...)
     const gr = offlineGroups(cityList), real = FEATURED.filter((f) => packed(f.id));
-    const day = [$('dailyCard'), $('overCard'), $('rivalCard'), $('gapCard'), $('tourCard'), $('circuitCard')]; $('specialList').before(...day);      // (the story first: these go under its card)
+    const day = [$('dailyCard'), $('overCard'), $('rivalCard'), $('gapCard'), $('tourCard'), $('openCard'), $('circuitCard')]; $('specialList').before(...day);      // (the story first: these go under its card)
     $('specialList').innerHTML = `<div id="stMenu"></div><div id="saver" class="appupd hide"></div><div class="sec">Skateparks</div><div class="cts">${gr.parks.map(cityBtn).join('')}</div><div class="sec">Real parks</div><div class="cts">${real.map(realBtn).join('')}</div><p style="margin:0;font-size:11.5px;opacity:.65">Laid out from the real ones. Map data © OpenStreetMap contributors (ODbL), Overture Maps, tiles OpenFreeMap. Terrain: Mapzen/AWS.</p><div class="sec">Fun maps</div><div class="cts">${gr.fun.map(cityBtn).join('')}</div>`;
     $('saver').after(...day);
   } else $('specialList').innerHTML = `<div class="cts">${cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('')}</div>`;

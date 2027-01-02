@@ -33,7 +33,7 @@ try {
   });
   const page = await ctx.newPage(), k = (f, a) => page.evaluate(f, a);
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
-  await page.goto(`${origin}/#coleman`, { waitUntil: 'commit' });
+  await page.goto(`${origin}/#coleman`, { waitUntil: 'commit', timeout: 180000 });
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.cars, null, { timeout: 300000 });
   // they drive, in a handful of draw calls
   const a = await k(() => window.__kickline.cars.cars.filter((c) => !c.bike).map((c) => [c.x, c.z]));

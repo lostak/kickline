@@ -1,4 +1,5 @@
 // The Opens (contest.js): what each judge counts, how five marks make a score, who stands where, and that a rider on the real physics can win every one of them
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FALL, FIELD, FINAL, FIRST, JUDGES, LAST, Open, QUIET, RUNS, Run, SECS, SWING, dropped, fieldOf, joined, kindsOf, nameOf, nth, rivalRun, scoreOf, standing, verdict } from '../src/contest.js';
@@ -72,4 +73,10 @@ test('what it says', () => {
   const O = new Open('venice', rng(1)); for (const [i, n] of ['Kickflip', 'Heelflip', 'Tre Flip'].entries()) O.run.trick({ name: n, points: 500, height: 1 }, i * 9, 0); assert.match(openLines(O), /Run 1 of 3<\/li>(<li class="op-j">.*){5}$/); assert.match(openMini(O), /^Run 1\/3 <i>\d+\.\d<\/i>$/); O.run.left = 3.01; assert.deepEqual(openClock(O.run), { text: '3.1', cls: 'ot-low' });
   ride(O.run, 50); O.close(); const H = openResult(O); assert.equal(H.match(/<li class="off"/g).length, 2); assert.equal(H.match(/<em>\d<\/em>/g).length, 8); assert.match(H, /class="you"/); assert.ok(!/op-end/.test(H)); O.next(); assert.match(openLines(O), /Run 2 of 3 · your best .*To beat: /); ride(O.run, 50); O.close(); O.next(); ride(O.run, 50); O.close(); assert.match(openResult(O, [1, 90]), /op-end.*Your 1st place here stays yours/); assert.match(verdict(O.run), /Nothing landed/);
   const S = new Run(); S.trick({ name: 'Kickflip', points: 500 }); for (let i = 0; i < 4; i++) S.fall(); assert.match(verdict(S), /4 slams cost you 24 points/); assert.match(verdict(S), / was the best of it\./, 'no praise for a poor mark');
+});
+
+test("in the app's menu every card of the day goes under the story, the Opens too", () => {
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8'), moved = read('../src/main.js').match(/const day = \[([^\]]+)\]/)[1];
+  const cards = [...read('../index.html').matchAll(/<div class="daily" id="(\w+)">/g)].map((m) => m[1]); assert.ok(cards.length >= 7);
+  for (const id of cards) assert.ok(moved.includes(`$('${id}')`), id);
 });

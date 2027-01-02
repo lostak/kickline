@@ -25,7 +25,7 @@ try {
   await ctx.addInitScript(() => { const L = window.__links = { now: 0, most: 0, all: 0, frames: 0 }, link = WebGL2RenderingContext.prototype.linkProgram; WebGL2RenderingContext.prototype.linkProgram = function (p) { L.now++; L.all++; L.most = Math.max(L.most, L.now); return link.call(this, p); }; const go = () => { L.now = 0; L.frames++; requestAnimationFrame(go); }; requestAnimationFrame(go); });
   const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|net::|Failed to load/.test(m.text())) errors.push(m.text().slice(0, 500)); });
   const open = async () => { await p.waitForFunction(() => window.__kickline && __kickline.g.view === 'play' && __kickline.scene.builtWith && !(__kickline.scene.townSteps || []).length, null, { timeout: 300000 }); }, settings = () => p.evaluate(() => { document.getElementById('mSet').click(); });
-  await p.goto(origin + '/index.html#harbor-plaza'); await open();
+  await p.goto(origin + '/index.html#harbor-plaza', { timeout: 180000 }); await open();
   // the clouds' shadows are worked out in plain numbers (cloudshade.js): the same clouds as the ones the graphics chip has painted, and the sun is down to what gets through
   const clouds = await p.evaluate(async () => {
     const M = await import('/src/cloudshade.js'), B = await import('/src/clouds.js'), sc = __kickline.scene, u = sc.sky.material.uniforms; for (let i = 0; i < 300 && !u.uCloudsAt.value.z; i++) await new Promise((r) => setTimeout(r, 200));
@@ -66,7 +66,7 @@ try {
   assert.ok(Math.hypot(is.at[0] - was[0], is.at[1] - was[1]) < 1.5, `${is.at} was ${was}`); assert.deepEqual([is.trees, is.plants], ['medium', 'high']);
 
   // it is still there after a reload, and after a visit to High
-  await p.reload(); await open(); await settings(); assert.equal(await p.inputValue('#sQuality'), 'custom'); assert.equal(await p.getAttribute('#gfx [data-gfx="plants"] [data-v="high"]', 'aria-pressed'), 'true'); assert.equal(await waits(), false);
+  await p.reload({ timeout: 180000 }); await open(); await settings(); assert.equal(await p.inputValue('#sQuality'), 'custom'); assert.equal(await p.getAttribute('#gfx [data-gfx="plants"] [data-v="high"]', 'aria-pressed'), 'true'); assert.equal(await waits(), false);
   await change('High', () => p.selectOption('#sQuality', 'high')); await sky(true); a = await now(); assert.deepEqual([a.post.glow, a.post.color, a.shadows, a.map, a.sky], [true, true, true, 2048, true]); assert.equal(await p.isVisible('#gfx .set'), false); assert.ok(await waits(), 'High has more to build');
   await change('Low', () => p.selectOption('#sQuality', 'low')); a = await now(); assert.deepEqual([a.shadows, a.sky], [false, false]); const back = await change('High again', () => p.selectOption('#sQuality', 'high')); assert.ok(back.all <= AT_ONCE, `${back.all}: the programs of a picture you had before are kept`);
   await change('Custom', () => p.selectOption('#sQuality', 'custom')); assert.equal(await p.getAttribute('#gfx [data-gfx="shadows"] [data-v="full"]', 'aria-pressed'), 'true'); await change('from Medium', () => p.tap('#gfx [data-from] [data-v="medium"]')); a = await now(); assert.deepEqual([a.P.shadows, a.P.reflect, a.P.glow, a.P.samples], [true, true, false, 4]);

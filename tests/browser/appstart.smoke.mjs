@@ -32,7 +32,7 @@ async function phone(stored = {}, { exit, url = '', hash = '', late = 0, battery
     if (!sessionStorage.getItem('set')) { sessionStorage.setItem('set', '1'); localStorage.setItem('kickline.seen2', '{"v":true}'); for (const [k, v] of Object.entries(stored)) localStorage.setItem('kickline.' + k, JSON.stringify(v)); }
     if (exit !== undefined && !sessionStorage.getItem('told')) window.KicklineApp = { lastExit: () => { sessionStorage.setItem('told', '1'); return exit; }, version: () => 'test', playing() {} };
   }, { stored, exit });
-  await page.goto(`${origin}/?app=android${url}${hash}`);
+  await page.goto(`${origin}/?app=android${url}${hash}`, { timeout: 180000 });
   await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 });
   const get = (k) => page.evaluate((k) => JSON.parse(localStorage.getItem('kickline.' + k) || 'null'), k);
   return { ctx, page, get, q: async () => (await get('settings')).quality };
@@ -41,14 +41,14 @@ try {
   const on = (quality) => ({ settings: { quality, appQ: 4 } });
   const checks = [
     async () => { const p = await phone(); assert.equal(await p.q(), 'high', 'fresh install'); assert.equal(await p.page.locator('#highOffer').isVisible(), false); await p.ctx.close(); },
-    async () => { const p = await phone(on('high'), { exit: 'native' }); assert.equal(await p.q(), 'medium', 'the driver took the app down'); assert.equal((await p.get('gpuLost')).why, 'driver'); await p.page.reload(); await p.page.waitForFunction(() => window.__kickline); assert.equal(await p.q(), 'medium', 'once, not again on the next page'); await p.ctx.close(); },
+    async () => { const p = await phone(on('high'), { exit: 'native' }); assert.equal(await p.q(), 'medium', 'the driver took the app down'); assert.equal((await p.get('gpuLost')).why, 'driver'); await p.page.reload({ timeout: 180000 }); await p.page.waitForFunction(() => window.__kickline); assert.equal(await p.q(), 'medium', 'once, not again on the next page'); await p.ctx.close(); },
     async () => { const p = await phone({ ...on('high'), drawing: 5 }); assert.equal(await p.q(), 'medium', 'an older phone: the note is still there'); await p.ctx.close(); },
     async () => { const p = await phone({ ...on('high'), drawing: 5 }, { exit: 'other' }); assert.equal(await p.q(), 'high', 'closed by hand'); await p.ctx.close(); },
     async () => { const p = await phone(on('low'), { url: '&q=medium&recovered=1' }); assert.equal(await p.q(), 'low', 'a rebuilt page never moves up'); await p.ctx.close(); },
     async () => {
       const p = await phone({ settings: { quality: 'medium', appQ: 3 } }); assert.equal(await p.q(), 'medium', 'not moved'); const box = p.page.locator('#highOffer');
       assert.equal(await box.isVisible(), true, 'asked'); await box.getByText('Turn on High').click(); assert.equal(await p.q(), 'high'); assert.equal((await p.get('settings')).picked, true); assert.equal(await box.isVisible(), false);
-      await p.page.reload(); await p.page.waitForFunction(() => window.__kickline); assert.equal(await box.isVisible(), false, 'once'); assert.equal(await p.q(), 'high'); await p.ctx.close();
+      await p.page.reload({ timeout: 180000 }); await p.page.waitForFunction(() => window.__kickline); assert.equal(await box.isVisible(), false, 'once'); assert.equal(await p.q(), 'high'); await p.ctx.close();
     },
     async () => { const p = await phone({ settings: { quality: 'medium', appQ: 3 }, gpuLost: { at: 1, from: 'high', to: 'medium' } }); assert.equal(await p.q(), 'medium'); assert.equal(await p.page.locator('#highOffer').isVisible(), false, 'a phone that crashed is not asked'); await p.ctx.close(); },
     async () => {      // the page hears about it: reload, same spot, a step down
@@ -71,7 +71,7 @@ try {
       assert.equal(await b.textContent(), 'Save battery: off'); const at = await b.boundingBox(); assert.ok(at.height >= 40 && at.x >= 0 && at.x + at.width <= 412, JSON.stringify(at));
       if (process.env.SHOTS) await p.page.screenshot({ path: process.env.SHOTS + '/saver-menu.png' });
       await b.tap(); assert.equal(await b.textContent(), 'Save battery: on'); assert.equal((await p.get('settings')).saver, true);
-      await p.page.reload(); await p.page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); assert.equal(await b.textContent(), 'Save battery: on', 'kept');
+      await p.page.reload({ timeout: 180000 }); await p.page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); assert.equal(await b.textContent(), 'Save battery: on', 'kept');
       assert.equal(await p.page.evaluate(() => document.getElementById('sSaver').checked), true, 'the settings say the same');
       await b.tap(); assert.equal((await p.get('settings')).saver, false); await p.ctx.close();
     },
@@ -87,7 +87,7 @@ try {
       await page.locator('#rNext').tap(); await play(); assert.equal(await page.evaluate(() => window.__kickline.level.spot.id), 'mini-ramp'); await page.waitForTimeout(500); await end(0); assert.match(await text('#rBody'), /No stars yet/); assert.equal(await page.locator('#rNext').isVisible(), false);
       await page.locator('#rMap').tap(); assert.match(await text('#circuitCard .meta'), /^Stop 2 of 42: Backyard Mini · 1 of 126 ★$/);
       await page.evaluate(() => { location.hash = '#stop-30'; }); await play(); assert.equal(await text('#hMode'), 'Circuit · stop 2', 'not past the last open stop');
-      await page.evaluate(() => { location.hash = ''; }); await page.reload(); await page.waitForFunction(() => !!window.__kickline, null, { timeout: 300000 }); if (await page.evaluate(() => window.__kickline.g.view) === 'play') await page.locator('#tMap').tap();
+      await page.evaluate(() => { location.hash = ''; }); await page.reload({ timeout: 180000 }); await page.waitForFunction(() => !!window.__kickline, null, { timeout: 300000 }); if (await page.evaluate(() => window.__kickline.g.view) === 'play') await page.locator('#tMap').tap();
       assert.match(await text('#circuitCard .meta'), /1 of 126 ★$/, 'kept');
       await page.locator('#playDaily').tap(); await play(); assert.match(await text('#hMode'), /^Daily #\d+$/); await end(0); assert.match(await text('#rShare'), /^Kickline Offline Daily #\d+ · /); assert.equal(await page.locator('#rCopy').isVisible(), true); await p.ctx.close();
     },

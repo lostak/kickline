@@ -28,7 +28,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
   await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   await page.addInitScript(() => localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 3, autoRes: false, coached: true, shadows: false, traffic: false })));
-  await page.goto(`${origin}/index.html?app=android#harbor-plaza`);
+  await page.goto(`${origin}/index.html?app=android#harbor-plaza`, { timeout: 180000 });
   await wait(page, () => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.level.spot.id === 'harbor-plaza');
   // the keys are pressed from inside the page, by where the rider is: this machine draws a few frames a second
   await page.evaluate(() => {
@@ -103,7 +103,7 @@ try {
   // on a phone the buttons say what they do in a manual, and only then; the words fit in them
   const ph = await browser.newPage({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true }); ph.on('pageerror', (e) => errors.push(e.stack || e.message)); await ph.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   await ph.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 3, autoRes: false, coached: true, shadows: false, traffic: false })); localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.tutorial', '{"v":true}'); });
-  await ph.goto(`${origin}/index.html?app=android#harbor-plaza`); await wait(ph, () => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.s.grounded);
+  await ph.goto(`${origin}/index.html?app=android#harbor-plaza`, { timeout: 180000 }); await wait(ph, () => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.s.grounded);
   const words = () => ph.evaluate(() => [...document.querySelectorAll('#tbtns [data-flat]')].map((b) => { const r = document.createRange(); r.selectNodeContents(b); return [b.textContent, r.getBoundingClientRect().width < b.getBoundingClientRect().width - 4]; }));
   const before = await words(); await ph.evaluate(() => { const s = window.__kickline.s; s.vel = { x: 0, y: 0, z: 5 }; Object.assign(s, { pos: { x: 0, y: window.__kickline.world.height(0, 60), z: 60 }, yaw: 0 }); document.querySelector('#tbtns [data-k=grab]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); const hold = () => { if (s.manual) s.manual.bal = 0; if (!window.done) requestAnimationFrame(hold); }; hold(); });
   await wait(ph, () => window.__kickline.s.manual && document.querySelector('#tbtns [data-k=special]').textContent === 'POSE'); const during = await words(); if (process.env.SHOTS) await ph.screenshot({ path: `${process.env.SHOTS}/flat-phone.png` });
