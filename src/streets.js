@@ -535,7 +535,7 @@ export function driveways(around, roads, local, spans = roads.map(() => []), ins
     let acc = 0;
     for (let i = 0; i < r.pts.length - 1; i++) {
       const a = r.pts[i], b = r.pts[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
-      if (/^(residential|unclassified|living_street|tertiary)$/.test((r.tags || {}).highway || '')) segs.push({ ri, a, b, L, s: acc });
+      if (/^(residential|unclassified|living_street|tertiary)$/.test((r.tags || {}).highway || '')) segs.push({ ri, a, b, L, s: acc, dx: b.x - a.x, dz: b.z - a.z, x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z) });
       acc += L;
     }
   });
@@ -547,6 +547,7 @@ export function driveways(around, roads, local, spans = roads.map(() => []), ins
     if (best && best.d < SIDEWALK_W + 1 && !spans[best.ri].some((q) => Math.min(q[1], best.s + w.hw) > Math.max(q[0], best.s - w.hw))) cuts[best.ri].push([best.s - w.hw, best.s + w.hw, best.side, true]);
   }
   if (!segs.length || ways.length) return cuts;      // (such a town says where each house's drive is)
+  let last = null;
   for (const el of around) {
     const t = el.tags || {};
     if (el.type !== 'way' || !t.building || !HOUSE.test(t.building)) continue;
@@ -559,12 +560,14 @@ export function driveways(around, roads, local, spans = roads.map(() => []), ins
     const c = pts.reduce((o, p) => ({ x: o.x + p.x / pts.length, z: o.z + p.z / pts.length }), { x: 0, z: 0 });
     if (!inside(c)) continue;
     // nearest street centreline to the house
-    let g = null, u = 0, d2 = Infinity;      // (every house asks every street: squares, no roots)
+    // (squares, no roots; the street the last house found is near this one too, so most others are out by the box round them)
+    const far = (q) => { const x = c.x - q.a.x, z = c.z - q.a.z, t = Math.max(0, Math.min(1, (x * q.dx + z * q.dz) / (q.L * q.L || 1))), ex = q.dx * t - x, ez = q.dz * t - z; u = t; return ex * ex + ez * ez; };
+    let g = null, u = 0, at = 0, d2 = last ? far(last) * (1 + 1e-9) + 1e-9 : Infinity;
     for (let k = 0; k < segs.length; k++) {
-      const q = segs[k], a = q.a, dx = q.b.x - a.x, dz = q.b.z - a.z, x = c.x - a.x, z = c.z - a.z;
-      const t = Math.max(0, Math.min(1, (x * dx + z * dz) / (q.L * q.L || 1))), ex = dx * t - x, ez = dz * t - z, e = ex * ex + ez * ez;
-      if (e < d2) { d2 = e; g = q; u = t; }
+      const q = segs[k], ox = c.x < q.x0 ? q.x0 - c.x : c.x > q.x1 ? c.x - q.x1 : 0, oz = c.z < q.z0 ? q.z0 - c.z : c.z > q.z1 ? c.z - q.z1 : 0; if (ox * ox + oz * oz > d2) continue;
+      const e = far(q); if (e < d2) { d2 = e; g = q; at = u; }
     }
+    last = g; u = at;
     const best = { g, u, side: Math.sign(-(g.b.z - g.a.z) * (c.x - g.a.x) + (g.b.x - g.a.x) * (c.z - g.a.z)) || 1 };
     const r = roads[best.g.ri];
     // the house must face the street: its nearest wall within a front yard of it
