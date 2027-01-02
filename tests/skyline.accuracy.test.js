@@ -59,3 +59,9 @@ test('the floors of a step count from the street, so its glass mirrors what is u
   const b = { id: 12, h: 15, far: true, pts: [{ x: 0, z: 0 }, { x: 0, z: 20 }, { x: 20, z: 20 }, { x: 20, z: 0 }] }, look = { ...buildingLook({ id: 12, h: 90, kind: 'office' }, 'city') }, plan = () => planWalls(b, look, { ground: 90, roof: 105, para: 0.8, foot: 0, street: () => false }).quads, was = plan(), now = aloft(plan(), 90);
   assert.ok(now.length); now.forEach((q, i) => { const o = was[i], up = q.v0 * q.floor; assert.ok(Math.abs(up - 90) <= q.floor / 2 + 1e-6, `${up} m`); assert.ok(Math.abs(q.v1 - q.v0 - (o.v1 - o.v0)) < 1e-9); assert.ok(Number.isInteger(Math.round((q.v0 - o.v0) * 1e6) / 1e6), 'whole floors: the windows stay where they are'); assert.equal(q.floors - o.floors, q.v0 - o.v0); assert.ok(!(q.flags & FLAG.ground)); });
 });
+
+test('the made-up houses past the edge are as tall as the ones of the place', () => {
+  const town = Array.from({ length: 300 }, (_, i) => ({ h: 5 + (i % 30) / 10 })), f = S.farHeights([...town, { h: 95 }, { h: 60 }]); let was = 0;
+  for (let u = 0; u <= 1.001; u += 0.05) { const h = f(u); assert.ok(h >= 5 && h < 8 && h >= was, `${u}: ${h} m`); was = h; } assert.ok(f(1) - f(0) > 2);
+  const city = S.farHeights(Array.from({ length: 200 }, (_, i) => ({ h: 20 + i / 2 }))); assert.ok(city(0.5) > 60 && city(1) > 100); for (const none of [undefined, [], [{ h: 90 }], [{ h: NaN }, {}]]) { const g = S.farHeights(none); assert.ok(g(0) >= 4 && g(1) <= 8); }
+});
