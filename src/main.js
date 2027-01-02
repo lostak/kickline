@@ -832,7 +832,7 @@ async function skatePlace(p, mode) {
     await scene.prepare();                           // shaders compile behind the loading screen
     if (ctrl.signal.aborted) return;
     startSpot(level.spot, mode);
-    g.onDrawn = drawn;
+    g.onDrawn = drawn; const into = level; firstFrame.then(() => new Promise((r) => setTimeout(r, 900))).then(() => level === into && scene.setBoard(into)).catch(() => {});      // (the board with the park's name, once you are in)
     crew.arrived({ key: level.key, name: level.spot.name || level.name, lat: level.lat, lon: level.lon, id: p.id, osm: p.osm, featuredId: fid || undefined, city: p.city, improvised: p.improvised }, mode);
     sw.check(6000);                                  // look for a game update once the park is up
     // started on the quick photo, or the photo-read trees were left for after the first frame: they
@@ -1922,6 +1922,8 @@ $('tMore').onclick = () => toolSheet(!$('tools').classList.contains('more'));
 $('toolMore').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !KEEP_OPEN.includes(b.id)) toolSheet(false); });
 addEventListener('pointerdown', (e) => { if (!e.target.closest || !e.target.closest('#tools')) toolSheet(false); }, true);
 $('hCenter').addEventListener('click', () => { if (isTouch) goalCard.tap(performance.now()); });
+// how far down that card comes: what you are landing is written under it, never across it (index.html #combo)
+new ResizeObserver(() => $('hud').style.setProperty('--cen', Math.round($('hCenter').getBoundingClientRect().bottom) + 'px')).observe($('hCenter'));
 $('tCrew').onclick = () => crew.open(); $('tRiver').onclick = () => { toolSheet(false); river.start(); }; $('riverChip').onclick = () => river.start();
 $('tMap').onclick = showGlobe; $('tRestart').onclick = restart; $('tMark').onclick = mark; $('tBack').onclick = goBack;
 $('tCam').onclick = cycleCam; $('tPhoto').onclick = photo; $('tReplay').onclick = startReplay; $('tHelp').onclick = () => open('help'); $('tMoves').onclick = () => open('moves');

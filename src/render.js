@@ -2422,6 +2422,12 @@ export class Scene3D {
     if (!o || !L) return; const { deskMesh } = await import('./deskview.js'); if (this.L !== L || this.deskN !== n) return; const m = deskMesh(o.desk, o.name, o.foot, o.tone); lampAll(m); await this.compileLate([m]).catch(() => {});
     if (this.L !== L || this.deskN !== n) { m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); return; } this.desk = m; L.add(m);
   }
+  // The picture on the board where you walk into a real park (parkboard.js), once you are in
+  async setBoard(level) {
+    const L = this.L, geo = level.geo, q = geo && (geo.dressing || []).find((o) => o.t === 'parkboard'); if (!q || !geo.poly) return 0; const { boardMesh } = await import('./parkboard.js'); if (this.L !== L) return 0; const w = level.world;
+    const m = await boardMesh(q, { name: level.spot.name, poly: geo.poly, rot: geo.rot || 0, height: (x, z) => w.height(x, z) - (w.base ? w.base(x, z) : 0), foot: (x, z) => (w.base ? w.base(x, z) : 0), tone: level.spot.name.length, px: tier(this.settings, 'street') === 'low' ? 512 : undefined });
+    const gone = () => { if (this.L === L) return false; m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); return true; }; if (gone()) return 0; lampAll(m); await this.compileLate([m]).catch(() => {}); if (gone()) return 0; L.add(m); return 1;
+  }
   drawPeople(folk, balls = []) { this.stirFolk = folk; if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.temp = this.airTemp; if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); this.breathOut(folk); }
   // Breath in the cold (breath.js), fetched the first time it is
   breathOut(folk) {

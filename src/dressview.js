@@ -298,6 +298,17 @@ const DRAW = {
     for (let i = 0; i < 5; i++) P.box(0, 0.7, -0.304 + i * 0.152, 1.8, 0.04, 0.138, wood(i), { under: true });
     for (const s of [-1, 1]) { for (let i = 0; i < 2; i++) P.box(0, 0.4, s * (0.565 + i * 0.13), 1.8, 0.04, 0.12, wood(6 + i + s), { under: true }); P.box(s * 0.62, 0.33, 0, 0.05, 0.08, 1.46, c); for (const e of [-1, 1]) P.strut([s * 0.62, 0.02, e * 0.6], [s * 0.62, 0.7, e * 0.22], 0.075, c); }
   },
+  // boards on two cast feet, the back leaning away a little, on a slab of its own so that nobody sits in the mud
+  parkbench(P, k) {
+    const c = pick([WOOD, [0.16, 0.075, 0.035], [0.3, 0.17, 0.085], [0.03, 0.085, 0.05]], k * 5.7), wood = (i) => c.map((v) => v * (0.85 + 0.3 * ((k * 17 * (i + 1)) % 1))); P.box(0, -0.12, 0.06, 2.3, 0.145, 1.1, STONE);
+    for (let i = 0; i < 4; i++) P.box(0, 0.42, -0.105 + i * 0.122, 1.8, 0.04, 0.1, wood(i), { under: true }); for (let i = 0; i < 3; i++) P.box(0, 0.54 + i * 0.118, -0.2 - i * 0.032, 1.8, 0.095, 0.035, wood(i + 4), { under: true });
+    for (const x of [-0.72, 0.72]) { P.strut([x, 0.02, 0.22], [x, 0.42, 0.2], 0.055, IRON); P.strut([x, 0.02, -0.24], [x, 0.44, -0.13], 0.055, IRON); P.strut([x, 0.4, -0.16], [x, 0.87, -0.3], 0.05, IRON); P.box(x, 0.38, 0.05, 0.06, 0.04, 0.46, IRON, { under: true }); }
+  },
+  // two posts with caps, and between them the back and the frame that the picture lies in (parkboard.js): as high as a door, read from either side
+  parkboard(P) {
+    for (const x of [-1, 1]) { P.box(x * 1.2, -0.3, 0, 0.1, 2.38, 0.14, WOOD); P.box(x * 1.2, 2.08, 0, 0.14, 0.04, 0.18, IRON); } P.box(0, 0.8, 0, 2.3, 1.2, 0.09, [0.05, 0.055, 0.06], { under: true });
+    for (const y of [0.78, 1.96]) P.box(0, y, 0, 2.3, 0.05, 0.13, WOOD, { under: true });
+  },
   // three rows of boards on a steel frame (outfits.js); +z looks at the park
   stands(P, k) {
     const c = pick([[0.5, 0.33, 0.18], [0.1, 0.24, 0.42], [0.5, 0.1, 0.07], [0.42, 0.44, 0.46]], k * 7.3); for (let r = 0; r < 3; r++) { const y = 0.42 * (r + 1), z = 0.73 - r * 0.73; for (const o of [-0.19, 0.11]) P.box(0, y - 0.05, z + o, 5.4, 0.05, 0.27, c.map((v) => v * (0.9 + 0.2 * ((k * 19 * (r * 2 + o + 3)) % 1))), { under: true }); for (const x of [-2.6, 0, 2.6]) P.box(x, 0, z - 0.04, 0.05, y - 0.05, 0.5, STEEL); }

@@ -57,6 +57,9 @@ export const KIT = {
   hoop: { w: 0.24, d: 0.24, h: 3.6 },
   // beside a park: three rows to sit on (outfits.js)
   stands: { w: 5.4, d: 2.2, h: 1.26, spot: true, parts: [[-2.7, 2.7, 0.36, 1.1, 0.42, 2], [-2.7, 2.7, -0.38, 0.36, 0.84, 2], [-2.7, 2.7, -1.1, -0.38, 1.26, 2]] },
+  // round a real park: a bench with a back that looks at it, and where you walk in its name and its plan (parkside.js, parkboard.js)
+  parkbench: { w: 1.8, d: 0.62, h: 0.46, parts: [[-0.9, 0.9, -0.18, 0.31, 0.46, 2], [-0.9, 0.9, -0.31, -0.18, 0.88]] },
+  parkboard: { w: 2.5, d: 0.16, h: 2.12 },
   // on the sand (beach.js)
   parasol: { w: 2.2, d: 2.2, h: 2.2, flat: true, sand: true },
   towel: { w: 0.92, d: 1.85, h: 0.02, flat: true, sand: true },

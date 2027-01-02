@@ -315,8 +315,10 @@
 <link rel="modulepreload" href="src/openspot.js">
 <link rel="modulepreload" href="src/undercroft.js">
 <link rel="modulepreload" href="src/backyards.js">
-<link rel="modulepreload" href="src/startspot.js">
+<link rel="modulepreload" href="src/crowd.js">
 <link rel="modulepreload" href="src/townways.js">
+<link rel="modulepreload" href="src/parkside.js">
+<link rel="modulepreload" href="src/startspot.js">
 <link rel="modulepreload" href="src/treeroom.js">
 <link rel="modulepreload" href="src/curbroom.js">
 <link rel="modulepreload" href="src/place.js">
@@ -433,7 +435,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #dgoals{font-size:12px;margin-top:6px;gap:3px;text-align:left}
 #dgoals .stars-h{color:var(--lime);font-weight:700;letter-spacing:.04em}#dgoals .stars-h::before{display:none}
 #dgoals li.star::before{content:"☆";border:0;width:auto;height:auto;color:var(--dim);line-height:1}#dgoals li.star.ok::before{content:"★";background:none;color:#ffd84d}
-#combo{position:absolute;left:50%;top:26%;transform:translateX(-50%);text-align:center;width:min(92vw,720px);text-shadow:0 2px 12px rgba(0,0,0,.6)}
+#combo{position:absolute;left:50%;top:max(26%,calc(var(--cen,0px) + 8px));transform:translateX(-50%);text-align:center;width:min(92vw,720px);text-shadow:0 2px 12px rgba(0,0,0,.6)}
 body.touch #combo{width:min(calc(100vw - 172px - var(--sal,0px) - var(--sar,0px)),720px)}#combo .lbl{font-weight:700;font-size:clamp(15px,2.4vw,20px)}#combo .val{font-size:clamp(26px,5vw,40px);color:var(--lime)}
 p,small,.sub{text-wrap-style:pretty}#toast,#tut p,#stCard p{text-wrap-style:balance}
 #toast{position:absolute;left:50%;top:40%;transform:translateX(-50%);font:700 clamp(22px,4vw,34px) "Chakra Petch",sans-serif;text-align:center;text-shadow:0 2px 14px rgba(0,0,0,.7);transition:opacity .3s;opacity:0;width:90vw}
@@ -636,7 +638,7 @@ body.touch #tbtns [data-k=special],body.touch #tbtns [data-k=shove]{font-size:10
   body.touch #toolMore{grid-template-columns:repeat(8,46px);gap:2px;padding:7px 5px;top:-76px;right:125px}body.touch #toolMore button{width:46px;padding:0;font-size:10px;letter-spacing:-.02em}
   body.touch #hud .tc{top:calc(14px + var(--sat));width:200px}
   body.touch #meters{width:170px}body.touch #clipChip,body.touch #riverChip{left:calc(164px + var(--sal));bottom:calc(34px + var(--sab))}
-  body.touch #combo{top:max(26%,calc(118px + var(--sat)));width:min(296px,calc(100vw - 172px))}body.touch #combo .lbl{font-size:14px;line-height:1.25}body.touch #combo .val{font-size:26px;line-height:1.1}
+  body.touch #combo{top:max(26%,calc(118px + var(--sat)),calc(var(--cen,0px) + 8px));width:min(296px,calc(100vw - 172px))}body.touch #combo .lbl{font-size:14px;line-height:1.25}body.touch #combo .val{font-size:26px;line-height:1.1}
   body.touch #tut{left:calc(156px + var(--sal));right:calc(340px + var(--sar));width:auto;top:auto;bottom:calc(26px + var(--sab));transform:none;padding:10px 12px}
   body.touch.lefty #clipChip,body.touch.lefty #riverChip{left:calc(212px + var(--sal))}
   body.touch #tut p{font-size:14px}
