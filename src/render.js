@@ -122,7 +122,7 @@ import { newBends, PIECE, plainInto, WOVEN, wornBy } from './outfit.js';
 import { plainShadows } from './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
 import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
-import { AIR, CITY_AIR, FLOOD, RIM as LINE, airLamps, floodQuads, rimQuads, peakSides } from './skyline.js';
+import { farHeights, AIR, CITY_AIR, FLOOD, RIM as LINE, airLamps, floodQuads, rimQuads, peakSides } from './skyline.js';
 import { skyLights } from './skylights.js';
 import { drawSite } from './buildsite.js';
 import { chooseCranes, cranesIn, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
@@ -3235,13 +3235,11 @@ export class Scene3D {
     }
   }
 
-  // Background skyline past the edge, scaled to how built-up the real neighbourhood is.
+  // Houses past the edge until the real ones are there (addSurround), or for good where nobody has them: as tall as those of the place. (Until Jan 2027 up to 95 m
+  // whatever stood there, so blank towers looked over the terraces of Hornchurch for a moment)
   buildSkyline(geo) {
     const w = this.world, r = rng(Math.round(w.size * 7 + (geo.buildings.length || 1) * 13));
-    const nb = geo.buildings.length;
-    let tall = 0;
-    for (const b of geo.buildings) if (b.h > 20) tall++;
-    const density = Math.min(1, nb / 500), height = 8 + density * 30 + Math.min(60, tall * 2);
+    const density = Math.min(1, geo.buildings.length / 500), high = farHeights(geo.buildings);
     const N = Math.round((tier(this.settings, 'houses') === 'high' ? 520 : 300) * (0.35 + density * 0.65));
     const geom = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
@@ -3252,8 +3250,8 @@ export class Scene3D {
       const a = r() * Math.PI * 2, d = w.size + 30 + Math.pow(r(), 0.7) * 520;
       const x = Math.cos(a) * d, z = Math.sin(a) * d;
       const far = (d - w.size) / 550;
-      const h = Math.max(4, height * (0.3 + r() * r() * 2.2) * (1 - far * 0.4));
-      const sx = 10 + r() * 26, sz = 10 + r() * 26;
+      const h = high(r()) * (1 - far * 0.25) + 2, wide = h < 11 ? 9 : 26;      // (2 m of it under the ground)
+      const sx = 8 + r() * wide, sz = 8 + r() * wide;
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * Math.PI);
       m.compose(new THREE.Vector3(x, y0 - 2, z), q, new THREE.Vector3(sx, h, sz));
       mesh.setMatrixAt(i, m);

@@ -59,3 +59,9 @@ function band(x, z, sx, sz, lo, hi, a, b) {
   const X = sx / 2, Z = sz / 2, c = [[-X, -Z], [-X, Z], [X, Z], [X, -Z]];
   return c.map(([u, v], i) => { const [s, t] = c[(i + 1) % 4]; return { p: [[x + u, lo, z + v], [x + s, lo, z + t], [x + s, hi, z + t], [x + u, hi, z + v]], c: [a, a, b, b] }; });
 }
+
+/** How tall the made-up houses past the edge of a place are: u 0..1 -> m, as the houses there, without the few that tower over them; nothing known: low ones */
+export function farHeights(buildings) {
+  const H = (buildings || []).map((b) => b.h).filter((h) => h > 2).sort((a, b) => a - b), n = H.length; if (n < 8) return (u) => 4 + 4 * u;
+  return (u) => { const q = Math.min(1, Math.max(0, u)) * 0.92 * (n - 1), i = Math.floor(q); return H[i] + (H[Math.min(n - 1, i + 1)] - H[i]) * (q - i); };
+}

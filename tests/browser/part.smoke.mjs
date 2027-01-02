@@ -23,7 +23,7 @@ await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
 const origin = `http://127.0.0.1:${srv.address().port}`, T = { timeout: 300000, polling: 50 };
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
 try {
-  const kinds = {}; for (const [name, w, h] of [['upright', 412, 915], ['sideways', 800, 360], ['desk', 1280, 800]]) {
+  const kinds = {}; for (const [name, w, h] of [['upright', 412, 915], ['sideways', 800, 360], ['desk', 940, 560]]) {      // (the desk's layout from 900 by 500 on; at 1280 by 800 GitHub's machine drew 13 minutes at it)
     const errors = [], page = await browser.newPage({ viewport: { width: w, height: h }, ...(name === 'desk' ? {} : { isMobile: true, hasTouch: true }) }); page.setDefaultTimeout(300000); page.on('pageerror', (e) => errors.push(e.stack || e.message)); await page.route('**/*', (rt) => (/^blob:|^data:/.test(rt.request().url()) || rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
     await page.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 4, autoRes: false, coached: true, shadows: false, traffic: false })); localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.tutorial', '{"v":true}'); });
     await page.goto(`${origin}/index.html${name === 'desk' ? '' : '?app=android'}#harbor-plaza`, { timeout: 180000 }); await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.s.grounded, null, T);
