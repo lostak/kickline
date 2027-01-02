@@ -7,6 +7,7 @@ import { joined as joinedRuns, standing as overStanding, starsFor, secsOf } from
 import { CITY, isCity, joined as joinedOpens, standing as openStanding } from './contest.js';
 import { joinedFinals, rankOf, titlesOf } from './ranking.js';
 import { RIVALS, standing as rivalStanding } from './rivals.js';
+import { dayMark, dayNumber, joinedDays, longestRun } from './daily.js';
 import { GAPS, gapAt, gapTotal, joined as joinedGaps, standing as gapStanding } from './gaps.js';
 
 // ---------- levels ----------
@@ -61,6 +62,9 @@ export const ACHIEVEMENTS = [
   A('parks-100', 'Every City', 'Skate 100 different parks.', 'parks', 100, 2500, 'hoodie-world'),
   A('daily-1', 'Daily Grind', 'Finish a daily challenge.', 'dailies', 1, 300),
   A('daily-7', 'Regular', 'Finish 7 daily challenges.', 'dailies', 7, 1000, 'deck-calendar'),
+  A('run-7', 'Every Single Day', 'Play the Daily 7 days in a row.', 'dailyRun', 7, 700),
+  A('run-30', 'Creature of Habit', 'Play the Daily 30 days in a row.', 'dailyRun', 30, 3000),
+  A('full-5', 'Clean Sheet', 'Reach all three goals of 5 Dailies.', 'dailyFull', 5, 700),
   A('crew-1', 'Crew', 'Skate in a session with someone else.', 'sessions', 1, 200),
   A('jam-1', 'Jam Winner', 'Win a jam.', 'jamsWon', 1, 600, 'hat-crown'),
   A('keep-120', 'Life Support', 'Keep it alive for 2 minutes with your party.', 'keptAlive', 120, 500),
@@ -219,7 +223,7 @@ const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive',
 export function joinedBets(a, b) { const out = {}; for (const d of [a, b]) for (const [id, m] of Object.entries(d && typeof d === 'object' ? d : {})) if (Number.isInteger(m) && m & 7 && stopOf(id)) out[id] = (out[id] || 0) | (m & 7); return out; }
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;
-  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, circuit: {}, rivals: {}, gaps: {}, tour: {}, bets: {}, overtime: {}, opens: {}, finals: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, book: {}, updated: 0 };
+  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, circuit: {}, rivals: {}, gaps: {}, tour: {}, bets: {}, overtime: {}, opens: {}, finals: {}, days: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, book: {}, updated: 0 };
 }
 
 // Two copies of progress (this device and the account) merge without losing anything:
@@ -234,7 +238,7 @@ export function mergeProgress(a, b) {
   for (const src of [a.stars || {}, b.stars || {}]) for (const [k, ids] of Object.entries(src)) out.stars[k] = [...new Set([...(out.stars[k] || []), ...ids])];
   for (const src of [a.circuit || {}, b.circuit || {}]) for (const [n, ids] of Object.entries(src)) { const c = stopAt(+n); if (c && Array.isArray(ids)) out.circuit[n] = c.goals.map((x) => x.id).filter((id) => ids.includes(id) || (out.circuit[n] || []).includes(id)); }
   for (const r of RIVALS) { const v = Math.max(...[a, b].map((d) => { const n = (d.rivals || {})[r.id]; return Number.isInteger(n) ? Math.min(3, n) : 0; })); if (v > 0) out.rivals[r.id] = v; }
-  out.gaps = joinedGaps(a.gaps || {}, b.gaps || {}); out.overtime = joinedRuns(a.overtime, b.overtime); out.tour = joinedStamps(a.tour, b.tour); out.bets = joinedBets(a.bets, b.bets); out.opens = joinedOpens(a.opens, b.opens); out.finals = joinedFinals(a.finals, b.finals);
+  out.gaps = joinedGaps(a.gaps || {}, b.gaps || {}); out.overtime = joinedRuns(a.overtime, b.overtime); out.tour = joinedStamps(a.tour, b.tour); out.bets = joinedBets(a.bets, b.bets); out.opens = joinedOpens(a.opens, b.opens); out.finals = joinedFinals(a.finals, b.finals); out.days = joinedDays(a.days, b.days);
   for (const src of [a.pockets || {}, b.pockets || {}]) for (const [k, v] of Object.entries(src)) out.pockets[k] = Math.max(out.pockets[k] || 0, v === 2 ? 2 : 1);
   for (const src of [a.book || {}, b.book || {}]) for (const k of Object.keys(src)) out.book[k] = 1;
   const newer = (a.updated || 0) >= (b.updated || 0) ? a : b;
@@ -312,6 +316,8 @@ export class Progress {
     if (k === 'circuit') return standing(this.d.circuit).stars;
     if (k === 'gaps') return gapStanding(this.d.gaps).found;
     if (k === 'bets' || k === 'stickers') { const M = Object.values(joinedBets(this.d.bets)); return k === 'stickers' ? M.filter((m) => m === 7).length : M.reduce((n, m) => n + (m & 1) + (m >> 1 & 1) + (m >> 2), 0); }
+    if (k === 'dailyRun') return longestRun(this.d.days);
+    if (k === 'dailyFull') return Object.values(joinedDays(this.d.days)).filter((m) => m === 15).length;
     if (k === 'stamps') return tourStanding(this.d.tour).got;
     if (k === 'overtime') return overStanding(this.d.overtime).stars;
     if (k === 'medals') return openStanding(this.d.opens).medals;
@@ -327,6 +333,8 @@ export class Progress {
     if (k === 'owned') return Object.values(this.d.pockets).filter((v) => v === 2).length;
     return this.d.stats[k] || 0;
   }
+  /** A Daily played, with the goals done: whether that is new */
+  day(key, done) { const n = dayNumber(key), m = dayMark(done), had = joinedDays(this.d.days)[n] || 0; if (!(n >= 1) || (had | m) === had) return false; this.d.days = joinedDays(this.d.days, { [n]: m }); this.touch(); return true; }
   // a magazine cover (covers.js): of every month, '2027-01', only the first that went on the front counts
   cover(month) { const m = +month.replace('-', ''); if (!(m > (this.d.stats.coverMonth || 0))) return false; this.best('coverMonth', m); this.add('covers'); return true; }
   // a street spot found (1), or made yours (2): true the first time

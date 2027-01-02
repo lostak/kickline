@@ -51,7 +51,7 @@ import { cardHTML, listHTML, resultText, starRow, goalsHTML } from './circuitui.
 import { RIVALS, rivalAt, standing as rivalStanding } from './rivals.js';
 import { rivalCard, rivalList, rivalResult, rivalTitle, rivalScore, howTo } from './rivalui.js';
 import { skateBar } from './skatebar.js';
-import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, weekHTML, SESSION_SECONDS } from './daily.js';
+import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, daysDone, weekHTML, SESSION_SECONDS } from './daily.js';
 import { Scene3D } from './render.js';
 import { Sound } from './sound.js';
 import { Globe } from './globe.js';
@@ -256,8 +256,10 @@ const storyMod = APP ? await import('./story/game.js') : null;
 if (storyMod) storyMod.registerGear();
 const home = APP ? new (await import('./home.js')).Home(document) : null;      // (the app's first page: home.js)
 const prog = new Progress(store.get('progress', null));   // XP, achievements, gear (progress.js)
+const playedDays = () => daysDone(prog.d.days);
 const DECKS = Object.fromEntries(GEAR.filter((g) => g.slot === 'deck' && g.unlock.level && g.id !== 'deck-own').map((g) => [g.id, g.color])), ownColor = () => { prog.ownBase = ownDeck().design ? ownDeck().design.base : ''; }; ownColor();
 const stats = store.get('stats', { best: {}, lines: {}, daily: {}, visited: {} });
+for (const [key, v] of Object.entries(stats.daily || {})) if (v) prog.day(key, v.done);      // (the days played before your progress kept them, for the streak)
 stats.visited = stats.visited || {};
 $('loadbar').style.width = '35%';
 
@@ -696,8 +698,8 @@ const APP_CREDIT = 'Laid out from the real ones. Map data © OpenStreetMap contr
 function renderPanel() {
   newDay(); appInfo();
   crew.renderCard();
-  const st = streak(stats.daily, daily.key);
-  const prev = stats.daily[daily.key];
+  const played = playedDays(), st = streak(played, daily.key);
+  const prev = played[daily.key], best = (stats.daily[daily.key] || {}).score || 0;
   const dp = dailyAt();
   $('circuitCard').innerHTML = cardHTML(circuitNow(), (n) => prog.d.circuit[n]);
   $('rivalCard').innerHTML = rivalCard(rivalsNow()); $('gapCard').innerHTML = gapCard(gapsNow()); $('tourCard').innerHTML = tourCard(tourNow()); $('overCard').innerHTML = overCard(overNow()); $('openCard').innerHTML = openCard(openNow(), finalIs()); soon(() => { magazine().then((D) => D.card()).catch(() => { /* no card, then */ }); betting().then((B) => { $('betCard').innerHTML = B.card(); }).catch(() => {}); });
@@ -705,7 +707,7 @@ function renderPanel() {
     <h2>Daily #${daily.number}</h2>
     <div class="meta">${esc(dp.name)}${dp.city ? `, ${esc(dp.city)}` : ''} · ${SESSION_SECONDS} s${st ? ` · ${st}-day streak` : ''}</div>
     <ul class="goals">${daily.goals.map((gl) => `<li class="${prev && prev.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join('')}</ul>
-    ${prev ? `<div class="meta" style="margin-top:-4px">Today's best: <b>${fmt(prev.score)}</b></div>` : ''}${weekHTML(stats.daily, daily.key)}
+    ${best ? `<div class="meta" style="margin-top:-4px">Today's best: <b>${fmt(best)}</b></div>` : ''}${weekHTML(played, daily.key)}
     <button class="btn go" id="playDaily" style="width:100%">${prev ? 'Play again' : 'Play the daily'}</button>`;
   $('playDaily').onclick = playDaily;
   // featured parks, grouped by region (open the region you last used)
@@ -1047,14 +1049,14 @@ function endDaily() {
   const prev = stats.daily[d.ch.key];      // (the day it began on, also when midnight came meanwhile)
   if (!prev && Object.keys(d.done).length) prog.add('dailies');
   stats.daily[d.ch.key] = { score: Math.max(combo.score, prev ? prev.score : 0), done: { ...(prev ? prev.done : {}), ...d.done } };
-  store.set('stats', stats);
-  const st = streak(stats.daily, d.ch.key);
+  store.set('stats', stats); if (prog.day(d.ch.key, d.done)) { saveProgress(); syncProgress(); }
+  const played = playedDays(), st = streak(played, d.ch.key);
   const dp = dailyAt(d.ch);
   resultNext('stop', circuitNow().next || 1, 'The Circuit'); $('rShare').classList.remove('hide'); $('rCopy').classList.remove('hide');
   $('rTitle').textContent = `Daily #${d.ch.number} · ${dp.name}`;
   $('rScore').textContent = fmt(combo.score);
   $('rBody').innerHTML = `${goalsHTML(d.ch.goals, d.done)}
-    <p style="color:var(--dim);margin:0 0 10px">${combo.bestCombo ? `Best combo: ${esc(combo.bestCombo.label)} (${fmt(combo.bestCombo.value)})` : 'No combos landed this time.'}${prev && prev.score > combo.score ? ` · Today's best stays ${fmt(prev.score)}` : ''}</p>${weekHTML(stats.daily, d.ch.key)}`;
+    <p style="color:var(--dim);margin:0 0 10px">${combo.bestCombo ? `Best combo: ${esc(combo.bestCombo.label)} (${fmt(combo.bestCombo.value)})` : 'No combos landed this time.'}${prev && prev.score > combo.score ? ` · Today's best stays ${fmt(prev.score)}` : ''}</p>${weekHTML(played, d.ch.key)}`;
   $('rShare').textContent = shareText({ ...d.ch, spotName: dp.name }, { score: combo.score, done: d.done, bestCombo: combo.bestCombo, streak: st, app: APP && !d.ch.shared }) + '\n' + (PORTAL ? linkFor('daily') : 'lostak.github.io/kickline');
   open('result');
   portalBreak();

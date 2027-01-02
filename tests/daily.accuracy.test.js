@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSpots } from '../src/world.js';
 import { FEATURED } from '../src/featured.js';
-import { weekOf, weekHTML, dailyChallenge, parkGoals, dayNumber, dayKey, shiftKey, streak, rng, hashKey, trickMatches, checkGoals, shareText, SESSION_SECONDS, EPOCH } from '../src/daily.js';
+import { dayMark, daysDone, joinedDays, longestRun, weekOf, weekHTML, dailyChallenge, parkGoals, dayNumber, dayKey, shiftKey, streak, rng, hashKey, trickMatches, checkGoals, shareText, SESSION_SECONDS, EPOCH } from '../src/daily.js';
 
 // the seven original city spots: pinned dailies keep their courses when special maps are added
 const spots = buildSpots().filter((s) => !s.special);
@@ -110,6 +110,15 @@ test('the week of the Daily: Monday first, across a year end and a clock change,
   assert.deepEqual(W.map((q) => q.today), [false, false, false, false, true, false, false]); assert.deepEqual(W.map((q) => q.to), [false, false, false, false, false, true, true]);
   for (const [day, from, to] of [['2027-01-04', '2027-01-04', '2027-01-10'], ['2027-01-10', '2027-01-04', '2027-01-10'], ['2027-03-14', '2027-03-08', '2027-03-14'], ['2028-02-29', '2028-02-28', '2028-03-05'], ['2027-11-07', '2027-11-01', '2027-11-07']]) { const w = weekOf({}, day); assert.deepEqual([w[0].key, w[6].key, w.filter((q) => q.today).length, w.find((q) => q.today).key], [from, to, 1, day]); assert.equal(new Set(w.map((q) => q.key)).size, 7); }
   const t = weekHTML(h, '2027-01-01'); assert.match(t, /3 of 7 days played, 4 goals done/); assert.equal((t.match(/class="on"/g) || []).length, 4); assert.equal((t.match(/class="now /g) || []).length, 1); assert.match(weekHTML(undefined, '2027-01-04'), /0 of 7/);
+});
+
+test('the days played, as your progress keeps them: marks, joining two devices, the streak from them, the longest run', () => {
+  assert.equal(dayMark({}), 8); assert.equal(dayMark({ score: true, combo: true }), 13); assert.equal(dayMark({ score: true, trick: true, combo: true }), 15);
+  const n = dayNumber('2027-03-14'), a = { [n]: dayMark({ score: true }), [n - 1]: 8 }, b = { [n]: dayMark({ trick: true }), [n + 1]: 15, 0: 15, x: 9, 7: 3, 8: 99, '-4': 9 }, J = joinedDays(a, b);
+  assert.deepEqual(J, { [n - 1]: 8, [n]: 11, [n + 1]: 15 }, 'either has it, and nothing that is none'); assert.deepEqual(joinedDays(b, a), J); assert.deepEqual(joinedDays(J, J), J); assert.deepEqual(joinedDays(), {}); assert.deepEqual(joinedDays(null, 'x'), {});
+  assert.deepEqual(daysDone(J), { '2027-03-13': { done: {} }, '2027-03-14': { done: { score: true, trick: true } }, '2027-03-15': { done: { score: true, trick: true, combo: true } } });
+  assert.equal(streak(daysDone(J), '2027-03-15'), 3); for (const k of ['2026-12-01', '2027-11-07', '2028-02-29', '2031-12-31']) assert.deepEqual(Object.keys(daysDone({ [dayNumber(k)]: 8 })), [k]);
+  assert.equal(longestRun({}), 0); assert.equal(longestRun({ 5: 8, 6: 8, 7: 8, 9: 8, 10: 8 }), 3); const long = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [i + 1, 8])); assert.equal(Object.keys(joinedDays(long)).length, 400); assert.equal(longestRun(long), 400); assert.ok(joinedDays(long)[500]);
 });
 
 test('trick goal matching edge cases', () => {

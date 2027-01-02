@@ -116,6 +116,19 @@ export function streak(history, todayKey) {
   return n;
 }
 
+// The days you played, as your progress keeps them and every device of yours has them: { number of the Daily: 8 and the goals done, score 1, trick 2, combo 4 }
+const IDS = ['score', 'trick', 'combo'], KEPT = 400;
+export const dayMark = (done = {}) => 8 | IDS.reduce((m, id, i) => m | (done[id] ? 1 << i : 0), 0);
+/** What either has of each day, the newest 400 */
+export function joinedDays(a, b) {
+  const all = new Map(); for (const d of [a, b]) for (const [n, m] of Object.entries(d && typeof d === 'object' ? d : {})) if (/^[1-9]\d{0,5}$/.test(n) && Number.isInteger(m) && m >= 8 && m < 16) all.set(+n, all.get(+n) | m);
+  return Object.fromEntries([...all].sort((x, y) => y[0] - x[0]).slice(0, KEPT));
+}
+/** As the streak and the week read them: { '2027-01-04': { done: { score: true } } } */
+export const daysDone = (days) => Object.fromEntries(Object.entries(joinedDays(days)).map(([n, m]) => [new Date(EPOCH + (n - 1) * 86400000).toISOString().slice(0, 10), { done: Object.fromEntries(IDS.filter((id, i) => m >> i & 1).map((id) => [id, true])) }]));
+/** The most days running there ever were */
+export function longestRun(days) { let best = 0, run = 0, last = -9; for (const n of Object.keys(joinedDays(days)).map(Number).sort((x, y) => x - y)) { run = n === last + 1 ? run + 1 : 1; last = n; best = Math.max(best, run); } return best; }
+
 /** The week a day is in, Monday first: [{ key, day: 'M', n: goals done of 3 (null: not played), today, to: still to come }] */
 export function weekOf(history, todayKey) {
   const [y, m, d] = todayKey.split('-').map(Number), back = (new Date(y, m - 1, d).getDay() + 6) % 7;

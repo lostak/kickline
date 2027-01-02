@@ -93,3 +93,10 @@ test('park goals are stable per park and stars merge across devices', () => {
   const m = mergeProgress(p.toJSON(), q.toJSON());
   assert.equal(Object.values(m.stars).flat().length, 4);
 });
+
+test('the Daily in your progress: a day counts once, more goals of it count on, another device joins in, seven days running', () => {
+  const p = new Progress(null), q = new Progress(null);
+  assert.equal(p.day('2027-01-04', { score: true }), true); assert.equal(p.day('2027-01-04', { score: true }), false, 'the same again'); assert.equal(p.day('2027-01-04', {}), false); assert.equal(p.day('2027-01-04', { trick: true, combo: true }), true); assert.equal(p.stat('dailyFull'), 1); assert.equal(p.day('2026-11-30', {}), false, 'before the first');
+  for (const d of [5, 6, 7]) p.day(`2027-01-0${d}`, {}); for (const d of ['08', '09', '10']) q.day(`2027-01-${d}`, { score: true });
+  assert.equal(p.stat('dailyRun'), 4); assert.ok(!p.d.done.includes('run-7')); const both = new Progress(mergeProgress(p.d, q.d)); assert.equal(both.stat('dailyRun'), 7); assert.deepEqual(mergeProgress(q.d, p.d).days, both.d.days); both.check(); assert.ok(both.d.done.includes('run-7')); assert.ok(!both.d.done.includes('run-30'));
+});

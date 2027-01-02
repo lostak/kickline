@@ -42,5 +42,10 @@ try {
   await at('2027-01-06T00:01:00-07:00'); let [title, days] = await end(); assert.ok(title.startsWith(`Daily #${B.number} `), title); assert.deepEqual(Object.keys(days), ['2027-01-05']);
   // again: the new day's, at its own place, and the streak goes on
   await page.evaluate(() => document.getElementById('rAgain').click()); await on(C); assert.ok((await page.textContent('#hMode')).includes(`#${C.number}`)); [title, days] = await end(); assert.ok(title.startsWith(`Daily #${C.number} `), title); assert.deepEqual(Object.keys(days), ['2027-01-05', '2027-01-06']); assert.equal(await week(), '. 1 *1 - - - -');
-  assert.match(await page.evaluate(() => document.getElementById('rShare').textContent), /2-day streak|2 days|streak 2/i); assert.deepEqual(errors, []); console.log('newday smoke ok', A.number, title);
+  // the days are in your progress: the same phone without its own notes still has the streak and the week
+  await page.evaluate(() => localStorage.removeItem('kickline.stats'));
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('kickline.progress')).days); assert.deepEqual(kept, { [B.number]: 9, [C.number]: 9 });
+  assert.match(await page.evaluate(() => document.getElementById('rShare').textContent), /2-day streak|2 days|streak 2/i); 
+  await page.addInitScript(() => window.__at('2027-01-07T09:00:00-07:00')); await page.goto(`${origin}/?app=android&again`, { timeout: 120000 }); await page.waitForFunction(() => window.__kickline && document.querySelector('#dailyCard h2'), null, T); assert.match(await card(), /2-day streak/); assert.equal(await week(), '. 1 1 *. - - -');
+  assert.deepEqual(errors, []); console.log('newday smoke ok', A.number, title);
 } finally { await browser.close(); srv.close(); }
