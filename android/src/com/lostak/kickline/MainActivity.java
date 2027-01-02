@@ -268,8 +268,8 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (web == null) { super.onBackPressed(); return; }
-        // an open card or map: close it; in a park: back to the spot list; on the list: leave the app (keeps it in memory)
-        web.evaluateJavascript("(function(){var k=window.__kickline,m=document.querySelector('.modal:not(.hide)');if(m){m.classList.add('hide');return 'modal'}"
+        // one step out of what is open (main.js stepBack); on the list: leave the app (keeps it in memory)
+        web.evaluateJavascript("(function(){var k=window.__kickline;if(k&&k.stepBack)return k.stepBack();var m=document.querySelector('.modal:not(.hide)');if(m){m.classList.add('hide');return 'modal'}"
             + "if(k&&k.g&&k.g.view==='play'){document.getElementById('tMap').click();return 'menu'}return 'list'})()", (r) -> {
             if (r == null || r.contains("list")) moveTaskToBack(true);
         });
