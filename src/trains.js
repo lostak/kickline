@@ -69,7 +69,9 @@ export function carsAt(line, t, way = 0) {
 }
 const lengths = (c, T, x, z) => { const c0 = Math.sin(c.yaw), c1 = Math.cos(c.yaw), u = (x - c.x) * c0 + (z - c.z) * c1, v = (x - c.x) * c1 - (z - c.z) * c0; return Math.hypot(Math.max(0, Math.abs(u) - T.len / 2), v); };
 /** How near the nearest car is to (x, z), m: for the sound of it */
-export function nearTrain(line, t, x, z) { let d = Infinity; for (const way of waysOf(line)) for (const c of carsAt(line, t, way)) d = Math.min(d, lengths(c, line.T || TRAIN, x, z)); return d; }
+export const nearTrain = (line, t, x, z) => nearCar(line, t, x, z).d;
+/** The car nearest to (x, z): { d, x, z, vx, vz }; d Infinity where there is none */
+export function nearCar(line, t, x, z) { let b = null, d = Infinity, w = 0; for (const way of waysOf(line)) for (const c of carsAt(line, t, way)) { const q = lengths(c, line.T || TRAIN, x, z); if (q < d) { d = q; b = c; w = way; } } if (!b) return { d }; const v = paceAt(line, t, w); return { d, x: b.x, z: b.z, vx: Math.sin(b.yaw) * v, vz: Math.cos(b.yaw) * v }; }
 /** The cars near (x, z) as drive.js hitCar wants them */
 export function solidCars(lines, t, x, z, reach = 30) {
   const out = []; for (const line of lines) { const T = line.T || TRAIN; for (const way of waysOf(line)) { const v = paceAt(line, t, way); for (const c of carsAt(line, t, way)) if (Math.abs(c.x - x) < reach && Math.abs(c.z - z) < reach) out.push({ train: true, tram: line.kind === 'tram', x: c.x, z: c.z, y: c.y, dx: Math.sin(c.yaw), dz: Math.cos(c.yaw), v, len: T.len * c.k + T.gap, wid: T.wide, h: T.tall }); } }

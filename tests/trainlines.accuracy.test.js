@@ -4,10 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { GATE, LINES, across, crossingsOf, gateAt, gatesOf, joinWays, keepsLeft, runLine, runsOn, stopsOf, trainLines, trainsAt } from '../src/trainlines.js';
-import { KINDS, along, carsAt, dueAt, nearTrain, noseAt, railLine, solidCars, waysOf } from '../src/trains.js';
+import { KINDS, along, carsAt, dueAt, nearTrain, nearCar, noseAt, railLine, solidCars, waysOf } from '../src/trains.js';
 import { drawTrains, wagonShape } from '../src/trainview.js';
 import { armShape, drawGates, postShape } from '../src/gateview.js';
 import { HEAR, HORN, RailEar } from '../src/railsound.js';
+import { heard } from '../src/soundscape.js';
+import { Sound } from '../src/sound.js';
 import { Traffic, hitCar, roadNet, drivesLeft } from '../src/drive.js';
 import { unpackPlace } from '../src/baked.js';
 import { makeFrame } from '../src/geo.js';
@@ -82,6 +84,16 @@ test('in its way: it is as long, wide and high as it looks, and only where it is
 test('heard: louder near by, a knock a car, the bell only near a shut crossing, the horn once: long, long, short, long', () => {
   const l = one([[-400, 0], [400, 0]], { kind: 'freight' }), c = crossingsOf([l], [road([[20, -80], [20, 80]])]), run = (x, z, horns = true) => { const e = new RailEar(), sum = { roll: 0, knocks: 0, bell: 0, horn: 0 }; for (let t = 0; t < 190; t += 1 / 30) { const o = e.step({ lines: [l], crossings: c, at: c.map((q) => gateAt(q, [l], t)), t, x, z, horns }); sum.roll = Math.max(sum.roll, o.roll); sum.knocks += o.knocks.length; if (o.bell) sum.bell++; if (o.horn) sum.horn++; } return sum; };
   const a = run(0, 8), b = run(0, 120); assert.ok(a.roll > 0.6 && b.roll < a.roll / 8 && b.roll > 0, `${a.roll} ${b.roll}`); near(a.knocks, KINDS.freight.cars, 1); assert.equal(b.knocks, 0); assert.ok(a.bell > 60); assert.equal(b.bell, 0); assert.equal(a.horn, 1); assert.equal(run(0, 8, false).horn, 0); assert.ok(HORN[2][1] < 1 && HORN[0][1] > 1.5 && HORN[3][1] > 1.5 && HORN.at(-1)[0] + HORN.at(-1)[1] < HEAR.blow, 'over before it is there');
+});
+test('you hear which way it goes by: from the left to the right, or back, its horn higher while it comes and lower once it has gone', () => {
+  const l = one([[-400, 0], [400, 0]], { kind: 'freight' }), ear = { x: 0, y: 1, z: 9, fx: 0, fz: -1, vx: 0, vz: 0 }, e = new RailEar(), seen = [];
+  for (let t = 0; t < 400; t += 0.25) { const o = e.step({ lines: [l], t, x: 0, z: 9 }), q = o.where.roll; if (!q || !Number.isFinite(q.x)) continue; const next = nearCar(l, t + 0.01, 0, 9); if (Math.abs(next.x - q.x) < 1 && Math.abs(q.x) < 360) assert.ok(Math.abs((next.x - q.x) / 0.01 - q.vx) < 0.5 && Math.abs(q.vz) < 0.5, `as fast as it says: ${q.vx}`); const h = heard(ear, q, 8, 1000); seen.push({ x: q.x, vx: q.vx, d: q.d, pan: h.pan, pitch: h.pitch }); for (const v of o.knocks) { assert.ok(v > 0); assert.ok(Math.hypot(o.where.knock.x, o.where.knock.z) < 30, 'the joint beside you'); } }
+  const come = seen.filter((q) => q.x * q.vx < 0 && Math.abs(q.x) > 60), gone = seen.filter((q) => q.x * q.vx > 0 && Math.abs(q.x) > 60); assert.ok(come.length > 20 && gone.length > 20); assert.ok(come.every((q) => q.pitch > 1.01) && gone.every((q) => q.pitch < 0.995)); for (const q of [...come, ...gone]) assert.equal(Math.sign(q.pan), Math.sign(q.x), 'on the side it is on');
+});
+test('what plays it puts each where it is: the rolling, the knocks, the bell and the horn, which is tuned by how fast it nears', () => {
+  const S = Object.create(Sound.prototype), log = [], pan = []; Object.assign(S, { ctx: { currentTime: 0 }, trainP: { pan: { setTargetAtTime: (v) => pan.push(v) } }, set() {}, from: (h, fn) => { log.push(h && h.pan); fn(); }, tone: (q) => log.push(q), burst: () => {} });
+  S.train({ roll: 0.5, knocks: [0.1], bell: 0.05, horn: 0.1, where: { roll: { x: 1, z: 0 }, knock: { x: 2, z: 0 }, bell: { x: 3, z: 0 }, horn: { x: 4, z: 0 } } }, [[0, 1]], (q) => ({ pan: q.x / 10, pitch: 1.1 })); assert.deepEqual(pan, [0.1]); assert.deepEqual(log.filter((v) => v < 1), [0.2, 0.3, 0.4]); assert.ok(log.some((v) => Math.abs(v - 311 * 1.1) < 1e-6));
+  log.length = 0; S.train({ roll: 0, knocks: [], bell: 0.05, horn: 0.1 }, [[0, 1]]); assert.ok(log.includes(311) && log.includes(null), 'nobody knows from where: from everywhere, as it was');
 });
 test('drawn: every wagon within its size, few triangles; barriers that fall level and lamps that take turns', () => {
   const T = KINDS.freight, span = (Q, k) => { let a = Infinity, b = -Infinity; for (let i = k; i < Q.length; i += 3) { a = Math.min(a, Q[i]); b = Math.max(b, Q[i]); } return [a, b]; }; for (const r of ['loco', 'box', 'hopper', 'tank']) { const S = wagonShape(r).solid; assert.ok(S.tris < 480, `${r} ${S.tris}`); const z = span(S.P, 2), x = span(S.P, 0), y = span(S.P, 1); assert.ok(z[1] <= T.len / 2 + 0.05 && z[0] >= -T.len / 2 - 0.05 && x[1] <= T.wide / 2 + 0.1 && y[0] >= -0.01 && y[1] <= T.tall + 0.01, `${r} ${z} ${x} ${y}`); assert.ok(S.P.every(Number.isFinite) && S.N.every(Number.isFinite)); }

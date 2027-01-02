@@ -1485,7 +1485,7 @@ function boatTick() {
 function trainTick() {
   const T = trainsHere(); if (!T) { if (ear) { ear = null; sound.train({ roll: 0, knocks: [], bell: 0, horn: 0 }); } return; }
   const t = trainClock(); ear = ear && ear.of === T ? ear : Object.assign(new RailEar(), { of: T });
-  sound.train(ear.step({ lines: T.lines, crossings: T.crossings, at: T.crossings.map((c) => gateAt(c, T.lines, t)), t, x: s.pos.x, z: s.pos.z, horns: T.horns }), HORN);
+  sound.train(ear.step({ lines: T.lines, crossings: T.crossings, at: T.crossings.map((c) => gateAt(c, T.lines, t)), t, x: s.pos.x, z: s.pos.z, horns: T.horns }), HORN, (q) => spotOf(0, 0, q));
   if (s.bail > 0 || g.view !== 'play' || tow) return; const h = hitCar(solidCars(T.lines, t, s.pos.x, s.pos.z), s.pos, s.pos.y, (c) => c.y - 0.3); if (h) runInto(h);
 }
 // Who watches a contest (crowd.js): along the edge of the park, and the judges at their table. They come with the contest and go with it
@@ -1506,7 +1506,7 @@ function wowed(points, line) { if (!fans) return; const k = fansMod.wow(points, 
 // The sound of a place (soundscape.js, soundstage.js): where each thing you hear is. A moment after you are in it, and some fifteen times a second
 let scape = null, scapeMod = null, scapeT = 0; const SUN = { day: 45, dusk: 1, golden: 6, night: -25 };
 function earNow() { const c = scene.camera, d = c.getWorldDirection(hearTick.dir || (hearTick.dir = c.position.clone())), l = Math.hypot(d.x, d.z) || 1; return { x: c.position.x, y: c.position.y, z: c.position.z, fx: d.x / l, fz: d.z / l, vx: s.vel.x, vz: s.vel.z, x0: s.pos.x, y0: s.pos.y, z0: s.pos.z }; }
-const spotOf = (x, z) => scapeMod && !scapeMod.then && scapeMod.heard(earNow(), { x, z }, 8, 500);
+const spotOf = (x, z, q = null) => scapeMod && !scapeMod.then && scapeMod.heard ? scapeMod.heard(earNow(), q || { x, z }, 8, 1000) : null;
 function hearTick(dt, riders) {
   const L = level; if (!L || !settings.sound || !sound.live() || g.view !== 'play') { scape = null; return; } if (g.sessionT < 1.5 && !scape) return;
   if (!scapeMod) { scapeMod = Promise.all([import('./soundscape.js'), import('./soundstage.js')]).then(([a, b]) => { scapeMod = { ...a, stage: new b.Stage(sound) }; }).catch(() => {}); return; } if (scapeMod.then || !scapeMod.stage) return;
