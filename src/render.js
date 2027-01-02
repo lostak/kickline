@@ -2425,7 +2425,7 @@ export class Scene3D {
   drawPeople(folk, balls = []) { this.stirFolk = folk; if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.temp = this.airTemp; if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); this.breathOut(folk); }
   // Breath in the cold (breath.js), fetched the first time it is
   breathOut(folk) {
-    const cold = this.airTemp < 6; if (cold && this.breath === undefined) { this.breath = null; import('./breath.js').then((M) => { const b = new M.Breath(); this.compileLate([b.mesh]).then(() => { this.scene.add(b.mesh); this.breath = b; }); }); }
+    const cold = this.airTemp < 6; if (cold && this.breath === undefined) { this.breath = null; import('./breath.js').then((M) => { const b = new M.Breath(); this.compileLate([b.mesh]).then(() => { this.scene.add(b.mesh); this.breath = b; }); }).catch(() => {}); }
     const s = this.stirMe, P = this.people, k = this.figure && this.figure.parts; if (!this.breath) return;
     this.breath.update((performance.now() / 1000) % 3600, cold ? this.airTemp : null, { folk: P ? folk : [], feet: (i) => (P.feet[i] ? P.feet[i].y : 0), eye: this.camera.position, me: s && s.vel && k ? { head: k.head, speed: Math.hypot(s.vel.x, s.vel.z), vx: s.vel.x, vz: s.vel.z } : null, hemi: this.hemi, sun: this.sun });
   }

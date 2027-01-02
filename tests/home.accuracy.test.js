@@ -46,3 +46,11 @@ test('a long press on the icon: where you were, today\'s challenge, the story; e
   assert.match(quickList(L, 'town-1', 'x')[0].go, /^town-\d+$/, 'the town is today\'s'); assert.equal(quickList(L, 'x', 'x').length, 2); assert.equal(quickList(L, 'x', 'x')[0].pic, '');
   const java = read('android/src/com/lostak/kickline/MainActivity.java').toString(), main = read('src/main.js').toString(); assert.match(java, /go != null && |g != null && g\.matches\("\[a-z0-9-\]\{1,60\}"\)/); assert.match(main, /if \(h === 'daily'\) return playDaily\(\)/); assert.match(main, /if \(h === 'story' && storyMod\) return openStory\(\)/);
 });
+
+// A chosen photo is copied before the page sees it (Picked.java): the WebView refuses one that the album still writes to
+test('the app hands the page its own copy of a chosen photo, which nobody else can ask for', () => {
+  const java = read('android/src/com/lostak/kickline/MainActivity.java').toString(), P = read('android/src/com/lostak/kickline/Picked.java').toString(), man = read('android/AndroidManifest.xml').toString();
+  const auth = P.match(/AUTHORITY = "([^"]+)"/)[1], tag = man.match(/<provider[^>]*android:name="\.Picked"[^>]*>/)[0]; assert.ok(tag.includes(`android:authorities="${auth}"`) && tag.includes('android:exported="false"'));
+  assert.match(java, /Picked\.keep\(getApplicationContext\(\), u\)/); assert.doesNotMatch(java, /picked\(data\.getData/); assert.match(java, /cb != null && cb == picking/);
+  const name = new RegExp('^' + P.match(/matches\("([^"]+)"\)/)[1].replace(/\\\\/g, '\\') + '$'); assert.ok(name.test(Date.now() + '.img')); for (const bad of ['../shared_prefs/a.xml', '1.img/..', 'a.img', '.img', '']) assert.ok(!name.test(bad), bad);
+});
