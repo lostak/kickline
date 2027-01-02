@@ -117,7 +117,7 @@ import { LineQueue, waitingText } from './linequeue.js';
 import { updateView, readUpdate } from './appupdate.js';
 import { isApp, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName, shyGPU, shyStart } from './appmode.js';
 import { regain } from './regain.js';
-import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor, wholeName } from './profilepage.js';
+import { cardFrom, parseSkaterHash, skaterLink, titleFor, wholeName } from './skatercard.js';
 import { CARD, CardTurns } from './cardturns.js';
 
 const $ = (id) => document.getElementById(id);
@@ -2211,7 +2211,7 @@ $('mProf').onclick = () => openProfile();
 $('pLocker').onclick = () => openLocker();
 // your own profile, or (name) someone's public profile from a #skater/NAME link
 async function openProfile(name) {
-  closeAll(); if (!garage) await theGarage(); const portrait = (look) => (garage ? garage.portrait(look) : null);
+  closeAll(); let P; try { [P] = await Promise.all([import('./profilepage.js'), garage || theGarage()]); } catch { return toast('That did not load. Try again', 'bad'); } const portrait = (look) => (garage ? garage.portrait(look) : null);
   const b = crew.b, me = b && b.me ? b.me() : null;
   const mine = !name || (me && me.skater_name === name);
   $('pShare').classList.toggle('hide', !mine);
@@ -2219,8 +2219,8 @@ async function openProfile(name) {
   $('pFollow').classList.add('hide'); g.profName = mine ? null : name;
   if (mine) {
     const card = cardFrom(prog.d);
-    const m = profileModel(card, { name: me ? me.skater_name : 'You', color: me ? me.board_color : '#c8ff2e', guest: !(b && b.signedIn) }, settings.units);
-    $('profBody').innerHTML = profileHTML(m, { portrait: portrait(prog.look()), following: prog.following() });
+    const m = P.profileModel(card, { name: me ? me.skater_name : 'You', color: me ? me.board_color : '#c8ff2e', guest: !(b && b.signedIn) }, settings.units);
+    $('profBody').innerHTML = P.profileHTML(m, { portrait: portrait(prog.look()), following: prog.following() });
   } else {
     $('profBody').innerHTML = '<p>Loading…</p>';
     open('profile');
@@ -2228,8 +2228,8 @@ async function openProfile(name) {
     try { if (b && b.client) { const { data, error } = await b.client.rpc('skater_card', { p_name: name }); if (error) throw error; row = data; } } catch (e) { console.warn('skater card', e); }
     if (!row) { $('profBody').innerHTML = `<h2>${esc(name)}</h2><p>${b && b.client ? 'No skater by that name yet.' : 'Public profiles need a connection. Try again online.'}</p>`; return; }
     const card = cardFrom(row.progress || {});
-    const m = profileModel(card, { name: row.skater_name, color: row.board_color, since: row.created_at ? String(row.created_at).slice(0, 7) : null }, settings.units);
-    $('profBody').innerHTML = profileHTML(m, { portrait: portrait(m.look), compare: compareCards(cardFrom(prog.d), card, settings.units) });
+    const m = P.profileModel(card, { name: row.skater_name, color: row.board_color, since: row.created_at ? String(row.created_at).slice(0, 7) : null }, settings.units);
+    $('profBody').innerHTML = P.profileHTML(m, { portrait: portrait(m.look), compare: P.compareCards(cardFrom(prog.d), card, settings.units) });
     renderFollow();
   }
   open('profile'); wholeName($('profBody').querySelector('h2'));

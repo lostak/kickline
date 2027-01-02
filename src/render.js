@@ -118,7 +118,6 @@ import { poleShape, wiresOf, wireMesh } from './powerview.js';
 import { afterSun, lightThrough, skin } from './sss.js';
 import { GRAB, grabPose } from './grabs.js';
 import { Bend, BEND } from './bend.js';
-import { frameOf, riseOf, startTumble, stepTumble } from './tumble.js';
 import { newBends, PIECE, plainInto, WOVEN, wornBy } from './outfit.js';
 import { plainShadows } from './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
@@ -172,6 +171,7 @@ import { ShadowCache, castAside, solidShadow, snapShadow, SNAP_TEXELS } from './
 import { Swap, sameKind } from './swap.js';
 import { deckFace } from './deckface.js';
 import { BARE, NONE, EDGE_GLSL, curbAt, onOthers } from './roadedge.js';
+let falls = null;      // tumble.js, fetched once the place stands (weaveLate): until then you fall the plain way
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
 // bridge, and growing one plain list number by number took a quarter of a second there)
@@ -2249,6 +2249,7 @@ export class Scene3D {
   // real cloth on every rider, once the place stands and the picture is the one you keep (a slow device that builds no programs on the side goes without)
   async weaveLate() {
     const r = this.figure && this.figure.root.userData; if (!r || !r.rider || this.swap) return; this.weaving = true;
+    import('./tumble.js').then((M) => { falls = M; }).catch(() => { /* (you fall the plain way) */ });
     if (tier(this.settings, 'ground') === 'low' && !this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
     try { await import('./cloth.js'); } catch { return; } const like = r.rider.meshes[0], m = this.clothTrial = new THREE.Mesh(like.geometry, r.trial()); m.castShadow = like.castShadow; m.receiveShadow = like.receiveShadow; keepsSnow(m, SNOW.on.none); lampAll(m);
     await this.compileLate([m]); WOVEN.on = true; this.scene.traverse((o) => { if (o.userData.weave) o.userData.weave(); });
@@ -4047,11 +4048,11 @@ export function buildSkater(look = {}) {
   let tum = null, tumW = 0; const tAt = { x: 0, y: 0, z: 0, yaw: 0 }, tumF = { hip: [0, 0, 0], up: [0, 0, 0], front: [0, 0, 0], across: [0, 0, 0], chest: [0, 0, 0] }, qTilt = new THREE.Quaternion(), qTum = new THREE.Quaternion(), mTilt = new THREE.Matrix4(), tj = Array.from({ length: 13 }, () => new THREE.Vector3()), tUp = new THREE.Vector3(), tFront = new THREE.Vector3(), tSide = new THREE.Vector3(), tOut = new THREE.Vector3();
   function letGo(s, world) {
     root.updateMatrixWorld(true); const at = (o) => o.getWorldPosition(new THREE.Vector3()), P = [at(legs[0].hip), at(legs[1].hip), at(arms[0]), at(arms[1]), at(head).addScaledVector(tUp.set(0, 1, 0).applyQuaternion(head.getWorldQuaternion(qTum)), 0.11), ...[0, 1].map((i) => at(arms[i].userData.elbow)), ...[0, 1].map((i) => at(arms[i].userData.hand)), ...[0, 1].map((i) => at(legs[i].knee)), ...[0, 1].map((i) => at(legs[i].foot).add(tUp.set(0, ANKLE, 0)))];
-    const dx = s.pos.x - root.position.x, dz = s.pos.z - root.position.z, dy = Math.abs(s.pos.y - root.position.y) > 1 ? s.pos.y - root.position.y : 0; tumW = 1; return startTumble(P.map((p) => [p.x + dx, p.y + dy, p.z + dz]), s.vel, Math.sin(s.time * 7.7), world ? s.pos.y - world.height(s.pos.x, s.pos.z, false, s.pos.y) : 0);
+    const dx = s.pos.x - root.position.x, dz = s.pos.z - root.position.z, dy = Math.abs(s.pos.y - root.position.y) > 1 ? s.pos.y - root.position.y : 0; tumW = 1; return falls.startTumble(P.map((p) => [p.x + dx, p.y + dy, p.z + dz]), s.vel, Math.sin(s.time * 7.7), world ? s.pos.y - world.height(s.pos.x, s.pos.z, false, s.pos.y) : 0);
   }
   // what of it is under the rider's own frame (tilt), and the body by it, as far as w
   function lieDown(w) {
-    frameOf(tum, tumF); tilt.updateWorldMatrix(true, false); mTilt.copy(tilt.matrixWorld).invert(); qTilt.setFromRotationMatrix(mTilt); for (let i = 0; i < 13; i++) tj[i].fromArray(tum.p, i * 3).applyMatrix4(mTilt); tUp.fromArray(tumF.up).applyQuaternion(qTilt); tFront.fromArray(tumF.front).applyQuaternion(qTilt); tSide.fromArray(tumF.across).applyQuaternion(qTilt);
+    falls.frameOf(tum, tumF); tilt.updateWorldMatrix(true, false); mTilt.copy(tilt.matrixWorld).invert(); qTilt.setFromRotationMatrix(mTilt); for (let i = 0; i < 13; i++) tj[i].fromArray(tum.p, i * 3).applyMatrix4(mTilt); tUp.fromArray(tumF.up).applyQuaternion(qTilt); tFront.fromArray(tumF.front).applyQuaternion(qTilt); tSide.fromArray(tumF.across).applyQuaternion(qTilt);
     qTum.setFromRotationMatrix(mArm.makeBasis(tFront, tUp, tSide)); const hipAt = vHold.set(0, 0.86, 0).applyQuaternion(body.quaternion).add(body.position).lerp(vT.addVectors(tj[0], tj[1]).multiplyScalar(0.5), w); body.quaternion.slerp(qTum, w); body.position.copy(hipAt).sub(vS.set(0, 0.86, 0).applyQuaternion(body.quaternion));
     tSide.fromArray(tumF.chest).applyQuaternion(qTilt); torso.quaternion.slerp(qz.setFromAxisAngle(Y_AX, Math.atan2(tSide.dot(tFront), tSide.dot(vD.crossVectors(tFront, tUp)))), w);
     body.updateMatrix(); torso.updateMatrix(); mTilt.multiplyMatrices(body.matrix, torso.matrix).invert(); vD.copy(tj[4]).applyMatrix4(mTilt).sub(head.position).normalize(); if (vD.y < 0.75) { const k = 0.66 / Math.max(1e-3, Math.hypot(vD.x, vD.z)); vD.set(vD.x * k, 0.75, vD.z * k).normalize(); } head.quaternion.slerp(qz.setFromUnitVectors(Y_AX, vD), w);
@@ -4061,7 +4062,7 @@ export function buildSkater(look = {}) {
     }
   }
   function update(s, dt, world) {
-    if (s.bail > 0 && !tum && !s.walk) tum = letGo(s, world);
+    if (s.bail > 0 && !tum && !s.walk && falls) tum = letGo(s, world);
     root.position.set(s.pos.x, s.pos.y + standOn(stand, s, dt, world), s.pos.z);
     // on a rail the ground normal means nothing (a ledge edge would tip you sideways): stay upright
     // on a wall the wheels are on the face: the board stands up against it (≈70°), rider leaning in
@@ -4272,7 +4273,7 @@ export function buildSkater(look = {}) {
     }
     // bails: the rider goes down toward where they were heading, the board flies off on its own
     bailT = s.bail > 0 ? Math.min(1, bailT + dt * 4) : Math.max(0, bailT - dt * 3);
-    if (tum) { if (s.bail > 0) { tAt.x = root.position.x; tAt.y = s.pos.y; tAt.z = root.position.z; tAt.yaw = s.yaw; thud = Math.max(thud, stepTumble(tum, dt, (x, z, y) => { const g = world.height(x, z, false, y); return world.skin ? g + world.skin.over(x, z, g) : g; }, tAt, riseOf(s.bail))); tumW = 1; } else { tumW = bailT * bailT * (3 - 2 * bailT); if (bailT <= 0) tum = null; } }
+    if (tum) { if (s.bail > 0) { tAt.x = root.position.x; tAt.y = s.pos.y; tAt.z = root.position.z; tAt.yaw = s.yaw; thud = Math.max(thud, falls.stepTumble(tum, dt, (x, z, y) => { const g = world.height(x, z, false, y); return world.skin ? g + world.skin.over(x, z, g) : g; }, tAt, falls.riseOf(s.bail))); tumW = 1; } else { tumW = bailT * bailT * (3 - 2 * bailT); if (bailT <= 0) tum = null; } }
     if (s.bail > 0 && !slam) slam = startSlam(s);
     const fd = slam ? slam.dir : 1;
     body.rotation.z = -0.35 * bailT - leanA * 0.7 * (1 - bailT);

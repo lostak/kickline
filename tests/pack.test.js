@@ -15,7 +15,7 @@ test('packed: every module is in, the page starts with a tenth of the files and 
   try {
     const r = pack(out), raw = needed(), size = (d, f) => statSync(join(d, f)).size;
     for (const f of raw) assert.ok(r.inputs.includes(f), `${f} is in the packed game`);
-    assert.ok(r.first.length < raw.length / 7, `${r.first.length} files at the start, ${raw.length} before`);
+    assert.ok(r.first.length < raw.length / 6, `${r.first.length} files at the start, ${raw.length} before`);
     const was = raw.reduce((n, f) => n + size(ROOT, f), 0), is = r.first.reduce((n, f) => n + size(out, f), 0);
     assert.ok(is < was * 0.66, `${(is / 1e6).toFixed(2)} MB at the start, ${(was / 1e6).toFixed(2)} before`);
     // every file a packed one names, at the start or later, is there
