@@ -99,11 +99,13 @@ const TILEJSON = JSON.stringify({ tiles: ['https://tiles.openfreemap.org/planet/
 // ---------- server + browser ----------
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
 const OFFLINE_CONFIG = "export const SUPABASE_URL = ''; export const SUPABASE_ANON_KEY = ''; export const GOOGLE_AUTH = false; export const online = () => false;";
-let mode = 'baked', site = '';
-if (!process.env.LOAD_SRC) {      // the pack of this very code, with nobody to talk to
-  const code = mkdtempSync(join(tmpdir(), 'kl-code-')); for (const d of ['src', 'vendor', 'index.html']) cpSync(join(ROOT, d), join(code, d), { recursive: true }); writeFileSync(join(code, 'src/net/config.js'), OFFLINE_CONFIG);
-  site = mkdtempSync(join(tmpdir(), 'kl-site-')); await webPack(site, { root: code }); rmSync(code, { recursive: true, force: true }); process.on('exit', () => rmSync(site, { recursive: true, force: true }));
+let mode = 'baked';
+/** The pack of a tree of the code, with nobody to talk to */
+async function packed(root) {
+  const code = mkdtempSync(join(tmpdir(), 'kl-code-')); for (const d of ['src', 'vendor', 'index.html']) cpSync(join(root, d), join(code, d), { recursive: true }); writeFileSync(join(code, 'src/net/config.js'), OFFLINE_CONFIG);
+  const site = mkdtempSync(join(tmpdir(), 'kl-site-')); await webPack(site, { root: code }); rmSync(code, { recursive: true, force: true }); process.on('exit', () => rmSync(site, { recursive: true, force: true })); return site;
 }
+const HERE = { root: ROOT, site: process.env.LOAD_SRC ? '' : await packed(ROOT) }; let of = HERE;
 const seen = {};
 const srv = createServer(async (q, r) => {
   const path = q.url.split('?')[0];
@@ -113,10 +115,10 @@ const srv = createServer(async (q, r) => {
     if (mode === 'baked' && path === '/data/places/stoner.json') { r.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'max-age=600' }); return r.end(BAKE); }
     r.writeHead(404); return r.end();
   }
-  let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
-  if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  const { root, site } = of; let p = normalize(join(root, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(root)) { r.writeHead(403); return r.end(); }
   if (p.endsWith('/')) p += 'index.html';
-  if (site) p = [join(site, p.slice(ROOT.length)), p].find((f) => { try { return statSync(f).isFile(); } catch { return false; } }) || p;
+  if (site) p = [join(site, p.slice(root.length)), p].find((f) => { try { return statSync(f).isFile(); } catch { return false; } }) || p;
   try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
   catch { r.writeHead(404); r.end(); }
 });
@@ -264,6 +266,14 @@ try {
       for (const k of Object.keys(BUDGET[mode])) best[k] = Math.min(res[k] / res.unit, again[k] / again.unit) * res.unit;
       res = best;
     }
+    // still over: is it this code or this machine? (the units of one build are 4.4 on one of GitHub's machines and 9.2 on another.) The last release is asked the
+    // same, turn about with this one, on this very machine. LOAD_BASE: its tree
+    let was = null;
+    if (over(res) && process.env.LOAD_BASE) {
+      const root = normalize(process.env.LOAD_BASE + '/'), B0 = { root, site: await packed(root) }, units = (x) => Object.fromEntries(Object.keys(BUDGET[mode]).map((k) => [k, x[k] / x.unit])), least = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, Math.min(a[k], b[k])]));
+      let now = null; for (let i = 0; i < 2; i++) { of = B0; const a = units(await timed()); was = was ? least(was, a) : a; of = HERE; const b = units(await timed()); now = now ? least(now, b) : b; }
+      console.log(`${mode}: on this machine, this code and the last release:\n  ` + Object.keys(now).map((k) => `${k} ${now[k].toFixed(1)} to ${was[k].toFixed(1)} units`).join('\n  ')); res = { ...res }; for (const k of Object.keys(now)) res[k] = Math.min(res[k], now[k] * res.unit);
+    }
     results.push(res);
     const u = res.unit, B = BUDGET[mode];
     const line = (k) => `${k} ${Math.round(res[k])} ms = ${(res[k] / u).toFixed(1)} units (budget ${B[k]})`;
@@ -288,7 +298,7 @@ try {
     assert.ok(res.bakesBefore >= 1 && res.bakesBefore <= 2, `${mode}: ${res.bakesBefore} sky bakes before the first frame (${JSON.stringify(res.bakeAsks)})`);
     if (mode === 'baked') assert.equal(res.seen.overpass, 0, 'baked park: Overpass never asked');
     else assert.ok(res.seen.overpass >= 2, 'cold park: answered by Overpass');
-    for (const k of KEYS) assert.ok(res[k] / u <= B[k], `${mode}: ${line(k)} is over budget`);
+    for (const k of KEYS) assert.ok(res[k] / u <= B[k] || (was && res[k] / u <= was[k] * 1.1), `${mode}: ${line(k)} is over budget${was ? `, and the last release takes ${was[k].toFixed(1)}` : ''}`);
   }
   // (no baked-vs-cold timing comparison: on a CPU-bound machine (hosted CI) the cold path's Overpass
   // waits hide behind decoding and building, so the gap isn't stable; the baked run asserts it never

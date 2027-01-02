@@ -3187,12 +3187,12 @@ export class Scene3D {
   buildStreetBits(geo) {
     if (!(geo.streets && geo.streets.length) && !(geo.stairs && geo.stairs.length)) return;
     const w = this.world, flat = new Soup(), tall = new Soup(), climb = new Soup(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
-    const shade = { floor: [0.56, 0.555, 0.53], sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], drop: [0.75, 0.74, 0.71], tactile: PADS[geo.climate] || [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
+    const shade = { floor: [0.56, 0.555, 0.53], sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], drop: [0.75, 0.74, 0.71], tactile: PADS[geo.climate] || [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62], soil: [0.17, 0.12, 0.08] };
     let cc = 0, lie = null;
     const along = (p, L) => { const x = p[0] - L.x, z = p[2] - L.z; return [x * L.nx + z * L.nz, x * L.dx + z * L.dz + L.s, L.lawn ? 2 : 1]; };
     const tri = (a, b, c, cl) => (lie ? to.tri(a, b, c, cl, cc, along(a, lie), along(b, lie), along(c, lie)) : to.tri(a, b, c, cl, cc));
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {
-      const pts = sb.pts, n = pts.length, plain = sb.floor ? shade.floor : shade[sb.kind] || shade.ledge, cl = sb.own && geo.tone ? plain.map((v, i) => v * geo.tone[i]) : plain;
+      const pts = sb.pts, n = pts.length, plain = sb.floor ? shade.floor : shade[sb.kind] || shade.ledge, cl = sb.own && geo.tone && !sb.floor && sb.kind !== 'soil' ? plain.map((v, i) => v * geo.tone[i]) : plain;
       cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' || sb.kind === 'flare' || sb.kind === 'drop' || sb.kind === 'slope' || sb.floor ? 1 : 0;      // poured concrete, with joints
       to = cc && !sb.floor || sb.kind === 'tactile' ? flat : tall;
       // curb ramps (and their warning pads) slope: a height per corner

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { capOf } from '../src/soup.js';
 import { PLACES } from '../src/tracings.js';
-import { smooth, pairs, tracedAt, buildTraced, groundOf, paintOf, roomRound, toneOf, RISE, ROUND } from '../src/traced.js';
+import { smooth, pairs, tracedAt, buildTraced, groundOf, inset, paintOf, roomRound, toneOf, RISE, ROUND } from '../src/traced.js';
 import { featureBox, featureHeight, polySdf, poolSdf, rim, rimSide, World } from '../src/world.js';
 import { rampFaces, isRamp, RAMP } from '../src/rampshape.js';
 import { makeFrame, pointInPoly, polyArea, poured, pouredFloor, POURED } from '../src/geo.js';
@@ -122,7 +122,7 @@ test('paint lies where the photo has it: whole pools, every other tile of a chec
   assert.equal(n, PLACES.filter((T) => T.paint).length); assert.ok(n >= 6); assert.equal(level('venice').spot.paint, undefined, 'bare concrete stays bare');
 });
 test('a deck you ride on is poured like the ground round it, a ledge is not', () => {
-  const S = PLACES.flatMap((T) => buildTraced(T).solids), area = (P) => Math.abs(P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p.x * q.z - q.x * p.z; }, 0)) / 2;
+  const S = PLACES.flatMap((T) => buildTraced(T).solids).filter((q) => q.kind !== 'soil'), area = (P) => Math.abs(P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p.x * q.z - q.x * p.z; }, 0)) / 2;
   assert.ok(S.filter((q) => q.floor).length > 20 && S.filter((q) => !q.floor).length > 60); for (const q of S) assert.equal(!!q.floor, area(q.pts) > 5);
 });
 
@@ -150,14 +150,15 @@ test('what is drawn of a deck is the deck: no slab across a bay of its outline, 
 });
 
 // Denver's crescent, the islands at Lincoln City, the grass round the bowls in Livingston: `outline` and `bed` (groundOf)
-const GROWN = PLACES.filter((p) => p.bed || p.outline), every = (B, step, f) => { const xs = B.map((p) => p.x), zs = B.map((p) => p.z); for (let x = Math.min(...xs); x <= Math.max(...xs); x += step) for (let z = Math.min(...zs); z <= Math.max(...zs); z += step) if (pointInPoly(x, z, B)) f(x, z); };
+const GROWN = PLACES.filter((p) => p.bed || p.outline || p.trees), every = (B, step, f) => { const xs = B.map((p) => p.x), zs = B.map((p) => p.z); for (let x = Math.min(...xs); x <= Math.max(...xs); x += step) for (let z = Math.min(...zs); z <= Math.max(...zs); z += step) if (pointInPoly(x, z, B)) f(x, z); };
 test('the lawns inside a park hold nothing you ride, and everything you ride stands on concrete', () => {
   assert.ok(GROWN.length >= 10); let lawn = 0;
   for (const P of GROWN) {
     const L = level(P.id), on = poured(L.poly, L.beds), T = tracedAt(L.frame), raw = ringPoly(P.id); assert.equal(L.beds.length, (P.bed || []).length, P.id);
     for (const B of L.beds) { assert.ok(polyArea(B) > 30, `${P.id}: a bed of ${polyArea(B)} m2`); every(B, 0.5, (x, z) => { if (!pointInPoly(x, z, raw)) return; lawn += 0.25; assert.ok(!L.spot.features.some((f) => { const h = featureHeight(f, x, z); return h !== null && Math.abs(h) > 0.02; }), `${P.id}: something to ride on the lawn at ${x.toFixed(1)}, ${z.toFixed(1)}`); }); }
     for (const r of L.spot.rails) for (const [x, , z] of r.pts) if (pointInPoly(x, z, raw)) assert.ok(on(x, z), `${P.id}: a ${r.kind} off the concrete at ${x.toFixed(1)}, ${z.toFixed(1)}`);
-    for (const q of groundOf(T, L.poly).trees) { assert.ok(!on(q.x, q.z) || edgeTo(L.poly, q) < 0.6, `${P.id}: a tree in the concrete at ${q.x.toFixed(1)}, ${q.z.toFixed(1)}`); assert.ok(q.r >= 1 && q.r < 8); }
+    const soil = buildTraced(T).solids.filter((q) => q.kind === 'soil').map((q) => q.pts);
+    for (const q of groundOf(T, L.poly).trees) { assert.ok(!on(q.x, q.z) || soil.some((S) => pointInPoly(q.x, q.z, S)) || edgeTo(L.poly, q) < 0.6, `${P.id}: a tree in the concrete at ${q.x.toFixed(1)}, ${q.z.toFixed(1)}`); assert.ok(q.r >= 1 && q.r < 8); }
     const s = L.spot.start; for (const d of [0, 2, 4]) assert.ok(on(s.x + Math.sin(s.yaw) * d, s.z + Math.cos(s.yaw) * d), `${P.id}: you start off the concrete`);
     if (P.outline) { assert.ok(polyArea(L.poly) < polyArea(raw), `${P.id}: its concrete is less than the map's line takes in`); for (const p of T.outline ? L.poly : []) assert.ok(pointInPoly(p.x, p.z, raw) || edgeTo(raw, p) < 1.6, `${P.id}: concrete beyond the map's line at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`); }
   }
@@ -173,9 +174,18 @@ test('the floor is poured up to a bed and not in it, straight along its edge', (
 
 test('the concrete of a park has the color it has in its photo: a hue, not a stain', () => {
   const at = (id) => toneOf(PLACES.find((p) => p.id === id).stone); assert.deepEqual(toneOf(), [1, 1, 1]); for (const v of toneOf('#c3bbaf')) near(v, 1, 0.01, 'the plain one');
-  for (const P of PLACES) { assert.match(P.stone || '', /^#[0-9a-f]{6}$/, P.id); const t = toneOf(P.stone); assert.deepEqual(level(P.id).tone, t); for (const v of t) assert.ok(v > 0.5 && v < 1.3, `${P.id}: ${t}`); assert.ok(Math.max(...t) / Math.min(...t) < 1.6, `${P.id}: ${t}`); }
+  for (const P of PLACES) { assert.match(P.stone || '', /^#[0-9a-f]{6}$/, P.id); const t = toneOf(P.stone); assert.deepEqual(level(P.id).tone, t); for (const v of t) assert.ok(v > 0.5 && v < 1.3, `${P.id}: ${t}`); assert.ok(Math.max(...t) / Math.min(...t) < 1.6 && t[1] <= Math.max(t[0], t[2]), `${P.id}: ${t}`); }
   // Denver's and Singapore's are red and yellow, Kimberley's is brick, Auckland's is gray; Livingston's is old and dark
   for (const id of ['denver', 'eastcoast', 'maloof', 'louisville']) { const [r, g, b] = at(id); assert.ok(r / b > 1.25 && r > g, id); } { const [r, , b] = at('vicpark'); near(r / b, 1, 0.15, 'vicpark'); } assert.ok(at('livi')[1] < 0.8 && at('ballard')[1] > 1);
   // and the ground painted under it is that color too
   const px = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), [r, g, b] = px(underOf(at('denver'))), o = px(UNDER_PARK); assert.equal(underOf([1, 1, 1]), UNDER_PARK); assert.ok(r - o[0] > b - o[2] + 15 && r > g && g > b);
+});
+
+test('a planter keeps its rim: the earth in it lies a hand in from every side, something grows in each, and it rides as it did', () => {
+  for (const P of [pairs('0,0 10,0 10,6 0,6'), pairs('0,6 10,6 10,0 0,0')]) assert.deepEqual(inset(P, 1).map((p) => [p.x, p.z].map((v) => Math.round(v * 1e6) / 1e6 + 0)).sort(), [[1, 1], [1, 5], [9, 1], [9, 5]]);
+  let n = 0; for (const P of PLACES) for (const q of P.parts) if (q.soil) {
+    n++; const pts = pairs(q.deck), E = inset(pts, q.soil), T = buildTraced({ ...P, parts: [q], start: null }), was = buildTraced({ ...P, parts: [{ ...q, soil: undefined }], start: null }); assert.ok(E.every((p) => pointInPoly(p.x, p.z, pts) && edgeTo(pts, p) > q.soil - 1e-6), P.id); assert.ok(polyArea(E) > 1, `${P.id}: ${polyArea(E)} m2 of earth`);
+    assert.ok(groundOf({ ...P, put: (x, z) => ({ x, z }) }, pts).trees.some((t) => pointInPoly(t.x, t.z, E)), `${P.id}: nothing grows in it`); assert.deepEqual(T.rails, was.rails); assert.equal(T.features.length, was.features.length);
+  }
+  assert.equal(n, 9);
 });

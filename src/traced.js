@@ -4,7 +4,7 @@
 //   pool:  the coping's outline (a smooth curve through the points), then `deep`: x,z,depth,transition at a few places
 //   rim:   a quarter pipe along a curve. Its lip; the deck is on the left going along it. h, R; deck m wide
 //   bank:  the same with a straight slope, `run` m long; `loop`: all the way round (a pyramid, a volcano)
-//   deck:  a raised floor with straight sides, h high; `grind` picks the sides that take a board ('all', or '0 2')
+//   deck:  a raised floor with straight sides, h high; `grind` picks the sides that take a board ('all', or '0 2'); `soil`: it is a planter with a rim that wide, m
 //   block: a ledge or pad, x z length width angle(degrees) h
 //   steps: x z of the middle of the top edge, the way down (degrees), how many, width; h is its drop; rails at so far across
 //   ramp:  a straight slope, x z length width angle h0 h1, rising along the angle
@@ -12,7 +12,7 @@
 // `paint`: what the ground is painted, in order: { pool: which one, c: color }, { disc: 'x,z r', c }, { area: 'x,z …', c } or
 //   { check: 'x,z x,z' (two corners), from: 'x,z', tile: m, c }; c null takes it off again
 // `outline`: where its concrete really ends, when the map's line takes in the lawns round it; `bed`: ['x,z …', …] what is grown over inside that
-//   line (an island, a strip of trees); `trees`: 'x,z,r …' the trees on those lawns, r m of crown. They only say what the ground IS: all of the map's outline stays level, and nothing you ride lies on them
+//   line (an island, a strip of trees); `trees`: 'x,z,r …' or 'x,z,r,h,kind …' the trees on those lawns and in planters, r m of crown, h m high, species.js's kind. They only say what the ground IS: all of the map's outline stays level, and nothing you ride lies on them
 // `stone`: what its concrete looks like in that photo, out of the shade (toneOf)
 // `tags`: 'full': every wall of it is painted, 'none': a park that is kept clean (parkpaint.js)
 // `ramps`: what is on the map as a building and is one of its ramps.
@@ -69,7 +69,7 @@ export function roomRound(ring, T) {
 
 /** The concrete of a traced park in its frame: { poly: its outline (ring: the map's, for a park with none of its own), beds: [what grows inside it], trees: [{ x, z, r }] } */
 export function groundOf(T, ring) {
-  const place = (s) => pairs(s).map((p) => T.put(p.x, p.z)); return { poly: T.outline ? roomRound(place(T.outline), T) : ring, beds: (T.bed || []).map(place), trees: (T.trees || '').split(' ').filter(Boolean).map((s) => { const [x, z, r] = nums(s); return { ...T.put(x, z), r }; }) };
+  const place = (s) => pairs(s).map((p) => T.put(p.x, p.z)); return { poly: T.outline ? roomRound(place(T.outline), T) : ring, beds: (T.bed || []).map(place), trees: (T.trees || '').split(' ').filter(Boolean).map((s) => { const [x, z, r, h, sp] = s.split(','); return { ...T.put(+x, +z), r: +r, ...(h && { h: +h }), ...(sp && { sp }) }; }) };
 }
 
 // the concrete of 38 parks in their photos, taken together; how much of its shade to believe (one photo is taken brighter than another, its hue hardly differs)
@@ -78,7 +78,7 @@ const lin = (v) => (v / 255) ** 2.2, light = ([r, g, b]) => 0.25 * r + 0.65 * g 
 /** What a park's own concrete does to the plain one: three factors for the light it throws back. No stone: [1, 1, 1] */
 export function toneOf(stone) {
   if (!stone) return [1, 1, 1]; const c = [1, 3, 5].map((i) => lin(parseInt(stone.slice(i, i + 2), 16))), o = PLAIN.map(lin), C = light(c), O = light(o), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), k = clamp((C / O) ** SHADE.trust, SHADE.least, SHADE.most);
-  return c.map((v, i) => k * clamp(v / C / (o[i] / O), SHADE.hue, SHADE.over[i]));
+  const t = c.map((v, i) => k * clamp(v / C / (o[i] / O), SHADE.hue, SHADE.over[i])); t[1] = Math.min(t[1], Math.max(t[0], t[2])); return t;      // (no concrete is green: that is the lawn round it, in the photo's own blur)
 }
 
 /** The paint of a traced park as shapes in its frame: [{ c, pts }], one over the other. */
@@ -99,6 +99,14 @@ export function paintOf(T) {
 const quad = (x, z, len, wid, ang) => { const c = Math.cos(ang), s = Math.sin(ang); return [[-len / 2, -wid / 2], [len / 2, -wid / 2], [len / 2, wid / 2], [-len / 2, wid / 2]].map(([u, v]) => ({ x: x + u * c - v * s, z: z + u * s + v * c })); };
 export const RISE = 0.155, TREAD = 0.42;
 
+// the earth in a planter lies a finger above its rim (at the same height the two would flicker); a wheel never knows
+const SOIL = 0.02;
+/** A convex outline drawn in by d m */
+export function inset(P, d) {
+  const n = P.length, s = Math.sign(signed(P)) || 1, side = P.map((a, i) => { const b = P[(i + 1) % n], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = (-s * (b.z - a.z)) / l, nz = (s * (b.x - a.x)) / l; return [nx, nz, nx * a.x + nz * a.z + d]; });
+  return side.map(([a, b, c], i) => { const [e, f, g] = side[(i + n - 1) % n], D = e * b - a * f; return Math.abs(D) < 1e-6 ? { x: P[i].x + a * d, z: P[i].z + b * d } : { x: (g * b - c * f) / D, z: (e * c - a * g) / D }; });
+}
+
 // a top you ride on, not only along: poured like the ground round it (render.js)
 const wide = (P) => Math.abs(P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p.x * q.z - q.x * p.z; }, 0)) / 2 > 5;
 /** What parkgen.js gives for a park: features, rails, solids (the blocks to draw), placed (what stands where). */
@@ -114,7 +122,7 @@ export function buildTraced(T) {
     },
     rim(q) { const line = smooth(pairs(q.rim).map(move), !!q.loop), f = rim(line, { H: q.h, R: q.R || Math.max(q.h * 1.15, 1.8), deck: q.deck ?? 1, loop: !!q.loop }); features.push(f); rails.push({ kind: 'coping', pts: line.map((p) => [p.x, q.h, p.z]), ...(q.loop && { loop: true }) }); note('quarter', line); },
     bank(q) { const line = (q.sharp ? pairs(q.bank) : smooth(pairs(q.bank), !!q.loop)).map(move), f = rim(line, { H: q.h, run: q.run, deck: q.deck ?? 1, loop: !!q.loop }); features.push(f); if (q.grind) rails.push({ kind: 'ledge', pts: line.map((p) => [p.x, q.h, p.z]) }); note('ramp', line); },
-    deck(q) { const pts = pairs(q.deck).map(move); prism(pts, q.h, 'ledge', sides(q.grind, pts.length)); note('funbox', pts); },
+    deck(q) { const pts = pairs(q.deck).map(move); prism(pts, q.h, 'ledge', sides(q.grind, pts.length)); if (q.soil) solids.push({ pts: inset(pts, q.soil), h: q.h + SOIL, kind: 'soil', own: true }); note('funbox', pts); },
     block(q) { const [x, z, len, wid, ang, h] = nums(q.block), m = put(x, z), pts = quad(m.x, m.z, len, wid, way(ang)); prism(pts, h, 'ledge', wid < 2.5 ? [0, 2] : [0, 1, 2, 3]); note(wid < 2.5 ? 'ledge' : 'funbox', pts); },
     ramp(q) { const [x, z, len, wid, ang, h0, h1] = nums(q.ramp), m = put(x, z); features.push(turned(wedge(-len / 2, len / 2, -wid / 2, wid / 2, 'x', h0, h1), m.x, m.z, way(ang))); note('ramp', [m]); },
     steps(q) {
