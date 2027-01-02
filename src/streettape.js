@@ -16,6 +16,8 @@ export class StreetTape {
     f.push({ t, now, cars: cars.slice(), folk: folk.slice(), c: note(cars, CAR, 'brake'), m: note(folk, MAN), b: note(balls, ['x', 'y', 'z']) });
     let drop = 0; while (drop < f.length - 1 && t - f[drop + 1].t > this.keep) drop++; if (drop) f.splice(0, drop);
   }
+  /** The street from a to b on a tape of its own, for a line that is kept (part.js) */
+  cut(a, b) { const o = new StreetTape(Infinity), f = this.f; let i = f.findLastIndex((q) => q.t <= a); i = Math.max(0, i); o.f = f.slice(i, f.findLastIndex((q) => q.t <= b) + 2); return o; }
   // who stands in for a car or a person in the picture: the same one all through
   stand(q) { let s = this.as.get(q); if (!s) this.as.set(q, (s = Object.create(q))); return s; }
   mix(A, B, k, list, keys, extra, was, next) {

@@ -97,6 +97,7 @@ import { PocketTour } from './pocketspots.js';
 import { ownSigns, useSigns } from './facade.js';
 import { standing } from './spotbest.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
+import { PART, Takes } from './part.js';
 import { StreetTape } from './streettape.js';
 import { CallSheet, clipSounds } from './clip.js';
 import { parkRank, weekText } from './rank.js';
@@ -693,7 +694,7 @@ function renderPanel() {
 }
 
 function showGlobe() {
-  stopReplay(); replays.clear(); street.clear(); hideRiderPop();
+  stopReplay(); replays.clear(); street.clear(); takes.at(level); hideRiderPop();
   const played = g.view === 'play' && g.recap && performance.now() - g.recap.t0 > 60000;
   if (g.view === 'play') { recap(); saveBest(); }
   if (story) story.leave();
@@ -903,7 +904,7 @@ function followParty(pl) {
 function startSpot(sp, mode) {
   saveBest();
   if (story && story.on) story.leave();
-  stopReplay(); replays.clear(); street.clear(); liner.stop(); liner.tape.clear(); bestHere = 0; $('clipChip').classList.add('hide');
+  stopReplay(); replays.clear(); street.clear(); takes.at(level); liner.stop(); liner.tape.clear(); bestHere = 0; $('clipChip').classList.add('hide');
   if (g.hunt && (mode !== 'free' || (g.hunt.tour ? byHand() || g.hunt.tour !== level.key || !tourHere() : g.hunt.map !== sp.id))) g.hunt = null; const hunt = g.hunt;
   if (hunt && hunt.tour) { const T = tourHere(); hunt.line = T.line(hunt.L.line); hunt.from = T.from(hunt.L.from); }
   if (hunt) sp = { ...sp, start: hunt.from };
@@ -1131,7 +1132,7 @@ function learned(names) {
 
 function banked(res) {
   if (!res) return;
-  sheet.push(g.time, { bank: res.value });
+  const first = sheet.line(); sheet.push(g.time, { bank: res.value }); if (first && !(story && story.on)) takes.bank(g.time, { value: res.value, names: first.names, first: first.t });
   sound.bank();
   if (locals && locals.out) { const n = locals.cheer(res.value, s.pos, trainClock()); if (n) sound.tails(n); }
   crew.bank(res);
@@ -1175,7 +1176,7 @@ function updateLine(dt) {
 // Ride: WASD or arrows. Ollie: Space. Tricks: J flip · K grab/manual · L shove · I special/lip.
 const keys = new Set();
 const edges = new PressQueue();
-const replays = new ReplayBuffer(), film = new FilmCam(), street = new StreetTape();   // instant replay (replay.js)
+const replays = new ReplayBuffer(), film = new FilmCam(), street = new StreetTape(), takes = new Takes();   // instant replay (replay.js), and the lines kept for your part (part.js)
 const chase = new ChaseCam(), poseSm = new PoseSmoother();
 const dirOrder = [];
 const DIR_OF = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
@@ -1718,6 +1719,7 @@ function startReplay() {
   if (g.replay) return stopReplay();
   const clip = replays.clip();
   if (!clip) return toast('Nothing to replay yet: skate a line first');
+  $('rPart').textContent = `Your part · ${takes.list.length > PART.lines ? PART.lines : takes.list.length} lines`; $('rPart').classList.toggle('hide', !takes.ready);
   g.replay = new Playback(clip); film.reset(); replayWas = null; videoReady();
   document.body.classList.add('replaying'); $('tReplay').setAttribute('aria-pressed', 'true');
 }
@@ -1725,6 +1727,7 @@ function stopReplay(done = false) {
   if (!g.replay) return;
   if (clipper && clipper.on) clipper.stop(done === true);
   if (studio) studio.close();
+  if (room && room.on) { room.close(); tuneRadio(); }
   g.replay = null; scene.ago = 0; film.reset(); sound.grind(false); sound.scrape(false); $('rSave').textContent = 'Save video'; document.body.classList.remove('filming');
   document.body.classList.remove('replaying'); $('tReplay').setAttribute('aria-pressed', 'false');
   edges.clear(); stepClock.reset(); prevPose = stillView = null;
@@ -1733,13 +1736,14 @@ function replayFrame(dt) {
   const r = g.replay, { frame, dt: rdt } = r.advance(dt), cam = scene.camera, world = level.world;
   const cut = r.camera ? r.camera(world) : null, c = cut || film.update(world, frame, dt);
   cam.position.set(c.pos.x, c.pos.y, c.pos.z);
-  if (cut) { if (Math.abs(cam.fov - c.fov) > 0.02) { cam.fov = c.fov; cam.updateProjectionMatrix(); } studio.draw(); } else if (Math.abs(cam.fov - c.fov) > 0.1) { cam.fov += (c.fov - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix(); }
+  if (cut) { if (Math.abs(cam.fov - c.fov) > 0.02) { cam.fov = c.fov; cam.updateProjectionMatrix(); } cutter().draw(); } else if (Math.abs(cam.fov - c.fov) > 0.1) { cam.fov += (c.fov - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix(); }
   cam.lookAt(c.look.x, c.look.y, c.look.z);
   scene.skater.root.visible = true;
   scene.setHeading && scene.setHeading(0);
   scene.followShadow(frame.pos);
   // the cars and the people, and what the signals showed, as they were then
-  const st = street.at(r.t); if (st) { scene.drawTraffic(st.cars, dt); scene.drawPeople(st.folk, st.balls); scene.ago = Date.now() - st.now; sound.cars(loudness(st.cars, frame.pos)); }
+  if (r.cut) replayWas = null;      // (a part: another line from here on)
+  const st = (r.scene ? r.scene.take.street : street).at(r.t); if (st) { scene.drawTraffic(st.cars, dt); scene.drawPeople(st.folk, st.balls); scene.ago = Date.now() - st.now; sound.cars(loudness(st.cars, frame.pos)); }
   const hv = r.held ? 0 : Math.hypot(frame.vel.x, frame.vel.z);
   sound.roll((frame.grounded && !frame.grind && !(frame.bail > 0)) || frame.wallride ? hv * r.rate : 0);
   sound.wind(!r.held && !frame.grounded && !frame.grind ? Math.hypot(frame.vel.x, frame.vel.y, frame.vel.z) * r.rate : 0);
@@ -1771,24 +1775,38 @@ async function videoReady() {
 }
 // from the top, filmed: at its end the card opens. Pressed again it stops there and keeps what it has.
 $('rSave').onclick = () => {
-  if (!g.replay || !clipper) return; if (clipper.on) return studio && studio.on ? filmed() : stopReplay(true);
+  if (!g.replay || !clipper) return; if (clipper.on) return cutter() ? filmed() : stopReplay(true);
   g.replay = new Playback(g.replay.f); film.reset(); replayWas = null; if (clipper.start()) { $('rSave').textContent = 'Stop'; document.body.classList.add('filming'); }
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden && clipper && clipper.on) stopReplay(); });
 // ---- the same replay cut into shots by you (edit.js, studio.js, fetched then)
 let studio = null, studioAt = null;
+function lookUp(px) { const c = scene.camera; if (px) c.setViewOffset(innerWidth, innerHeight, 0, Math.round(px), innerWidth, innerHeight); else c.clearViewOffset(); }      // the picture up by so many px, from behind a panel
 async function editReplay() {
   if (!g.replay || (clipper && clipper.on) || (studio && studio.on)) return; const clip = g.replay.f;
   try { const m = await (studioAt = studioAt || import('./studio.js')); studio = studio || new m.Studio({
     root: $('hud'), say: (t) => toast(t), stop: () => stopReplay(), touched: () => { replayWas = null; }, size: () => [innerWidth, innerHeight],
-    view: (px) => { const c = scene.camera; if (px) c.setViewOffset(innerWidth, innerHeight, 0, Math.round(px), innerWidth, innerHeight); else c.clearViewOffset(); },
+    view: lookUp,
     film: async (shape) => { await videoReady(); if (!studio.on) return; if (!clipper || !clipper.can) return toast('This phone can\'t record video', 'bad'); studio.h.view(0); studio.play.seek(studio.edit.a); studio.play.held = false; replayWas = null; if (clipper.start(shape)) { $('rSave').textContent = 'Stop'; document.body.classList.add('filming'); } },
   }); } catch { studioAt = null; return toast('The editor did not load', 'bad'); }
   if (!g.replay || g.replay.f !== clip) return; replayWas = null; g.replay = studio.open(replays.f.slice(), clip[0].t, clip[clip.length - 1].t); g.replay.held = true;
 }
 // the edit came to its end, filmed or not: the editor stays open, back at the top
-function filmed() { if (clipper && clipper.on) { clipper.stop(true); document.body.classList.remove('filming'); $('rSave').textContent = 'Save video'; studio.layout(); } studio.ended(); }
+function filmed() { if (clipper && clipper.on) { clipper.stop(true); document.body.classList.remove('filming'); $('rSave').textContent = 'Save video'; cutter().layout(); } cutter().ended(); }
 $('rEdit').onclick = editReplay;
+// ---- your part: the best lines here in one video, on the beat (part.js, partroom.js, fetched then)
+let room = null, roomAt = null;
+const cutter = () => (room && room.on ? room : studio && studio.on ? studio : null);      // which of the two is open
+async function openPart() {
+  if (!g.replay || !takes.ready || (clipper && clipper.on) || cutter()) return; const clip = g.replay;
+  try { const m = await (roomAt = roomAt || import('./partroom.js')); room = room || new m.PartRoom({
+    root: $('hud'), takes: () => takes, sound, station: settings.radio, who: () => ({ name: crew.me().name, place: clipper ? clipper.h.place() : level.name || '' }), radio: async () => ({ ...(await import('./radio/compose.js')), ...(await import('./radio/radio.js')) }),
+    say: (t) => toast(t), stop: () => stopReplay(), cut: () => { replayWas = null; }, size: () => [innerWidth, innerHeight], view: lookUp,
+    film: (shape) => { if (!clipper || !clipper.can) return toast('This phone can\'t record video', 'bad'); if (clipper.start(shape)) { $('rSave').textContent = 'Stop'; document.body.classList.add('filming'); room.h.view(0); } },
+  }); await videoReady(); } catch { roomAt = null; return toast('Your part did not load', 'bad'); }
+  if (g.replay !== clip) return; replayWas = null; if (radio) radio.tune(null); g.replay = await room.open();
+}
+$('rPart').onclick = openPart;
 let clipUrl = null;
 function videoCard(v) {
   if (clipUrl) URL.revokeObjectURL(clipUrl); clipUrl = URL.createObjectURL(v.blob); const el = $('clipV'); el.src = clipUrl; el.style.aspectRatio = `${v.w} / ${v.h}`; el.muted = false; closeAll(); open('clip'); el.play().catch(() => { /* its own play button is there */ });
@@ -2440,7 +2458,7 @@ function tuneRadio(say = false) {
   radio.volume(settings.radioVol ?? 0.6); if (sound.ctx) radio.tune(settings.radio, sound.ctx, sound.master); drawOnAir(); const p = say && radio.playing(); if (p) toast(`${radio.stations.find((q) => q.id === p.station).name}: ${p.title}`, '', 2200);
 }
 function radioTick(dt) {
-  if (!settings.radio) return; if (!radio || radio.station !== settings.radio || radio.ctx !== sound.ctx) { if (sound.ctx) tuneRadio(); return; }
+  if (!settings.radio || (room && room.on)) return; if (!radio || radio.station !== settings.radio || radio.ctx !== sound.ctx) { if (sound.ctx) tuneRadio(); return; }
   const play = g.view === 'play' && s && !anyModal() && !paused(); rideAir = play && !s.grounded && !s.grind && !s.walk ? rideAir + dt : 0; radio.tick({ air: rideAir, line: play ? combo.tricks.length : 0, slam: play && s.bail > 0, away: !play && !g.replay });
   if ((onAirAt -= dt) < 0) { onAirAt = 2; if (!$('settings').classList.contains('hide')) drawOnAir(); }
 }
@@ -2489,7 +2507,7 @@ function frame(now) {
       const bp = held ? s : blendPose(prevPose, s, stepClock.alpha);
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
-      const snap = snapRide(view, g.time); replays.push(snap); if (!held) liner.ride(snap, combo.tricks.length); if (duel) duel.ride(snap);            // the last few seconds, for an instant replay (Z) and a line to skate behind
+      const snap = snapRide(view, g.time); replays.push(snap); if (takes.due && takes.tick(g.time, () => replays.f, (a, b) => street.cut(a, b), sheet) && takes.list.length === PART.least && !prog.d.parts) { prog.d.parts = 1; toast(`${PART.least} good lines kept. Replay cuts them into a video`, 'good', 3600); } if (!held) liner.ride(snap, combo.tricks.length); if (duel) duel.ride(snap);            // the last few seconds, for an instant replay (Z) and a line to skate behind
       maker.ride(g.time, s, combo.tricks.length > 0); hillTick(); banked(combo.tick(dt, s.grounded && !s.grind && s.bail <= 0 && !bombing()));
       if (!maker.on) updateLine(dt); tourAt();
       g.sessionT += dt;
@@ -2549,7 +2567,7 @@ function frame(now) {
       else autoCap.light(raw);
       tickWeather(Math.min(0.1, (now - (sky.t || now)) / 1000)); sky.t = now; scene.render(); lastDraw = now; steady = !modal; busy.drawn();
       if (story && story.on) story.shoot(scene.renderer.domElement);
-      if (clipper && clipper.on && g.replay) clipper.frame(g.replay.t, g.replay.end);
+      if (clipper && clipper.on && g.replay) clipper.frame(g.replay.t, g.replay.end, room && room.on ? room.words() : null);
       if (g.onDrawn && g.view === 'play') { const f = g.onDrawn; g.onDrawn = null; setTimeout(f, 0); }
     } else autoCap.light(raw);                       // a skipped draw: the refresh interval itself
   } else autoCap.light(raw);
@@ -2571,4 +2589,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

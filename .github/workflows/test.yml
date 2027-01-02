@@ -38,7 +38,7 @@ jobs:
           - story globe studio web
           - party mesh lobby lines gaps overtime opens locals
           - portal clip appstart rivals hear
-          - regain hilltown ward packs tour
+          - regain hilltown ward packs tour part
     env:
       TZ: UTC
     steps:

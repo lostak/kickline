@@ -28,6 +28,10 @@ test('played back at half speed, or a step at a time, everybody is where they we
   }
 });
 
+test('a stretch of it on a tape of its own shows the same street, whatever becomes of the first one', () => {
+  const S = scene(), T = new StreetTape(); let t = 100; for (let i = 0; i < 600; i++) { t += 1 / 60; for (const list of [S.cars, S.folk]) for (const q of list) Object.assign(q, q.at(t - 100)); T.push(t, t * 1000, S.cars, S.folk, [{ x: t, y: 1, z: 0 }]); }
+  const C = T.cut(103.2, 106.7), say = (X, at) => { const q = X.at(at); return [q.now, ...q.cars.flatMap((c) => [c.x, c.z]), ...q.folk.map((m) => m.z), q.balls[0].x].map((v) => +v.toFixed(6)); }, want = []; for (let at = 103.2; at <= 106.7; at += 0.13) want.push([at, say(T, at)]); assert.ok(C.f.length < T.f.length * 0.5); T.clear(); for (const [at, w] of want) assert.deepEqual(say(C, at), w, `${at}`); assert.equal(new StreetTape().cut(1, 2).at(1.5), null);
+});
 test('a car that was put somewhere else jumps, it never flies across town', () => {
   const S = scene(), T = new StreetTape(); film(S, T, 5, 60); let was = null, hops = 0;
   for (let t = 2.5; t < 3.5; t += 0.002) { const q = T.at(100 + t).cars[2]; assert.ok(q.z === 30 || q.z === -80, `z ${q.z}`); if (was !== null && was !== q.z) hops++; was = q.z; } assert.equal(hops, 1);
@@ -47,5 +51,5 @@ test('the tape is as long as a replay can be, no longer, and light', () => {
 
 test('the game records the street it draws and plays it back with you', () => {
   const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), fn = (n) => src.slice(src.indexOf(`function ${n}(`)).split('\n}\n')[0];
-  assert.match(fn('meetStreet'), /street\.push\(g\.time, Date\.now\(\), C, F/); assert.match(fn('replayFrame'), /street\.at\(r\.t\)[^]*drawTraffic\(st\.cars, dt\)/); assert.match(fn('stopReplay'), /scene\.ago = 0/); assert.equal(src.split('replays.clear();').length, src.split('replays.clear(); street.clear();').length, 'a new place starts a new tape');
+  assert.match(fn('meetStreet'), /street\.push\(g\.time, Date\.now\(\), C, F/); assert.match(fn('replayFrame'), /street\)?\.at\(r\.t\)[^]*drawTraffic\(st\.cars, dt\)/); assert.match(fn('stopReplay'), /scene\.ago = 0/); assert.equal(src.split('replays.clear();').length, src.split('replays.clear(); street.clear();').length, 'a new place starts a new tape');
 });

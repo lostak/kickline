@@ -4,6 +4,21 @@ import { FPS, clipType, clipSize, clipBits, clipName, fitNames } from './clip.js
 import { cropOf } from './edit.js';
 
 const FONT = '"Chakra Petch",sans-serif';
+/** What is written over the picture, W x H: { calls: CallSheet.at(), place, card: part.js cardAt() } */
+export function write(x, W, H, { calls: c, place, card }) {
+  const u = Math.min(W, H) / 100; x.save(); if (card && card.dark > 0) { x.fillStyle = `rgba(6,7,16,${card.dark.toFixed(3)})`; x.fillRect(0, 0, W, H); }
+  x.shadowColor = 'rgba(0,0,0,.75)'; x.shadowBlur = 2.2 * u; x.textBaseline = 'alphabetic';
+  if (c) {
+    const pop = 1 + 0.22 * Math.max(0, 1 - c.fresh / 0.16), y = H * (W > H ? 0.15 : 0.17); x.textAlign = 'center'; x.globalAlpha = c.fade;
+    x.font = `700 ${4.6 * u}px ${FONT}`; x.fillStyle = '#fff'; const lines = fitNames(c.names, (s) => x.measureText(s).width, W * 0.88); lines.forEach((l, i) => x.fillText(l, W / 2, y + i * 5.6 * u));
+    x.font = `800 ${(c.done ? 11 : 7.5) * u * pop}px ${FONT}`; x.fillStyle = '#c8ff2e'; x.fillText(c.text, W / 2, y + lines.length * 5.6 * u + (c.done ? 6.5 : 3.6) * u); x.globalAlpha = 1;
+  }
+  if (card && card.k > 0) {      // (a long name gets smaller letters, never cut ones)
+    const fit = (s, px, font) => { x.font = font(px); const w = x.measureText(s).width; if (w > W * 0.9) x.font = font((px * W * 0.9) / w); }, y = H * (card.end ? 0.5 : 0.7); x.textAlign = 'center'; x.globalAlpha = card.k; fit(card.big, 13 * u, (p) => `italic 800 ${p}px ${FONT}`); x.fillStyle = card.end ? '#c8ff2e' : '#fff'; x.fillText(card.big, W / 2, y); fit(card.small, 4.6 * u, (p) => `700 ${p}px Manrope,sans-serif`); x.fillStyle = card.end ? '#fff' : '#c8ff2e'; x.fillText(card.small, W / 2, y + 7.5 * u); x.globalAlpha = 1;
+  }
+  if (!(card && card.end)) { x.textAlign = 'left'; x.font = `italic 800 ${5 * u}px ${FONT}`; x.fillStyle = '#c8ff2e'; x.fillText('KICKLINE', 4 * u, H - 8.6 * u); x.font = `700 ${3.1 * u}px Manrope,sans-serif`; x.fillStyle = 'rgba(255,255,255,.92)'; x.fillText(place, 4 * u, H - 4.4 * u); }
+  x.restore();
+}
 export class Clipper {
   // h: { canvas(), sound, sheet: CallSheet, place(), toast(text, kind), done() }
   constructor(h) { this.h = h; this.rec = null; this.last = null; const C = globalThis.MediaRecorder, el = globalThis.HTMLCanvasElement; this.type = C && el && el.prototype.captureStream ? clipType((t) => C.isTypeSupported(t)) : null; }
@@ -21,18 +36,11 @@ export class Clipper {
       this.rec = me; r.start(1000); return true;
     } catch (e) { console.warn('clip', e); this.rec = null; this.h.toast('This phone can\'t record video', 'bad'); return false; }
   }
-  // right after the game's picture is drawn, `t` being the replay's time
-  frame(t, end) {
-    const m = this.rec; if (!m) return; const { cv, x } = m, W = cv.width, H = cv.height, u = Math.min(W, H) / 100, g = this.h.canvas(), k = Math.max(W / g.width, H / g.height);
+  // right after the game's picture is drawn, `t` being the replay's time; over: a part's own calls and card (partroom.js)
+  frame(t, end, over = null) {
+    const m = this.rec; if (!m) return; const { cv, x } = m, W = cv.width, H = cv.height, g = this.h.canvas(), k = Math.max(W / g.width, H / g.height);
     x.drawImage(g, (W - g.width * k) / 2, (H - g.height * k) / 2, g.width * k, g.height * k); m.drawn++;
-    x.shadowColor = 'rgba(0,0,0,.75)'; x.shadowBlur = 2.2 * u; x.textBaseline = 'alphabetic';
-    const c = this.h.sheet.at(t, end);
-    if (c) {
-      const pop = 1 + 0.22 * Math.max(0, 1 - c.fresh / 0.16), y = H * (W > H ? 0.15 : 0.17); x.textAlign = 'center'; x.globalAlpha = c.fade;
-      x.font = `700 ${4.6 * u}px ${FONT}`; x.fillStyle = '#fff'; const lines = fitNames(c.names, (s) => x.measureText(s).width, W * 0.88); lines.forEach((l, i) => x.fillText(l, W / 2, y + i * 5.6 * u));
-      x.font = `800 ${(c.done ? 11 : 7.5) * u * pop}px ${FONT}`; x.fillStyle = '#c8ff2e'; x.fillText(c.text, W / 2, y + lines.length * 5.6 * u + (c.done ? 6.5 : 3.6) * u); x.globalAlpha = 1;
-    }
-    x.textAlign = 'left'; x.font = `italic 800 ${5 * u}px ${FONT}`; x.fillStyle = '#c8ff2e'; x.fillText('KICKLINE', 4 * u, H - 8.6 * u); x.font = `700 ${3.1 * u}px Manrope,sans-serif`; x.fillStyle = 'rgba(255,255,255,.92)'; x.fillText(this.h.place(), 4 * u, H - 4.4 * u); x.shadowBlur = 0;
+    write(x, W, H, over || { calls: this.h.sheet.at(t, end), place: this.h.place() });
   }
   // the replay is over (keep), or was left half way
   stop(keep = true) { const m = this.rec; if (!m) return; this.rec = null; m.keep = keep; if (m.r.state !== 'inactive') m.r.stop(); else this.end(m); }

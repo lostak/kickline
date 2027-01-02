@@ -24,6 +24,8 @@ export class CallSheet {
   clear() { this.c.length = 0; }
   // however a combo is lost (a fall, the water, being put somewhere else), its names are gone from here too
   follow(combo, clock) { for (const k of ['bail', 'reset']) { const was = combo[k].bind(combo); combo[k] = () => { this.push(clock(), { bail: true }); return was(); }; } }
+  // the line you are in: { names, t: its first trick }, or null
+  line() { let names = [], t = 0; for (const e of this.c) { if (e.bail || e.bank) names = []; else { if (!names.length) t = e.t; names.push(e.name); } } return names.length ? { names, t } : null; }
   // `end`: where the clip stops; with no time left for the bank to come, the line counts as done.
   // What to show at time t: { names (oldest first), text, new: s since the last change, done: the total, once banked }.
   at(t, end = Infinity) {

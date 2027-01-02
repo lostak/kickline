@@ -62,6 +62,9 @@ for the full move book. Ride with **WASD** or the arrow keys, **Space** to ollie
 - `src/pillarpaint.js` paintings round the columns of the bridges that stand over a park: which ones, and the eight wraps
 - `src/beach.js` life on the real beaches: who is there on a day like this, and where the parasols, chairs and lifeguard towers stand · `src/beachview.js` what they look like
 - `src/edit.js` a replay cut into shots, with seven cameras, slow motion and the shapes of the video · `src/studio.js` the editor's panel
+- `src/part.js` your part: the best lines at a park in one video, every cut and every landing on a beat of its song · `src/partroom.js` its panel
+- `src/soundscape.js` what you hear of a place and from where: traffic, surf, leaves, birds, crickets, an echo · `src/soundstage.js` plays it
+- `scripts/web.mjs` the website in few files: a release puts the packed game in `pack/` and points `index.html` at it. To work on the code: `node scripts/web.mjs --off` first (`npm test` does it), and never change `pack/` by hand
 - `src/areamap.js` the map of where you are (tap a point to go there) · `src/teleport.js` where you land · `src/story/been.js` the ground you have covered in story mode
 
 ```

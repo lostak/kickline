@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as D from '../src/radio/dsp.js';
-import { STATIONS, onAir, song, songHead } from '../src/radio/compose.js';
+import { STATIONS, airAt, onAir, song, songHead } from '../src/radio/compose.js';
 import { KITS, LAYERS, Mixer } from '../src/radio/mix.js';
 import { PIECE, Press } from '../src/radio/press.js';
 import { FOLLOW, follow } from '../src/radio/radio.js';
@@ -51,4 +51,13 @@ test('cut into pieces that fit: laid end to end they are the song itself, and th
 });
 test('it follows the ride: open on the ground, under water in the air, dull after a slam and in a menu, the tune forward in a long line', () => {
   const F = FOLLOW; assert.equal(follow().cut, F.open); assert.equal(follow({ air: 0.3 }).cut, F.open, 'an ollie changes nothing'); assert.ok(follow({ air: 0.7 }).cut < F.open / 2); assert.ok(Math.abs(follow({ air: 3 }).cut - F.air) < 1); assert.equal(follow({ slam: true }).cut, F.slam); assert.equal(follow({ away: true, slam: true }).cut, F.menu); assert.ok(follow({ line: 3 }).top > follow().top && follow({ line: 20 }).top === F.top[1]); assert.equal(follow({ line: 20 }).body, F.body[1]);
+});
+test('a song of your choice: when it is on the air, and where in it you are', async () => {
+  const { Radio } = await import('../src/radio/radio.js');
+  for (const S of STATIONS) for (const n of [0, 7, 1234003]) { const a = onAir(S.id, airAt(S.id, n, 12.5)); assert.equal(a.n, n % 5000000); near(a.into, 12.5, 1e-4); }
+  // (a stand-in for the sound card: only its clock counts)
+  const node = () => ({ gain: P(), frequency: P(), Q: P(), threshold: P(), ratio: P(), attack: P(), release: P(), connect() {}, disconnect() {}, start() {}, stop() {} }), P = () => ({ value: 0, cancelScheduledValues() {}, setTargetAtTime() {} }), ctx = { currentTime: 40, sampleRate: 48000, state: 'running', createGain: node, createBiquadFilter: node, createDynamicsCompressor: node, createBufferSource: node, createBuffer: (c, n) => ({ getChannelData: () => new Float32Array(n) }) };
+  const asks = [], at = airAt('garage', 4003, 20), R = new Radio({ now: () => at - 1.199 + ctx.currentTime - 40, engine: { post: (q) => asks.push(q), stop() {} } }); R.tune('garage', ctx, node()); assert.equal(R.heard(), null, 'nothing yet'); assert.equal(asks[0].tune.n, 4003); near(asks[0].tune.into, 20, 0.01);
+  const sides = Array.from({ length: 6 }, () => new Float32Array(64000)); ctx.currentTime = 40.5; R.got({ tag: asks[0].tag, sides }); near(R.heard(), 20 - 0.7, 0.01, 'it begins at 41.2'); ctx.currentTime = 43.2; near(R.heard(), 22, 0.01);
+  const L = new Radio({ now: () => at - 1.199 + ctx.currentTime - 43.2, engine: { post: (q) => asks.push(q), stop() {} } }); L.tune('garage', ctx, node()); ctx.currentTime = 46; L.got({ tag: asks.at(-1).tag, sides }); ctx.currentTime = 47.25; near(L.heard(), 21, 0.01, 'late from a slow phone: the same bar, only later'); R.off(); assert.equal(R.heard(), null);
 });
