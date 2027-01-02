@@ -143,20 +143,34 @@ export function createWorker({ caches, fetch, scope, now = () => Date.now(), not
       const keys = new Set((await c.keys()).map((r) => r.url));
       for (const u of pageUrls) if (isOwn(u, scope)) keys.add(appKey(u, scope));
       const fresh = [];
-      const failed = [];
-      await Promise.all([...keys].map(async (k) => {
+      const failed = [], gone = [];
+      const ask = async (k) => {
         try {
           const r = await again(k);
           const old = await c.match(k);
-          if (!cacheable(r)) { if (old && r.status !== 404) failed.push(k + ' ' + r.status); return; }   // a 404 is a file that's gone
+          if (!cacheable(r)) { if (old && r.status !== 404) failed.push(k + ' ' + r.status); else if (old) gone.push(k); return; }   // a 404 is a file that's gone
           if (old && (await same(old, r))) return;
           fresh.push([k, r, !!old]);
         } catch (e) { failed.push(k + ' ' + ((e && e.message) || 'error')); }
-      }));
+      };
+      await Promise.all([...keys].map(ask));
+      // the packed game (scripts/web.mjs): a page names files of its pack. They come with it, all of them, or the next start would have to ask for them
+      const home = scope + 'index.html', page = (fresh.find((f) => f[0] === home) || [])[1] || await c.match(home); let pack = null;
+      if (page && !failed.length) {
+        try {
+          if (/<meta name="kl-pack"/.test(await page.clone().text())) {
+            const l = await again(scope + 'pack/list.json'); if (!l.ok) throw new Error(l.status);
+            pack = new Set((await l.json()).map((f) => scope + f));
+            await Promise.all([...pack].filter((k) => !keys.has(k)).map(async (k) => { await ask(k); if (!fresh.some((f) => f[0] === k)) failed.push(k + ' missing'); }));
+          }
+        } catch (e) { failed.push('pack/list.json ' + ((e && e.message) || 'error')); }
+      }
       // a file that didn't come back (offline, server error): keep the whole old snapshot
       if (failed.length) return { changed: [], added: [], failed: true, why: failed.slice(0, 5) };
       // puts only after every file came back: the snapshot changes in one go
       for (const [k, r] of fresh) await c.put(k, r);
+      // what is gone from the site, and, once the game is packed, the single modules and the pack before: nothing asks for them any more
+      for (const k of gone.concat(pack ? [...keys].filter((u) => (u.startsWith(scope + 'src/') || u.startsWith(scope + 'pack/')) && !pack.has(u)) : [])) await c.delete(k);
       // only a check that went through counts: after a failed one the next ask tries again
       lastCheck = now(); await (await caches.open(META)).put(stampKey, new Response(String(lastCheck)));
       const changed = fresh.filter((f) => f[2]).map((f) => f[0]).sort();

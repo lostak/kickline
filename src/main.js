@@ -593,8 +593,8 @@ function openTick(dt) {
 // Judged runs, with the party: the same judges, one run after another until the round's clock is out
 let judged = null;
 function judgedTick(dt) {
-  const p = crew.party, on = p && p.round && p.round.mode === 'judged' && !p.round.ended ? p.roundState() : null; if (!on || on.phase !== 'live') { judged = null; crew.runSays = ''; return; }
-  if (!judged || judged.id !== on.id) judged = new Runs(on.id); const out = on.left !== null && on.left < 400 ? judged.close() : judged.tick(dt, combo.tricks.length > 0 || !s.grounded || !!s.grind || !!s.lip || !!s.manual); crew.runSays = judged.says; if (!out) return;
+  const p = crew.party, on = p && p.round && p.round.mode === 'judged' && !p.round.ended ? p.roundState() : null; if (!on || !(on.phase === 'live' || (on.phase === 'scoring' && judged && judged.id === on.id))) { judged = null; crew.runSays = ''; return; }
+  if (!judged || judged.id !== on.id) judged = new Runs(on.id); const out = judged.beat(on, dt, combo.tricks.length > 0 || !s.grounded || !!s.grind || !!s.lip || !!s.manual); crew.runSays = judged.says; if (!out) return;
   crew.note('judged', out.score); sound.count(true); wowed(out.score * 30, true); crew.toast(`Run ${out.n}: ${out.score.toFixed(1)}${out.best ? ', your best yet' : ''}. ${out.say}`, out.best ? 'good' : '', 4200);
 }
 function openHUD() {

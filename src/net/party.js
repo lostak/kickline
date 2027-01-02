@@ -433,7 +433,7 @@ export class Party {
   // a landed air (metres above take-off) or a bail (speed in m/s when it went wrong), while live
   note(kind, value) {
     const st = this.roundState();
-    if (!st || st.phase !== 'live' || !(value > 0)) return false;
+    if (!st || !(st.phase === 'live' || (kind === 'judged' && st.phase === 'scoring')) || !(value > 0)) return false;      // (the run that was on when the clock ran out counts)
     const m = this.mine;
     if (kind === 'air') m.air = Math.max(m.air, Math.min(10000, Math.round(value * 100)));
     else if (kind === 'slam') { m.falls++; m.slam = Math.max(m.slam, Math.min(1000, Math.round(value * 3.6))); }

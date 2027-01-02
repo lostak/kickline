@@ -84,6 +84,11 @@ test('with friends, one run follows another: each starts with its first trick, l
   R.trick({ name: 'Ollie', points: 50, height: 0.4 }, 0, 0); R.fall(); R.fall(); const two = go(50); assert.ok(two.n === 2 && !two.best && R.best === one.score && JUDGES.some((j) => j.low === two.say), JSON.stringify(two));
   // the round's clock runs out in the middle of one: what it has is what counts
   for (const n of ['Tre Flip', '360', 'Indy Grab', '50-50 Grind', 'Manual', 'Hardflip']) { R.trick({ name: n, points: 900, height: 2, time: 1 }, R.n * 9, 9 * n.length); go(2); } const so = R.run.score, three = R.close(); near(three.score, so); assert.ok(three.best && R.close() === null && R.run === null);
+  // and so it is with few frames a second, where none falls into the last 0.4 s; a trick after that starts nothing
+  for (const late of [[{ phase: 'live', left: 300 }], [{ phase: 'live', left: 900 }, { phase: 'scoring', left: 0 }]]) {
+    const L = new Runs('r2'); L.trick({ name: 'Kickflip', points: 400, height: 1.2 }, 0, 0); const mark = L.run.score, got = late.map((on) => L.beat(on, 0.9)); assert.equal(got.pop().score, mark); assert.deepEqual(got.filter(Boolean), []);
+    assert.equal(L.beat({ phase: 'scoring', left: 0 }, 0.9), null); L.trick({ name: 'Heelflip', points: 400, height: 1 }, 1, 0); assert.equal(L.run, null); assert.equal(L.n, 1);
+  }
 });
 
 test("in the app's menu every card of the day goes under the story, the Opens too", () => {

@@ -354,6 +354,9 @@ test('fun modes: Big air ranks the highest single air, Slam contest the fastest 
   c.tick(60000 + GRACE + 1); a.roundState(); a.setOpts({ mode: 'judged' }); a.startRound(); assert.equal(a.note('judged', 50), false, 'not before the start'); c.tick(ROUND_LEAD);
   a.note('judged', 41.2); b.note('judged', 63.7); b.note('judged', 12); b.note('slam', 9); a.note('judged', 55.55);
   for (const p of [a, b]) assert.deepEqual(p.roundState().results.map((x) => [x.name, x.value, partyValue(x, 'judged')]), [['Bo', 637, '63.7'], ['Ana', 556, '55.6']], 'the same on both screens');
+  // the run that was on when the clock ran out still counts for a moment, but nothing else does, and nothing after that
+  c.tick(60000 + 200); assert.equal(a.roundState().phase, 'scoring'); assert.equal(a.note('air', 3), false); assert.equal(a.note('judged', 70), true); assert.equal(b.roundState().results[0].value, 700);
+  c.tick(GRACE); a.roundState(); assert.equal(a.note('judged', 90), false); assert.equal(b.roundState().results[0].value, 700);
 });
 
 test('party chatter stays small: a party of one sends nothing, a party of 8 stays under 20 relay messages a second', async () => {

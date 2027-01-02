@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { bare } from './bare.mjs';
 import { withPreloads } from './preload.mjs';
+import { unpacked } from './web.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 export const ENTRIES = ['src/main.js', 'src/radio/worker.js'];      // (a worker starts from a file of its own)
@@ -25,7 +26,7 @@ export function pack(out, { root = ROOT, page = (html) => html, esbuild = create
     const at = (p) => 'src' + resolve(tmp, p).slice(dest.length).split(sep).join('/');
     // what the page needs before it starts, those that others need first: the browser fetches them all at once
     const seen = new Set(), first = []; const walk = (f) => { if (seen.has(f)) return; seen.add(f); for (const i of made[f].imports) if (i.kind === 'import-statement') walk(at(i.path)); first.push(f); }; walk('src/main.js');
-    writeFileSync(resolve(out, 'index.html'), withPreloads(page(readFileSync(join(root, 'index.html'), 'utf8')), first));
+    writeFileSync(resolve(out, 'index.html'), withPreloads(page(unpacked(readFileSync(join(root, 'index.html'), 'utf8'))), first));
     return { files: Object.keys(made), first, inputs: Object.keys(r.metafile.inputs), bytes: first.reduce((n, f) => n + made[f].bytes, 0) };
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }

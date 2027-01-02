@@ -1,6 +1,7 @@
 // node build.mjs            bundles the game into dist/ (one tree-shaken, minified script). Needs: npm i -D esbuild
 // node build.mjs --portal   the game-portal build (CrazyGames) in dist-portal/: see buildPortal below
 import { readFileSync, writeFileSync, mkdirSync, cpSync, rmSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { unpacked } from './scripts/web.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
@@ -72,7 +73,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const { build } = await import('esbuild');
     mkdirSync('dist', { recursive: true });
     await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'esm', target: 'es2022', outfile: 'dist/app.js' });
-    const html = readFileSync('index.html', 'utf8').replace('<script type="module" src="src/main.js"></script>', '<script type="module" src="app.js"></script>').replace(/<link rel="modulepreload"[^>]*>\n/g, '');   // (one file: nothing to fetch ahead)
+    const html = unpacked(readFileSync('index.html', 'utf8')).replace('<script type="module" src="src/main.js"></script>', '<script type="module" src="app.js"></script>').replace(/<link rel="modulepreload"[^>]*>\n/g, '');   // (one file: nothing to fetch ahead)
     writeFileSync('dist/index.html', html);
     console.log('built dist/index.html + dist/app.js');
   }
