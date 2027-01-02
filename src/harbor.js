@@ -27,16 +27,16 @@ export function harborPlaza(height = () => 0) {
     const [b0, b1] = HARBOR.brick, z = (d) => s * d; look.push({ t: 'pad', x0: HARBOR.ends[0], x1: HARBOR.ends[1], z0: Math.min(z(b0), z(b1)), z1: Math.max(z(b0), z(b1)), mat: 'paver' });
     for (let i = 0; i < 9; i++) {
       const x = -36 + i * 8.5; if (i % 2) items.push({ t: 'bench', x, z: z(HARBOR.bench), yaw: s > 0 ? Math.PI : 0, k: i });
-      else { trees.push({ x, z: z(HARBOR.tree), r: 2 + (i * 7 % 5) * 0.12 }); look.push({ t: 'mark', pts: [[x - 0.75, z(HARBOR.tree) - 0.75], [x + 0.75, z(HARBOR.tree) - 0.75], [x + 0.75, z(HARBOR.tree) + 0.75], [x - 0.75, z(HARBOR.tree) + 0.75]], mat: 'soil', up: 0.006 }); }
+      else { trees.push({ x, z: z(HARBOR.tree), r: 2 + (i * 7 % 5) * 0.12, set: 'pit' }); look.push({ t: 'mark', pts: [[x - 0.75, z(HARBOR.tree) - 0.75], [x + 0.75, z(HARBOR.tree) - 0.75], [x + 0.75, z(HARBOR.tree) + 0.75], [x - 0.75, z(HARBOR.tree) + 0.75]], mat: 'soil', up: 0.006 }); }
     }
-    items.push({ t: 'tub', x: HARBOR.ends[0] + 0.8, z: z(25.6), yaw: 0, k: 1 }, { t: 'tub', x: HARBOR.ends[1] - 0.8, z: z(25.6), yaw: 0, k: 2 }, { t: 'rack', x: -20, z: z(29.6), yaw: 0, k: 3 }, { t: 'cafe', x: 14, z: z(29.4), yaw: s > 0 ? Math.PI : 0, k: 4 }, { t: 'cafe', x: 17.6, z: z(29.4), yaw: s > 0 ? Math.PI : 0, k: 5 });
+    items.push({ t: 'tub', x: HARBOR.ends[0] + 0.8, z: z(25.6), yaw: 0, k: 1 }, { t: 'tub', x: HARBOR.ends[1] - 0.8, z: z(25.6), yaw: 0, k: 2 }, { t: 'rack', x: -23.6, z: z(28.8), yaw: 0, k: 3 }, { t: 'cafe', x: 14, z: z(29.4), yaw: s > 0 ? Math.PI : 0, k: 4 }, { t: 'cafe', x: 17.6, z: z(29.4), yaw: s > 0 ? Math.PI : 0, k: 5 });
     // signal flags from pole to pole
     const P = []; for (let i = 0; i < 6; i++) P.push(-33 + i * 12.6); for (const x of P) poles.push({ x, z: z(HARBOR.pole), h: HARBOR.tall });
     for (let i = 1; i < P.length; i++) { const n = 9, sag = (t) => HARBOR.tall - 0.12 - 0.55 * 4 * t * (1 - t), X = (t) => P[i - 1] + (P[i] - P[i - 1]) * t; for (let j = 0; j < n; j++) { const t0 = (j + 0.5) / (n + 0.5), t1 = t0 + 0.055; look.push({ t: 'flag', z: z(HARBOR.pole), pts: [[X(t0), sag(t0)], [X(t1), sag(t1)], [X((t0 + t1) / 2), sag((t0 + t1) / 2) - 0.46]], mat: FLAG[(i * 3 + j) % FLAG.length] }); } for (let j = 0; j < 10; j++) { const a = j / 10, b = (j + 1) / 10; look.push({ t: 'flag', z: z(HARBOR.pole), pts: [[X(a), sag(a)], [X(b), sag(b)], [X(b), sag(b) + 0.016], [X(a), sag(a) + 0.016]], mat: 'edge' }); } }
   }
   for (const p of poles) look.push({ t: 'block', x0: p.x - 0.04, x1: p.x + 0.04, z0: p.z - 0.04, z1: p.z + 0.04, h: p.h, mat: 'iron' });
   // what grows in the two planters of the park
-  for (const z of [16, -16]) { look.push({ t: 'green', x0: -29.55, x1: -26.45, z0: z - 1.55, z1: z + 1.55, h: 0.5, tree: true }); trees.push({ x: -28, z, r: 2.1 }); }
+  for (const z of [16, -16]) { look.push({ t: 'green', x0: -29.55, x1: -26.45, z0: z - 1.55, z1: z + 1.55, h: 0.5, tree: true }); trees.push({ x: -28, z, r: 2.1, set: 'planter' }); }
   // the anchor on its stone, which has an edge to grind
   const A = HARBOR.anchor, stone = at(A.x, A.z, A.r, 16).map(([x, z]) => ({ x, z })); look.push({ t: 'pad', x0: A.x - 4, x1: bx0 - 0.6, z0: -6, z1: 6, mat: 'paver' }, { t: 'drum', pts: stone.map((p) => [p.x, p.z]), h: A.h, mat: 'stone' }, ...anchor(A));
   const post = (x, z, r, h, kind) => polyFeature([{ x: x - r, z: z - r }, { x: x + r, z: z - r }, { x: x + r, z: z + r }, { x: x - r, z: z + r }], h, kind);

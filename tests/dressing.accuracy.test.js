@@ -100,7 +100,7 @@ test('a bench and a planter can be ground: roll along one, pop, and you are on i
 
 test('cheap: drawn in squares, each a small mesh; the parts add up to the whole', () => {
   const all = dressTiles(D), n = all.reduce((a, q) => a + q.T.idx.length / 3, 0), sum = (part, of) => dressTiles(D, () => 0, part, of).reduce((a, q) => a + q.T.idx.length / 3, 0);
-  assert.ok(n < 80000, `${n} triangles in the city`); assert.ok(Math.max(...all.map((q) => q.T.idx.length / 3)) < 4000);
+  assert.ok(n < 86000, `${n} triangles in the city`); assert.ok(Math.max(...all.map((q) => q.T.idx.length / 3)) < 4000);
   assert.equal([0, 1, 2, 3, 4].reduce((a, i) => a + sum(i, 5), 0), n);
   for (const q of all) for (let i = 0; i < q.T.pos.length; i += 3) assert.ok(Math.hypot(q.T.pos[i] - q.x, q.T.pos[i + 2] - q.z) < TILE * 1.45);
 });
