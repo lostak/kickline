@@ -46,19 +46,19 @@ export const OUTFITS = {
     for (const r of s.rails) if (r.kind === 'coping') K.tiles(r);
     const X = -101.2, Z = 17.5, n = 18; for (let i = 0; i < n; i++) { const a = (k) => -2.2 + 4.4 * k / n + half * 2, p = (k) => [X + Math.cos(a(k)) * 3, Z + Math.sin(a(k)) * 3], q = (k) => { const t = Math.abs(k / n - 0.5) * 2, r = 3 - 1.5 * (1 - t * t); return [X + Math.cos(a(k)) * r, Z + Math.sin(a(k)) * r]; }; K.mark([p(i), p(i + 1), q(i + 1), q(i)], 'line'); }
     for (const [x, z, r] of [[-98.6, 15.6, 0.7], [-99.6, 19.4, 0.45], [-97.4, 18.6, 0.35], [-121.5, 16.5, 0.6], [-123.8, 19, 0.4], [-121, 42.5, 0.6], [-102, 42, 0.7], [-99.6, 44.4, 0.4]]) for (let i = 0; i < 4; i++) { const a = i * half, t = [x + Math.cos(a) * r, z + Math.sin(a) * r], e = (k) => [x + Math.cos(a + k * 0.785) * r * 0.24, z + Math.sin(a + k * 0.785) * r * 0.24]; K.mark([[x, z], e(-1), t, e(1)], 'sun'); }
-    K.pad(-134.2, -128.7, -3, 63, 'plank'); for (let i = 0; i < 6; i++) { const z = 2 + i * 11.2; if (i !== 1 && i !== 4) K.item('cafe', -130.7, z, half, i % 2 ? 0.8 : 0.9); K.item('bench', -129.8, z + 5.6, half, 0.2); K.item('tub', -133.4, z + 2.8, 0, (i * 0.37) % 1); }
+    K.pad(-134.2, -128.7, -3, 63, 'plank'); for (let i = 0; i < 6; i++) { const z = 2 + i * 11.2; if (i !== 1 && i !== 2 && i !== 4) K.item('cafe', -130.7, z, half, i % 2 ? 0.8 : 0.9); K.item('bench', -129.8, z + 5.6, half, 0.2); if (i !== 2) K.item('tub', -133.4, z + 2.8, 0, (i * 0.37) % 1); }
   },
   'mega-ramp': (K) => {
     for (const z of [-45.55, -34.45]) K.line([66, z], [156, z], 0.22, 'line'); K.chevrons(84, -40, 1, 0, 5, { w: 7, gap: 2.4, mat: 'sun' }); K.chevrons(128, -40, 1, 0, 5, { w: 7, gap: 3.2 });
-    K.flags([58, -25.2], [168, -25.2], 10, 5); for (const x of [104, 110.5, 117]) K.item('stands', x, -23.6, Math.PI, x / 130);
+    K.flags([60, -25.2], [168, -25.2], 9, 5); for (const x of [104, 110.5, 117]) K.item('stands', x, -23.6, Math.PI, x / 130);
   },
   'mini-ramp': (K) => {
-    for (let i = 0; i < 20; i++) for (const s of [0, 1]) K.rect(59.3 + s * 0.7, 60 + s * 0.7, 83 + i * 0.7, 83.7 + i * 0.7, (i + s) % 2 ? 'aqua' : 'line'); K.flags([72.8, 79], [72.8, 101], 3, 3.6); K.flags([49, 77.2], [71, 77.2], 3, 3.6, 2);
-    K.pad(73.6, 84, 80, 101, 'plank'); K.item('stands', 76, 90, -half, 0.4); K.item('picnic', 81.4, 84, 0, 0.3); K.item('picnic', 81.4, 97, 0, 0.6); K.item('tub', 74.6, 81, 0, 0.2); K.item('tub', 74.6, 100, 0, 0.7);
+    for (let i = 0; i < 20; i++) for (const s of [0, 1]) K.rect(59.3 + s * 0.7, 60 + s * 0.7, 83 + i * 0.7, 83.7 + i * 0.7, (i + s) % 2 ? 'aqua' : 'line'); K.flags([56, 77.2], [71, 77.2], 3, 3.6, 2);
+    K.pad(73.6, 84, 80, 101, 'plank'); K.item('stands', 76, 87, -half, 0.4); K.item('picnic', 81.4, 83, 0, 0.3); K.item('picnic', 81.4, 89, 0, 0.6); K.item('tub', 74.6, 81, 0, 0.2);
   },
   'skyway-bomb': (K) => {      // it was going to be a road
     for (const x of [-67.5, -52.5]) K.line([x, -207], [x, -80.5], 0.16, 'line'); K.line([-60.16, -199], [-60.16, -81], 0.13, 'sun', [3, 3]); K.chevrons(-60, -75, 0, 1, 4, { w: 6, gap: 2.2, mat: 'red' });
-    K.flags([-47.3, -84], [-47.3, -58], 3, 4.4); K.item('stands', -44.6, -76, -half, 0.3); K.item('stands', -44.6, -69.5, -half, 0.8);
+    K.flags([-47.3, -130], [-47.3, -90], 4, 4.4); K.item('stands', -44.6, -101, -half, 0.3); K.item('stands', -44.6, -94.5, -half, 0.8);
   },
   spillway: (K) => {      // where the water runs when it runs, and how high it came
     K.line([150, 31], [150, 109], 0.5, 'edge'); for (const y of [0.8, 1.9]) for (const s of [-1, 1]) for (let z = 34; z < 108; z += 12) { let x = 3; while (x < 9.5 && K.height(150 + s * x, z) < -3 + y) x += 0.05; if (x < 9.4) K.mark([[150 + s * x, z], [150 + s * (x + 0.1), z], [150 + s * (x + 0.1), z + 2.4], [150 + s * x, z + 2.4]], 'line'); }
@@ -67,11 +67,11 @@ export const OUTFITS = {
   'vert-yard': (K, s) => {
     for (const r of s.rails) if (r.kind === 'coping' && r.loop) K.tiles(r, ['red', 'line']); for (let i = 0; i < 16; i++) for (let j = 0; j < 2; j++) K.rect(-11.4 + i * 0.8, -10.6 + i * 0.8, 135 + j * 0.8, 135.8 + j * 0.8, (i + j) % 2 ? 'line' : 'edge');
     K.ring(-5, 145, 1.5, 0.3, 'red', 32); K.ring(-5, 145, 0.9, 0.3, 'line', 24);
-    K.item('stands', -8.4, 129.4, 0, 0.3); K.item('stands', -1.6, 129.4, 0, 0.7); K.flags([-26, 131.3], [20, 131.3], 5, 4.6); K.item('stands', 25.4, 175, -half, 0.6); K.flags([22.8, 136], [22.8, 190], 6, 4.6, 3);
+    K.item('stands', -8.4, 129.4, 0, 0.3); K.item('stands', -1.6, 129.4, 0, 0.7); K.flags([-26, 131.3], [14, 131.3], 5, 4.6); K.item('stands', 25.4, 168, -half, 0.6); K.flags([22.8, 136], [22.8, 190], 6, 4.6, 3);
   },
   'titan-mega': (K) => {
     for (const x of [190.5, 205.5]) K.line([x, -213], [x, -99.5], 0.28, 'line'); K.chevrons(198, -186, 0, 1, 5, { w: 9, t: 0.9, gap: 3, mat: 'sun' }); K.chevrons(198, -168, 0, 1, 3, { w: 9, t: 0.9, gap: 3, mat: 'red' }); K.chevrons(198, -122, 0, 1, 5, { w: 8, t: 0.8, gap: 4 });
-    for (const x of [183.2, 212.8]) K.flags([x, -222], [x, -72], 12, 5.4, x > 200 ? 2 : 0); for (const z of [-148.5, -142, -135.5, -129]) K.item('stands', 215, z, -half, (-z * 0.37) % 1);
+    K.flags([212.8, -222], [212.8, -72], 12, 5.4, 2); K.flags([183.2, -222], [183.2, -167], 5, 5.4); for (const z of [-148.5, -142, -135.5, -129]) K.item('stands', 215, z, -half, (-z * 0.37) % 1);
   },
   superpipe: (K) => {
     K.line([193, 103], [193, 177], 0.18, 'line', [3, 3]); K.ring(193, 140, 3, 0.45, 'red', 44); K.ring(193, 140, 2, 0.45, 'line', 36); K.ring(193, 140, 1, 0.45, 'red', 24); K.chevrons(193, 112, 0, 1, 4, { w: 6, gap: 2.2, mat: 'aqua' }); K.chevrons(193, 168, 0, -1, 4, { w: 6, gap: 2.2, mat: 'aqua' });
@@ -83,7 +83,7 @@ export const OUTFITS = {
   },
   'kicker-canyon': (K) => {
     for (const x of [92.5, 109.5]) K.line([x, 109], [x, 217], 0.2, 'line'); [126, 152, 178, 202].forEach((z, i) => K.chevrons(101, z - 7, 0, 1, 3, { w: 7, t: 0.7, gap: 2.2, mat: ['aqua', 'line', 'sun', 'red'][i] }));
-    K.flags([86.5, 94.8], [115.5, 94.8], 4, 6); K.flags([86.5, 223.2], [115.5, 223.2], 4, 6, 2);      // (start and end: along it are its walls)
+    K.flags([88.5, 94.8], [102.8, 94.8], 2, 6); K.flags([86.5, 223.2], [115.5, 223.2], 4, 6, 2);      // (start and end: along it are its walls)
   },
 };
 /** All of them: [{ id, look, trees, items, poles, features, ledges, bare }] */

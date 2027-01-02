@@ -46,7 +46,7 @@ export const KIT = {
   pots: { w: 1.5, d: 0.42, h: 0.55, flat: true, yard: true },      // Japan: plants in pots along the wall, and the half of an air conditioner that stands outdoors (gardens.js)
   aircon: { w: 0.8, d: 0.32, h: 0.6, yard: true },
   bed: { w: 3, d: 0.72, h: 0.08, flat: true, yard: true },         // (shrubs give way: you can cut a corner through one)
-  // behind the buildings of the app's city (courtyards.js); parts: what of it is solid, [x, x, z, z, how high, a ledge?]
+  // behind the buildings of the app's city (courtyards.js); parts: what of it is solid, [x, x, z, z, how high, a ledge? (2: along its front only)]
   picnic: { w: 1.8, d: 1.52, h: 0.74, parts: [[-0.9, 0.9, -0.38, 0.38, 0.74, 1], [-0.9, 0.9, -0.76, -0.5, 0.44], [-0.9, 0.9, 0.5, 0.76, 0.44]] },
   grow: { w: 2.4, d: 1.1, h: 0.42, edge: true },
   dumpster: { w: 1.9, d: 1.1, h: 1.22, edge: true },
@@ -56,7 +56,7 @@ export const KIT = {
   slide: { w: 1.3, d: 4, h: 2.3, parts: [[-0.6, 0.6, -2, -0.8, 2.3]], chute: { x: 0.3, z0: -0.8, z1: 1.8, h0: 1.15, h1: 0.24 } },
   hoop: { w: 0.24, d: 0.24, h: 3.6 },
   // beside a park: three rows to sit on (outfits.js)
-  stands: { w: 5.4, d: 2.2, h: 1.26, spot: true, parts: [[-2.7, 2.7, 0.36, 1.1, 0.42, 1], [-2.7, 2.7, -0.38, 0.36, 0.84, 1], [-2.7, 2.7, -1.1, -0.38, 1.26, 1]] },
+  stands: { w: 5.4, d: 2.2, h: 1.26, spot: true, parts: [[-2.7, 2.7, 0.36, 1.1, 0.42, 2], [-2.7, 2.7, -0.38, 0.36, 0.84, 2], [-2.7, 2.7, -1.1, -0.38, 1.26, 2]] },
   // on the sand (beach.js)
   parasol: { w: 2.2, d: 2.2, h: 2.2, flat: true, sand: true },
   towel: { w: 0.92, d: 1.85, h: 0.02, flat: true, sand: true },
@@ -211,7 +211,7 @@ export function dressSolids(items, { base = null, lift = () => 0 } = {}) {
       const c = Math.cos(q.yaw), s = Math.sin(q.yaw), P = (a, b) => ({ x: q.x + a * c + b * s, z: q.z - a * s + b * c });
       for (const [x0, x1, z0, z1, top, edge] of K.parts) {
         const F = [P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1)]; features.push(Object.assign(polyFeature(F, q.up + top, 'furniture'), { thing: q.t }));
-        if (edge) for (const [a, b] of [[F[2], F[3]], [F[0], F[1]]]) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [a, b].map((p) => [p.x, g(p.x, p.z) + q.up + top, p.z]) });
+        if (edge) for (const [a, b] of [[F[2], F[3]], [F[0], F[1]]].slice(0, edge === 2 ? 1 : 2)) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [a, b].map((p) => [p.x, g(p.x, p.z) + q.up + top, p.z]) });
       }
       // (a slide is a ramp: street, for it has a mesh of its own)
       if (K.chute) { const { x, z0, z1, h0, h1 } = K.chute; features.push({ ...turned(wedge(-x, x, z0, z1, 'z', h0, h1), q.x, q.z, -q.yaw), street: true, lift: q.up }); }

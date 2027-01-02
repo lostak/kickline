@@ -6,6 +6,8 @@ import { OUTFITS, dressParks, kit } from '../src/outfits.js';
 import { World, buildSpots } from '../src/world.js';
 import { spotGeometry } from '../src/spotview.js';
 import { corners, streetNear } from '../src/dressing.js';
+import { BOOK, CAST } from '../src/story/book.js';
+import { townOf } from '../src/story/towns.js';
 import { createSkater, step, emptyInput } from '../src/physics.js';
 
 const S = buildSpots(), ride = new World(S, { size: 250 }), H = (x, z) => ride.height(x, z), { world: W, town: T, blocks } = createCity(), O = T.outfits, NEW = O.filter((o) => OUTFITS[o.id]), spot = (id) => S.find((s) => s.id === id);
@@ -61,4 +63,14 @@ test('paint is left out where it would bend, and a pen draws what it is told', (
 
 test('the same for everyone, and cheap', () => {
   assert.deepEqual(dressParks(S, H), dressParks(buildSpots(), H)); const n = O.map((o) => spotGeometry([o]).pos.length / 9); assert.ok(Math.max(...n) < 2600 && n.reduce((a, b) => a + b, 0) < 11000, n.join());
+});
+
+test('out of the way of every ride in the story: a rider passes with room', () => {
+  const things = NEW.flatMap((o) => [...o.poles.map((p) => ({ at: [[p.x, p.z]], what: `${o.id}: pole` })), ...o.items.map((q) => { const C = corners(q); return { what: `${o.id}: ${q.t}`, at: [[q.x, q.z], ...C.flatMap((a, i) => [0, 0.25, 0.5, 0.75].map((k) => [a.x + (C[(i + 1) % 4].x - a.x) * k, a.z + (C[(i + 1) % 4].z - a.z) * k]))] }; })]), bad = [];
+  let n = 0; for (const m of [...BOOK.missions, ...BOOK.jobs].filter((q) => townOf(q) === 'city')) for (const [i, st] of m.stages.entries()) {
+    const pts = st.pts || st.items || (st.to && [st.to]); if (!pts) continue; const last = i && m.stages[i - 1], c = CAST[last && last.type === 'talk' ? last.who : m.giver], b = last && last.zone && W.spot(last.zone), s = st.start || (b && b.start) || (c.when ? c.when.at(-1)[1] : c.at); if (!s) continue;
+    const P = [Array.isArray(s) ? s : [s.x, s.z], ...pts.map((p) => (Array.isArray(p) ? p : [p.x, p.z]))]; n++;
+    for (let k = 1; k < P.length; k++) { const [ax, az] = P[k - 1], dx = P[k][0] - ax, dz = P[k][1] - az, l = dx * dx + dz * dz || 1; for (const q of things) { const d = Math.min(...q.at.map(([x, z]) => { const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l)); return Math.hypot(x - ax - dx * t, z - az - dz * t); })); if (d < 1) bad.push(`${m.name}: ${q.what} at ${q.at[0].map((v) => v.toFixed(1))}, ${d.toFixed(1)} m`); } }
+  }
+  assert.ok(n > 40, `${n}`); assert.deepEqual(bad, []);
 });
