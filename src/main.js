@@ -39,7 +39,7 @@ import { lightFor, pickLight } from './maplight.js';
 import { everyDaily } from './everyday.js';
 import { tourAt as tourJump, stopOf, standing as tourStanding } from './tour.js';
 import { tourCard, passHTML, stampSlip } from './tourui.js';
-import { GAPS, CITY_GAPS, cleared as gapsOver, gapAt, standing as gapStanding } from './gaps.js';
+import { GAPS, GAP_MAPS, CITY_GAPS, cleared as gapsOver, gapAt, standing as gapStanding } from './gaps.js';
 import { gapCard, gapList, gapSays, gapsOnMap } from './gapui.js';
 import { Overtime, standing as overStanding, nameOf as overName, MAPS as OVER_MAPS, clockText, CAP } from './overtime.js';
 import { overCard, overList, overResult, clockFace, runLines, runMini } from './overtimeui.js';
@@ -109,7 +109,7 @@ import { CallSheet, clipSounds } from './clip.js';
 import { parkRank, weekText } from './rank.js';
 import { LineQueue, waitingText } from './linequeue.js';
 import { updateView, readUpdate } from './appupdate.js';
-import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName, shyGPU, shyStart } from './appmode.js';
+import { isApp, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName, shyGPU, shyStart } from './appmode.js';
 import { regain } from './regain.js';
 import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor, wholeName } from './profilepage.js';
 import { CARD, CardTurns } from './cardturns.js';
@@ -117,7 +117,7 @@ import { CARD, CardTurns } from './cardturns.js';
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('kickline.' + k); return v ? { ...d, ...JSON.parse(v) } : d; } catch { return d; } },
+  get(k, d) { try { const v = localStorage.getItem('kickline.' + k); if (!v) return d; const q = JSON.parse(v); return q === null || typeof q === 'object' ? { ...d, ...q } : q; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('kickline.' + k, JSON.stringify(v)); } catch { /* storage off */ } },
 };
 
@@ -149,13 +149,13 @@ const SHY = !APP && coarse && shyGPU((() => {
 const keptGL = APP || SHY ? keepPrograms() : null;     // Pixel 10 GPU driver workaround (appmode.keepPrograms)
 if (APP) window.__klKept = keptGL;
 // the app's menu shows its version and the last graphics reset, if any (so a crash report is one glance)
+let appFoot = '';
 function appInfo() {
   if (!APP) return;
   let v = ''; try { v = window.KicklineApp ? 'Version ' + window.KicklineApp.version() : ''; } catch { /* no bridge */ }
   let lost = null; try { lost = JSON.parse(localStorage.getItem('kickline.gpuLost') || 'null'); } catch { /* none */ }
   const when = lost ? new Date(lost.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-  const el = document.querySelector('#brand .app');
-  if (el) el.innerHTML = 'Offline. Pick a park or a fun map and drop in, no signal needed.' + (v || lost ? `<br><small style="opacity:.7">${v}${lost ? ` · graphics reset ${when}, now on ${lost.to}` : ''}</small>` : '');
+  appFoot = `Offline: every place here works with no signal.${v ? ` ${v}.` : ''}${lost ? ` Graphics reset ${when}, now on ${lost.to}.` : ''}`;
   drawUpdate();
 }
 // home screen: "Check for updates" / "Install x" (appupdate.js); polls the app while something runs
@@ -249,6 +249,7 @@ let tut = null;               // first-time tutorial (tutorial.js) while it runs
 // story mode (src/story/): the app only, so the web page never loads it; its gear joins the Locker first
 const storyMod = APP ? await import('./story/game.js') : null;
 if (storyMod) storyMod.registerGear();
+const home = APP ? new (await import('./home.js')).Home(document) : null;      // (the app's first page: home.js)
 const prog = new Progress(store.get('progress', null));   // XP, achievements, gear (progress.js)
 const stats = store.get('stats', { best: {}, lines: {}, daily: {}, visited: {} });
 stats.visited = stats.visited || {};
@@ -666,6 +667,7 @@ function endDuel() {
   if (D.won && !had) cg.happytime();
   open('result'); portalBreak();
 }
+const APP_CREDIT = 'Laid out from the real ones. Map data © OpenStreetMap contributors (ODbL), Overture Maps, tiles OpenFreeMap. Terrain: Mapzen/AWS.';
 function renderPanel() {
   appInfo();
   crew.renderCard();
@@ -697,17 +699,15 @@ function renderPanel() {
     const best = stats.best[c.id];
     return `<button class="spot" data-city="${esc(c.id)}"><h3>${esc(c.name)}</h3><span class="q q-generated">${esc(c.kind)}</span><p>${esc(blurbFor(c.blurb, CTL))}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
   };
-  if (APP) {
-    // the offline app: a few normal parks, then the fun maps (mega ramps, superpipe, rooftops...)
-    const gr = offlineGroups(cityList), real = FEATURED.filter((f) => packed(f.id));
-    const day = [$('dailyCard'), $('overCard'), $('rivalCard'), $('gapCard'), $('tourCard'), $('openCard'), $('circuitCard')]; $('specialList').before(...day);      // (the story first: these go under its card)
-    $('specialList').innerHTML = `<div id="stMenu"></div><div id="saver" class="appupd hide"></div><div class="sec">Skateparks</div><div class="cts">${gr.parks.map(cityBtn).join('')}</div><div class="sec">Real parks</div><div class="cts">${real.map(realBtn).join('')}</div><p style="margin:0;font-size:11.5px;opacity:.65">Laid out from the real ones. Map data © OpenStreetMap contributors (ODbL), Overture Maps, tiles OpenFreeMap. Terrain: Mapzen/AWS.</p><div class="sec">Fun maps</div><div class="cts">${gr.fun.map(cityBtn).join('')}</div>`;
-    $('saver').after(...day);
+  if (home) {
+    const c = stopAt(circuitNow().next), r = rivalAt(rivalsNow().next), o = overNow(), G = gapsNow();
+    home.draw({ real: FEATURED.filter((f) => packed(f.id)), city: cityList, best: stats.best, been: prog.d.parks, stamp: tourNow().day, last: store.get('last', ''), day: Math.floor(Date.now() / 86400000), text: (b) => blurbFor(b, CTL), credit: APP_CREDIT, foot: appFoot,
+      next: { dailyCard: daily.spotId, circuitCard: c && c.spotId, rivalCard: r && r.map, tourCard: (tourNow().next || {}).id, overCard: o.next || o.where, openCard: openNow().next, gapCard: GAP_MAPS.find((m) => G.at(m).length < GAPS[m].length) } });
   } else $('specialList').innerHTML = `<div class="cts">${cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('')}</div>`;
   storyCard(); drawSaver(); builtList();
   document.querySelectorAll('[data-city]').forEach((b) => { b.onclick = () => { g.hunt = null; openCity(b.dataset.city); }; });
   document.querySelectorAll('details.reg').forEach((d) => d.addEventListener('toggle', () => { if (d.open) store.set('openRegion', d.dataset.r); }));
-  document.querySelectorAll('.spot[data-id]').forEach((b) => {
+  document.querySelectorAll('.spot[data-id], .hero[data-id]').forEach((b) => {
     b.onclick = () => { g.hunt = null; return (b.dataset.id === 'city' ? openCity() : globe.ok ? globe.showPark({ ...featured(b.dataset.id), featured: true }) : skatePlace(trip(featured(b.dataset.id)), 'free')); };
   });
 }
@@ -945,7 +945,7 @@ function startSpot(sp, mode) {
   g.recap = { t0: performance.now(), xp: prog.xp, stars: prog.stat('stars'), name: sp.name || level.name };
   g.park = null;
   if (mode === 'free') {
-    const pk = level.key === 'city' ? 'city:' + sp.id : level.key;
+    const pk = level.key === 'city' ? 'city:' + sp.id : level.key; if (home) store.set('last', pk.replace(/^city:/, ''));
     const ch = parkGoals(pk, sp.target || 6000, level.key === 'city' ? sp.id : pk);
     const done = {}; for (const id of prog.starsAt(pk)) done[id] = true;
     g.park = { key: pk, ch, done };
@@ -1305,7 +1305,7 @@ function usePad(p) { if (!!p === padOn) return; padOn = !!p; setPad(p ? GPM.name
 // The phone's own Back (MainActivity.java): one step out of what is open, as Escape does on a keyboard. In the middle of something that would be over, it asks for a second one. 'list': nothing is open, the app may go
 let backAt = -1e9; const atStake = () => !!crew.session || g.mode !== 'free';
 function stepBack() {
-  if (g.view !== 'play') { if (!anyModal()) return 'list'; padKey('Escape'); return 'modal'; }
+  if (g.view !== 'play') { if (!anyModal()) return home && home.back() ? 'tab' : 'list'; padKey('Escape'); return 'modal'; }
   if ($('tools').classList.contains('more') && !anyModal()) { toolSheet(false); return 'sheet'; }
   if (!anyModal() && !g.replay && !maker.on && atStake()) { const now = performance.now(); if (now - backAt > 2500) { backAt = now; toast('Back again for the menu', '', 2000); return 'ask'; } }
   backAt = -1e9; padKey('Escape'); return 'back';

@@ -30,7 +30,7 @@ async function open(query, hash, stored, size) {
 const inTown = (page, id) => page.waitForFunction((id) => { const k = window.__kickline; return k && k.g.view === 'play' && k.level && k.level.made === id && document.getElementById('loading').classList.contains('hide'); }, id, { timeout: 300000 });
 try {
   const { ctx, page } = await open('?app=android', '', { settings: { quality: 'low', appQ: 4, autoRes: false, cityMood: 'golden' } }, { width: 412, height: 915 });
-  const row = page.locator('#specialList button', { hasText: 'Lantern Ward' }); await row.scrollIntoViewIfNeeded(); await row.click(); await inTown(page, 'lanternward');
+  await page.locator('#homeTabs [data-tab=parks]').click(); const row = page.locator('#specialList button', { hasText: 'Lantern Ward' }); await row.scrollIntoViewIfNeeded(); await row.click(); await inTown(page, 'lanternward');
   await page.waitForFunction(() => { const S = window.__kickline.scene; return !S.opening && !(S.townSteps && S.townSteps.length) && !S.lampField; }, null, { timeout: 300000 });
   const a = await page.evaluate(async () => {
     const k = window.__kickline, S = k.scene, N = await import('./src/nightlight.js'), R = await import('./src/rain.js'), L = N.lampLight(), f = L.tex.image, px = (x, z) => { const i = Math.round((x + L.box.x) * L.box.y * f.width), j = Math.round((z + L.box.x) * L.box.y * f.height); return [...f.data.slice((j * f.width + i) * 4, (j * f.width + i) * 4 + 3)]; };

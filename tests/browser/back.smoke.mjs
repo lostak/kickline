@@ -30,6 +30,8 @@ try {
   const tool = async (id) => { if (!await page.evaluate((id) => document.getElementById(id).offsetWidth, id)) await page.tap('#tMore'); await page.tap('#' + id); };
   // the list: a card on it closes, then the app may go
   assert.equal(await back(), 'list'); await page.evaluate(() => document.getElementById('settings').classList.remove('hide')); assert.equal(await back(), 'modal'); assert.deepEqual(await cards(), []); assert.equal(await back(), 'list');
+  // another room of the first page: back to Play first
+  await page.tap('#homeTabs [data-tab=parks]'); assert.equal(await back(), 'tab'); assert.equal(await page.evaluate(() => document.getElementById('panel').dataset.tab), 'play'); assert.equal(await back(), 'list');
   await page.evaluate(() => { location.hash = '#harbor-plaza'; }); await page.reload(); await playing();
   // the sheet of tools
   await page.tap('#tMore'); assert.equal(await back(), 'sheet'); assert.equal(await page.evaluate(() => document.getElementById('tools').classList.contains('more')), false); assert.equal(await view(), 'play');

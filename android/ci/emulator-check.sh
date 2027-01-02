@@ -163,6 +163,17 @@ PY
 fi
 # the Circuit: its card on the menu, stop 1, the card after the run with a star on it
 if [ "$NAME" = tutorial-medium ]; then
+  # first the three rooms of the first page, each photographed
+  for room in play parks challenges; do
+    for i in $(seq 1 60); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -q "KLROOM $room" && break; sleep 2; done; timeout 20 adb exec-out screencap -p > "$S/$NAME-home-$room.png" || true
+  done
+  for i in $(seq 1 20); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLHOME \[.*\]' > /tmp/home.txt; [ -s /tmp/home.txt ] && break; sleep 2; done; cat /tmp/home.txt
+  python3 - /tmp/home.txt <<'PY' || { echo "FAIL: the first page"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+L = json.loads(T.split(' ', 1)[1]) if T else []
+sys.exit(0 if [d['id'] for d in L] == ['play', 'parks', 'challenges'] and all(d['imgs'] > 0 and d['ok'] == d['imgs'] and d['tabs'] >= 0 and d['top'] >= 0 and d['wide'] <= 1 for d in L) else 1)
+PY
   for i in $(seq 1 60); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLCIRCUIT {.*}' > /tmp/circuit.txt; [ -s /tmp/circuit.txt ] && break; sleep 3; done
   sleep 4; timeout 20 adb exec-out screencap -p > "$S/$NAME-circuit.png" || true
   cat /tmp/circuit.txt
