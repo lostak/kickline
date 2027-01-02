@@ -7,6 +7,7 @@ import { Locals, LC, Go, hangSpot, thingsToSkate, wears } from '../src/locals.js
 import { World, polyFeature, createWorld } from '../src/world.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { pointInPoly } from '../src/geo.js';
 import { GEAR, SELF } from '../src/progress.js';

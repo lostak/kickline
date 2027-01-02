@@ -10,6 +10,8 @@
 //     is painted from open data too (openmap.js).
 //   - it opens already skating, on a fun map (LANDING); the web game opens on the globe. CrazyGames:
 //     "Games should land new users in gameplay immediately."
+//   - no free text between players, only the set phrases (they can't be moderated here), and other players' names
+//     and words pass through src/wordfilter.js.
 //   - no Google or email sign-in (portals allow only their own login); progress goes in the portal's
 //     save (crazysdk.js mirrors our localStorage keys into it).
 // Open data that allows it stays: AWS Terrarium terrain, OpenFreeMap vector tiles (OSM, ODbL), USGS
@@ -48,7 +50,7 @@ export function portalSkaterName(username) {
 // Our saves that follow the player between devices through the portal's cloud save. Device-only
 // keys stay out: graphics settings, GPU crash notes, service worker and mesh switches, open menus.
 export const SAVE_PREFIXES = ['kickline.', 'kl-'];
-export const DEVICE_KEYS = new Set(['kickline.settings', 'kickline.sw', 'kickline.gpuLost', 'kickline.gpuLosses', 'kickline.gpu', 'kickline.mesh', 'kickline.openRegion']);
+export const DEVICE_KEYS = new Set(['kickline.settings', 'kickline.sw', 'kickline.gpuLost', 'kickline.gpuLosses', 'kickline.gpu', 'kickline.mesh', 'kickline.openRegion', 'kickline.owndeck']);
 export const isSaveKey = (k) => typeof k === 'string' && SAVE_PREFIXES.some((p) => k.startsWith(p)) && !DEVICE_KEYS.has(k);
 
 // Links we hand out (party, invite, park, profile). On the web: this page plus a #hash. On a portal the

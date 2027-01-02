@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { planWalls, buildingLook, streetSide, neighbours, FLAG, SET_BACK } from '../src/facade.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { unpackPlace } from '../src/baked.js';
 import { parkPlace } from '../src/geodata.js';

@@ -45,7 +45,8 @@ export class Sound {
       [this.grindG, this.grindF] = this.loop(2600, 'bandpass', 0, true, this.you);
       this.scrapeG = this.loop(900, 'bandpass', 0, false, this.you);       // powerslide: urethane scrubbing
       [this.carsG, this.carsF] = this.loop(180, 'lowpass', 0, true);      // traffic going by
-      [this.trainG, this.trainF] = this.loop(120, 'lowpass', 0, true);      // a train: lower than the cars, and much more of it
+      this.trainP = ctx.createStereoPanner ? ctx.createStereoPanner() : null; if (this.trainP) this.trainP.connect(this.master);
+      [this.trainG, this.trainF] = this.loop(120, 'lowpass', 0, true, this.trainP || this.master);      // a train: lower than the cars, and much more of it
       this.windG = this.loop(700, 'highpass', 0);         // rushing air on big airs
       this.rainG = this.loop(2100, 'highpass', 0);        // a steady hiss, however hard it rains
       this.waterG = this.loop(260, 'lowpass', 0);          // a river coming: low, and all of it at once
@@ -150,13 +151,15 @@ export class Sound {
   // traffic: how loud it is where you are (drive.js loudness), brighter the closer and faster it goes by
   cars(v) { this.set('cars', Math.min(0.3, v * 0.3)); const f = this.carsF; if (f && this.ctx) f.frequency.setTargetAtTime(150 + 420 * Math.min(1, v), this.ctx.currentTime, 0.12); }
   bell() { for (const t of [0, 0.13]) for (const [f, v] of [[2350, 0.05], [3720, 0.025]]) this.tone(f, 0.5, v, 'sine', t); }        // a bike's: two quick rings
-  // railsound.js RailEar: a train going by, its wheels on the joints, the bell of a crossing, its horn
-  train({ roll, knocks, bell, horn, gong }, tune = []) {
-    if (gong) for (const at of [0, 0.24]) for (const [q, v] of [[640, 1], [1610, 0.5], [2730, 0.22]]) this.tone(q, 0.7, gong * v, 'sine', at);      // (a tram's: ding ding)
+  // railsound.js RailEar: a train going by, its wheels on the joints, the bell of a crossing, its horn. spot(q): how q sounds from where you are, as soundscape.js heard() says it
+  // (left or right, and higher while it comes nearer), or null
+  train({ roll, knocks, bell, horn, gong, where = {} }, tune = [], spot = () => null) {
+    const at = (q) => (q && Number.isFinite(q.x) && spot(q)) || null, mid = at(where.roll); if (mid && this.trainP) this.trainP.pan.setTargetAtTime(mid.pan, this.ctx.currentTime, 0.15);
+    if (gong) this.from(at(where.gong), () => { for (const at of [0, 0.24]) for (const [q, v] of [[640, 1], [1610, 0.5], [2730, 0.22]]) this.tone(q, 0.7, gong * v, 'sine', at); });      // (a tram's: ding ding)
     this.set('train', Math.min(0.55, roll * 0.6)); const f = this.trainF; if (f && this.ctx) f.frequency.setTargetAtTime(90 + 360 * Math.min(1, roll), this.ctx.currentTime, 0.2);
-    for (const v of knocks) for (const t of [0, 0.11, 0.36, 0.47]) { this.burst(420, 'bandpass', 0.06, v, t); this.burst(130, 'lowpass', 0.09, v, t); }
-    if (bell) for (const [q, v] of [[1180, 1], [2410, 0.35]]) this.tone(q, 0.32, bell * v, 'sine');
-    if (horn) for (const [at, len] of tune) for (const q of [311, 370, 415, 494, 622]) this.tone(q, len, horn * 0.3, 'sawtooth', at);
+    if (knocks.length) this.from(at(where.knock), () => { for (const v of knocks) for (const t of [0, 0.11, 0.36, 0.47]) { this.burst(420, 'bandpass', 0.06, v, t); this.burst(130, 'lowpass', 0.09, v, t); } });
+    if (bell) this.from(at(where.bell), () => { for (const [q, v] of [[1180, 1], [2410, 0.35]]) this.tone(q, 0.32, bell * v, 'sine'); });
+    if (horn) { const h = at(where.horn), k = h ? h.pitch : 1; this.from(h, () => { for (const [at, len] of tune) for (const q of [311, 370, 415, 494, 622]) this.tone(q * k, len, horn * 0.3, 'sawtooth', at); }); }
   }
   horn() { for (const f of [415, 523]) this.tone(f, 0.42, 0.07, 'sawtooth'); }
   // the horn of a ship some way off (hz: its two notes): it swells, holds, and dies away over the water. near: 0..1

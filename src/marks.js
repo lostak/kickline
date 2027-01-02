@@ -52,7 +52,7 @@ export function markMesh(pool) {
 ${SNOW_HEAD}void main() {
   float slide = step(0.5, vM.z), t = (uNow - vM.x) / mix(${f(MARK.life.snow)}, ${f(MARK.life.slide)}, slide); if (t < 0.0 || t >= 1.0) discard;
   float left = min(1.0, (1.0 - t) / ${f(1 - MARK.full)}) * smoothstep(1.0, 0.55, abs(vM.y)) * smoothstep(60.0, 25.0, vFar);
-  float n = kSnowN(vW.xz * 0.55) * 0.55 + kSnowN(vW.xz * 2.3 + 9.0) * 0.3 + kSnowN(vW.xz * 9.0 + 4.0) * 0.15, white = smoothstep(n * 0.8, n * 0.8 + 0.16, uSnow.x * vM.w);
+  float n = kSnowAt(vW.xz, 0.01), white = smoothstep(n * 0.8, n * 0.8 + ${SNOW.edge.toFixed(3)}, uSnow.x * vM.w);
   float grain = 0.55 + 0.45 * kSnowN(vW.xz * 43.0);
   vec3 c = mix(mix(vec3(1.0), ${v3(MARK.snow)}, white * left), mix(vec3(1.0), mix(${v3(MARK.slide)}, ${v3(MARK.snow)}, white), left * mix(grain, 1.0, white)), slide);
   gl_FragColor = vec4(c, 1.0); }`,

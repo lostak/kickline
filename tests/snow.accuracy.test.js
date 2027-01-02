@@ -2,7 +2,7 @@
 // gone without a trace where there is none, and that it changes nothing about how you ride.
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { SNOW, SNOWY, snowOf, coverOfSnow, whiteAt, withSnow, keepsSnow, snowMesh } from '../src/snow.js';
+import { SNOW, SNOWY, SNOW_HEAD, snowOf, coverOfSnow, whiteAt, withSnow, keepsSnow, snowMesh } from '../src/snow.js';
 import { RAIN, rainOf, greyOf, wanted, Weather, fetchWeather } from '../src/rain.js';
 import { withLamps } from '../src/nightlight.js';
 
@@ -32,6 +32,15 @@ test('it comes, piles up while it falls, and melts slowly; a place that has some
 test('the weather service is asked for the depth, and once more without it if it will not have that', async () => {
   const asked = []; const q = await fetchWeather(59.91, 10.75, { get: async (u) => { asked.push(u); return { ok: true, json: async () => ({ current: { weather_code: 73, cloud_cover: 100, snow_depth: 0.12, temperature_2m: -4.5 } }) }; } }); assert.deepEqual(q, { code: 73, cloud: 100, depth: 0.12, temp: -4.5 }); assert.equal(asked.length, 1);
   const old = await fetchWeather(1, 2, { get: async (u) => (/snow_depth/.test(u) ? { ok: false } : { ok: true, json: async () => ({ current: { weather_code: 3, cloud_cover: 80 } }) }) }); assert.deepEqual(old, { code: 3, cloud: 80, depth: 0, temp: null });
+});
+
+test('the patches it lies in: as even as they were, not square, and with an edge that stands up a little', () => {
+  // the shader's own sum, run here
+  const line = /float kSnowAt\(vec2 p, float px\) \{ float fine = [^;]+; return (.+); \}/.exec(SNOW_HEAD)[1], parts = [...line.matchAll(/kSnowN\(mat2\(([-\d. ,]+)\) \* p \* ([\d.]+)(?: \+ ([\d.]+))?\) \* ([\d.]+)/g)].map((m) => ({ m: m[1].split(',').map(Number), k: +m[2], o: +(m[3] || 0), w: +m[4] })); assert.equal(parts.length, 3); assert.ok(Math.abs(parts.reduce((n, q) => n + q.w, 0) - 1) < 1e-9);
+  for (const { m: [a, b, c, d] } of parts) { assert.ok(Math.abs(a * a + b * b - 1) < 0.01 && Math.abs(a * c + b * d) < 0.01, 'turned, not bent'); } const way = parts.map((q) => ((Math.atan2(q.m[1], q.m[0]) * 180) / Math.PI + 360) % 90); for (let i = 0; i < 3; i++) for (let j = 0; j < i; j++) { const d = Math.abs(way[i] - way[j]); assert.ok(Math.min(d, 90 - d) > 12, `each on a grid turned another way: ${way}`); }
+  const H = (x, y) => { const v = Math.sin((((x % 289) + 289) % 289) * 12.9898 + (((y % 289) + 289) % 289) * 78.233) * 43758.5453; return v - Math.floor(v); }, N = (x, y) => { const i = Math.floor(x), j = Math.floor(y); let u = x - i, v = y - j; u *= u * (3 - 2 * u); v *= v * (3 - 2 * v); return (H(i, j) * (1 - u) + H(i + 1, j) * u) * (1 - v) + (H(i, j + 1) * (1 - u) + H(i + 1, j + 1) * u) * v; }, at = (x, z) => parts.reduce((n, { m: [a, b, c, d], k, o, w }) => n + N((a * x + c * z) * k + o, (b * x + d * z) * k + o) * w, 0);
+  let sum = 0, lo = 1, hi = 0; for (let i = 0; i < 4000; i++) { const v = at((i % 63) * 1.7 - 50, Math.floor(i / 63) * 1.9 - 50); sum += v; lo = Math.min(lo, v); hi = Math.max(hi, v); } assert.ok(Math.abs(sum / 4000 - 0.5) < 0.04 && lo > 0 && lo < 0.25 && hi < 1 && hi > 0.75, `${sum / 4000} ${lo} ${hi}`);
+  assert.ok(SNOW.edge < 0.16 && SNOW.deep > 0.01 && SNOW.deep < 0.06); assert.match(readFileSync(new URL('../src/marks.js', import.meta.url), 'utf8'), /kSnowAt\(vW\.xz/, 'the marks you leave in it are where it is');
 });
 
 test('it lies on what faces the sky and on nothing else; the park is swept, a lawn is not', () => {

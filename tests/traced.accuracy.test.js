@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { capOf } from '../src/soup.js';
 import { PLACES } from '../src/tracings.js';
 import { smooth, pairs, tracedAt, buildTraced, paintOf, roomRound, RISE, ROUND } from '../src/traced.js';
 import { featureBox, featureHeight, polySdf, poolSdf, rim, rimSide, World } from '../src/world.js';
@@ -133,4 +134,13 @@ test('every pool has its deck all round, inside the park, also where the line on
     const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${P.id}.json`, import.meta.url)))), was = ringOf(d.park).map((p) => L.frame.toLocal(p.lat, p.lon)), more = polyArea(R) - polyArea(was); assert.ok(more > -0.5 && more < 60, `${P.id}: ${more} m2 more`); if (more > 1) grew++;
   }
   assert.ok(grew >= 5 && grew <= 12, String(grew)); const sq = [{ x: 0, z: 0 }, { x: 20, z: 0 }, { x: 20, z: 20 }, { x: 0, z: 20 }]; assert.equal(roomRound(sq, { parts: [{ pool: '8,8 12,8 12,12 8,12' }], put: (x, z) => ({ x, z }) }).length, 4);
+});
+test('what is drawn of a deck is the deck: no slab across a bay of its outline, over a bank you ride', () => {
+  const area = (P) => P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p.x * q.z - q.x * p.z; }, 0) / 2; let bent = 0;
+  for (const T of PLACES) for (const s of buildTraced(T).solids) {
+    const P = s.pts, want = Math.abs(area(P)), tris = capOf(P), got = tris.reduce((n, t) => n + Math.abs(area(t.map((i) => P[i]))), 0); assert.ok(Math.abs(got - want) < 0.002 * want + 1e-6, `${T.id} ${s.kind}: ${got.toFixed(1)} m² drawn of ${want.toFixed(1)}`);
+    const fan = P.slice(2).reduce((n, _, i) => n + Math.abs(area([P[0], P[i + 1], P[i + 2]])), 0); if (fan > want * 1.02) bent++;
+  }
+  assert.ok(bent >= 6, `${bent} decks bend in`);
+  assert.deepEqual(capOf([{ x: 0, z: 0 }, { x: 2, z: 0 }, { x: 2, z: 1 }, { x: 0, z: 1 }]), [[0, 1, 2], [0, 2, 3]], 'a plain ledge is two triangles');
 });

@@ -15,6 +15,7 @@ import { createCity } from '../src/citystreets.js';
 import { createSkater, step, emptyInput, HEAD_ROOM } from '../src/physics.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 
 const place = (id) => {

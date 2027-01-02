@@ -12,8 +12,8 @@ export const worthOf = (t) => Math.sqrt(t.value) * (1 + 0.12 * Math.min(6, new S
 export class Takes {
   constructor() { this.list = []; this.n = 0; this.due = null; }
   clear() { this.list.length = 0; this.due = null; }
-  /** Where you are: another park begins with none */
-  at(place) { this.due = null; if (place !== this.here) { this.here = place; this.clear(); } }
+  /** Where you are: another park begins with none (album.js brings those of other visits). True if it is another one */
+  at(place) { this.due = null; if (place === this.here) return false; this.here = place; this.clear(); return true; }
   /** A line was banked at t: { value, names, first: when its first trick was called }. It is kept once you have rolled away (tick) */
   bank(t, line) { if (!(line.value >= PART.worth) || !line.names.length) return; this.due = { t, ...line }; }
   /** now; frames(): the tape, street(a, b): who else was there then, sheet: the calls. True once a line has been kept */

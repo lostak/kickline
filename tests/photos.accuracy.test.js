@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spotsFor, keepPhoto, prune, BAKE_HALF, BAKE_MPP, MAX_MPP } from '../scripts/photos.mjs';
 import { FEATURED } from '../src/featured.js';
+import '../src/tracings.js';
 import { RADIUS } from '../src/place.js';
 import { covers } from '../src/bakedphoto.js';
 import { makeFrame, mercX, mercY } from '../src/geo.js';

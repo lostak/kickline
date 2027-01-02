@@ -3,6 +3,7 @@ import { test } from 'node:test'; import assert from 'node:assert/strict'; impor
 import { painted, styleOf, styles, counted, numberOn, NUMBER } from '../src/housenumbers.js';
 import { places, SHEET } from '../src/numberview.js';
 import { planWalls, buildingLook, FLAG, ROWS, STOOP_H, opening } from '../src/facade.js';
+import '../src/tracings.js';
 import { BUILT } from '../src/region.js'; import { unpackPlace } from '../src/baked.js'; import { ringOf } from '../src/geodata.js'; import { assembleLevel } from '../src/place.js';
 
 test('what is painted of a number', () => {

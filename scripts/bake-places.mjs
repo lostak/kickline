@@ -10,6 +10,7 @@ import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { FEATURED, snapFeatured } from '../src/featured.js';
 import { parkQuery, aroundQuery, pickPark, parkPlace } from '../src/geodata.js';
 import { packPlace, unpackPlace, bakeQueue, quadrantQueries, mergeAround, mended, within } from '../src/baked.js';
+import '../src/tracings.js';
 import { RADIUS } from '../src/place.js';
 import { roomFor } from '../src/footprints.js';
 import { moreHouses, isMore } from '../src/morehouses.js';

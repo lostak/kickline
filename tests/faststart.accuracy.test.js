@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spare, PATIENCE, PAUSE } from '../src/spare.js';
+import '../src/tracings.js';
 import { layOf, assembleLevel, loadPlace } from '../src/place.js';
 import { prefetch, takeTile, loadTerrain, terrainTilesNear } from '../src/geodata.js';
 import { makeFrame } from '../src/geo.js';

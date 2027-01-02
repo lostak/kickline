@@ -10,6 +10,7 @@ import { KINDS } from '../src/trains.js';
 import { BED_H, RAIL_H } from '../src/rails.js';
 import { SIDEWALK_W } from '../src/streets.js';
 import { Scene3D } from '../src/render.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { ChaseCam, CEIL_GAP } from '../src/camera.js';
 import { makeFrame, pointInPoly } from '../src/geo.js';

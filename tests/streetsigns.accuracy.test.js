@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { createCity } from '../src/citystreets.js';
 import { CITY_SIGNS, STREETS } from '../src/citynames.js';

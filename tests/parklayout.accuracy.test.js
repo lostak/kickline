@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPark, orientedBox, wayShape } from '../src/parkgen.js';
 import { World, turned, wedge, featureHeight, polySdf } from '../src/world.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { makeFrame } from '../src/geo.js';
 

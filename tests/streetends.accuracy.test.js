@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
 import { pointInPoly } from '../src/geo.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { CURB_H, RAMP_LIP } from '../src/streets.js';
 

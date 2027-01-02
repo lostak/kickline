@@ -6,6 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 export const SNOW = {
   thin: 0.004, whole: 0.045,                    // m of it: less than this is none, this much covers everything
   first: 0.45, settle: 150, melt: 420,          // how much there is at least while it falls; s until falling snow has covered everything, and until it is gone
+  edge: 0.1, deep: 0.03, wet: 0.24,             // how sharply it ends (share of the noise); m it stands up at its edge; how much darker the ground is where it has just melted
   white: [0.80, 0.84, 0.90],                    // (as light: fresh snow sends back nine tenths, a picture of it less, or a sunny lawn is a blank page)
   flakes: { low: 260, medium: 800, high: 1700 }, box: 22, fall: 1.15,       // drawn, in a box this wide around you (m), at this speed (m/s)
   // how much of it stays on things: everything else has all of it
@@ -16,13 +17,15 @@ export const snowOf = (code) => ({ 71: 0.4, 73: 0.7, 75: 1, 77: 0.35, 85: 0.55, 
 /** How much of the ground is white where so many meters of it lie */
 export const coverOfSnow = (depth) => { const t = Math.max(0, Math.min(1, ((Number(depth) || 0) - SNOW.thin) / (SNOW.whole - SNOW.thin))); return Math.sqrt(t); };
 /** The share of a surface that is white, in numbers as in the shader. lie: how much there is, 0..1; keeps: how much of it stays there (SNOW.on); up: how far it faces the sky, -1..1; n: the noise, 0..1 */
-export function whiteAt(lie, keeps, up, n) { const st = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); }; return st(n * 0.8, n * 0.8 + 0.16, lie * keeps) * st(0.42, 0.72, up + (n - 0.5) * 0.3); }
+export function whiteAt(lie, keeps, up, n) { const st = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); }; return st(n * 0.8, n * 0.8 + SNOW.edge, lie * keeps) * st(0.42, 0.72, up + (n - 0.5) * 0.3); }
 
 export const SNOWY = { value: new THREE.Vector3(0, 0, 0) };      // how much lies, how hard it falls, time (s)
 const f = (v) => v.toFixed(3);
 export const SNOW_HEAD = `uniform vec3 uSnow; uniform float uSnowOn; float kWhite = 0.0;
 float kSnowH(vec2 i) { return fract(sin(dot(mod(i, 289.0), vec2(12.9898, 78.233))) * 43758.5453); }
 float kSnowN(vec2 p) { vec2 i = floor(p), q = p - i; q *= q * (3.0 - 2.0 * q); return mix(mix(kSnowH(i), kSnowH(i + vec2(1.0, 0.0)), q.x), mix(kSnowH(i + vec2(0.0, 1.0)), kSnowH(i + vec2(1.0, 1.0)), q.x), q.y); }
+// where it goes first and stays longest, 0..1: patches, each size of them turned another way (laid on one grid they came out square); px: a pixel here, m (the crumbs at an edge are only there to be seen from near by)
+float kSnowAt(vec2 p, float px) { float fine = 1.0 - smoothstep(0.008, 0.03, px); return kSnowN(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.55) * 0.55 + kSnowN(mat2(0.28, 0.96, -0.96, 0.28) * p * 2.3 + 9.0) * 0.29 + kSnowN(mat2(0.98, 0.199, -0.199, 0.98) * p * 8.0 + 4.0) * 0.16 + (fine > 0.0 ? (kSnowN(p * 34.0) - 0.5) * 0.07 * fine : 0.0); }
 `;
 // kind: 'road' (vRd: meters from its middle, vGut.x: half its width), 'ground' (kPoured, kPaved: what is concrete there, what is sidewalk), or anything else
 // (a tree without leaves: a little on every twig, whichever way the sheet they are on is turned)
@@ -30,7 +33,7 @@ const body = (kind, shaded, std) => kind === 'twigs' ? `if (uSnow.x > 0.0) diffu
 ` : `if (uSnow.x > 0.0 && uSnowOn > 0.0) {
   vec3 kSw = cameraPosition - vViewPosition * mat3(viewMatrix); float kSu = (normal * mat3(viewMatrix)).y;
   if (kSu > 0.25) {
-    float kSn = kSnowN(kSw.xz * 0.55) * 0.55 + kSnowN(kSw.xz * 2.3 + 9.0) * 0.3 + kSnowN(kSw.xz * 9.0 + 4.0) * 0.15, kKeep = uSnowOn;
+    float kSp = length(vViewPosition) * 0.0016, kSn = kSnowAt(kSw.xz, kSp), kKeep = uSnowOn;
     ${kind === 'road' ? `{ float hw = mod(vGut.x, 100.0), lat = abs(vRd.x), bank = smoothstep(0.95, 0.35, hw - lat + (kSn - 0.5) * 0.7); kKeep = mix(kKeep * mix(0.75, 0.2, smoothstep(0.75, 0.3, abs(lat - 1.6))), 1.0, hw > 1.0 ? bank : 0.0); }` : ''}
     ${kind === 'walk' ? 'kKeep = mix(kKeep, 1.0, kLawn);' : ''}
     ${kind === 'ground' ? `kKeep *= mix(mix(1.0, ${f(SNOW.on.walk)}, kPaved), ${f(SNOW.on.swept)}, kPoured);` : ''}
@@ -38,9 +41,13 @@ const body = (kind, shaded, std) => kind === 'twigs' ? `if (uSnow.x > 0.0) diffu
     #ifdef K_WATER
       kKeep *= 1.0 - kW;
     #endif
-    float kWh = kWhite = smoothstep(kSn * 0.8, kSn * 0.8 + 0.16, uSnow.x * kKeep) * smoothstep(0.42, 0.72, kSu + (kSn - 0.5) * 0.3);
+    float kSl = uSnow.x * kKeep, kSf = smoothstep(0.42, 0.72, kSu + (kSn - 0.5) * 0.3), kWh = kWhite = smoothstep(kSn * 0.8, kSn * 0.8 + ${f(SNOW.edge)}, kSl) * kSf;
+    // what it has melted off is wet, darkest right beside it
+    diffuseColor.rgb *= 1.0 - ${f(SNOW.wet)} * smoothstep(kSn * 0.8 - 0.2, kSn * 0.8, kSl) * kSf * step(0.001, kSl) * (1.0 - kWh);
     vec3 kSc = vec3(${SNOW.white.map(f).join(', ')}) * (0.9 + 0.14 * kSn);
-    diffuseColor.rgb = mix(diffuseColor.rgb, kSc, kWh);${std ? ' roughnessFactor = mix(roughnessFactor, 0.92, kWh); metalnessFactor *= 1.0 - kWh;' : ''}
+    diffuseColor.rgb = mix(diffuseColor.rgb, kSc, kWh);
+    // it lies some way up: its edge is a small slope, lit on the side of the light
+    float kSk = 1.0 - smoothstep(0.012, 0.05, kSp); if (kSk > 0.0) { vec3 kX = dFdx(-vViewPosition), kY = dFdy(-vViewPosition), kA = cross(kY, normal), kB = cross(normal, kX); float kD = dot(kX, kA), kH = (kWh + (kSn - 0.5) * 0.25 * kWh) * ${f(SNOW.deep)} * kSk; if (abs(kD) > 1e-9) normal = normalize(abs(kD) * normal - clamp(sign(kD) * (dFdx(kH) * kA + dFdy(kH) * kB), -2.0 * abs(kD), 2.0 * abs(kD))); }${std ? ' roughnessFactor = mix(roughnessFactor, 0.92, kWh); metalnessFactor *= 1.0 - kWh;' : ''}
   }
 }
 `;

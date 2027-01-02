@@ -9,6 +9,7 @@ import { CLEAR, PeopleView, personGeometry, kindOf, ELBOW, HEAD } from '../src/p
 import { roadNet, Traffic, drivesLeft, hitCar } from '../src/drive.js';
 import { signalPhase, SIGNAL_CYCLE } from '../src/streetscape.js';
 import { makeBlocker } from '../src/canopy.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';

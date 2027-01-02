@@ -8,6 +8,7 @@ import { buildStreets } from '../src/streets.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
 import { makeFrame, pointInPoly } from '../src/geo.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 
 const cut = (x0, x1, kind = 'ramp') => ({ kind, pts: [{ x: x0, z: 4 }, { x: x1, z: 4 }, { x: x1, z: 6.2 }, { x: x0, z: 6.2 }], curb: { x: x0, z: 4, dx: 1, dz: 0, nx: 0, nz: 1 } });

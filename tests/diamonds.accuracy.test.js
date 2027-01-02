@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { diamondIn, diamondsOf, dirtOf, infieldOf, chalkOf, standsOf, onDiamond, KINDS, BALL } from '../src/diamonds.js';
 import { pointInPoly } from '../src/geo.js';
 import { KIT } from '../src/dressing.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { unpackPlace } from '../src/baked.js';
 import { parkPlace } from '../src/geodata.js';

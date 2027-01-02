@@ -15,7 +15,8 @@ import { shareOrCopy, shareLabel, canShare } from './share.js';
 import { Spectator, riderOf, wantsRide, pickRider, isTap, popAt, edgeSpot, farText } from './spectate.js';
 import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
 import { Tutorial } from './tutorial.js';
-import { Progress, levelFor, mergeProgress } from './progress.js';
+import { Progress, GEAR, levelFor, mergeProgress } from './progress.js';
+import { ownDeck, likest } from './owndeck.js';
 import { createWorld, buildSpots } from './world.js';
 import { MADE, madePlace } from './made.js';
 import { createCity } from './citystreets.js';
@@ -39,7 +40,7 @@ import { lightFor, pickLight } from './maplight.js';
 import { everyDaily } from './everyday.js';
 import { tourAt as tourJump, stopOf, standing as tourStanding } from './tour.js';
 import { tourCard, passHTML, stampSlip } from './tourui.js';
-import { GAPS, CITY_GAPS, cleared as gapsOver, gapAt, standing as gapStanding } from './gaps.js';
+import { GAPS, GAP_MAPS, CITY_GAPS, cleared as gapsOver, gapAt, standing as gapStanding } from './gaps.js';
 import { gapCard, gapList, gapSays, gapsOnMap } from './gapui.js';
 import { Overtime, standing as overStanding, nameOf as overName, MAPS as OVER_MAPS, clockText, CAP } from './overtime.js';
 import { overCard, overList, overResult, clockFace, runLines, runMini } from './overtimeui.js';
@@ -85,12 +86,15 @@ import { HEIGHTS } from './hills.js';
 import { seaside } from './clothes.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
 import { setNetPolicy, attributionHTML, loadLand } from './geodata.js';
-import { packed } from './packlist.js';
+import { PARKS as PACKED, packed } from './packlist.js';
+import { hasPic, picURL } from './pics.js';
 import { RAIN, wanted, fetchWeather } from './rain.js';
 import { Lineup } from './lineup.js';
 import { portalName, policyFor, setLinkMaker, linkFor, inviteHash, portalSkaterName } from './portal.js';
 import { photoCredit } from './bakedphoto.js';
 import { CrazySDK } from './crazysdk.js';
+import { filterWords } from './wordfilter.js';
+import { chatRule } from './net/session.js';
 import { route, submitFor, isEditing } from './keys.js';
 import { keepTaps } from './taps.js';
 import { landing, facing } from './teleport.js';
@@ -109,7 +113,7 @@ import { CallSheet, clipSounds } from './clip.js';
 import { parkRank, weekText } from './rank.js';
 import { LineQueue, waitingText } from './linequeue.js';
 import { updateView, readUpdate } from './appupdate.js';
-import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName, shyGPU, shyStart } from './appmode.js';
+import { isApp, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName, shyGPU, shyStart } from './appmode.js';
 import { regain } from './regain.js';
 import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor, wholeName } from './profilepage.js';
 import { CARD, CardTurns } from './cardturns.js';
@@ -117,7 +121,7 @@ import { CARD, CardTurns } from './cardturns.js';
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('kickline.' + k); return v ? { ...d, ...JSON.parse(v) } : d; } catch { return d; } },
+  get(k, d) { try { const v = localStorage.getItem('kickline.' + k); if (!v) return d; const q = JSON.parse(v); return q === null || typeof q === 'object' ? { ...d, ...q } : q; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('kickline.' + k, JSON.stringify(v)); } catch { /* storage off */ } },
 };
 
@@ -128,7 +132,7 @@ const NET = setNetPolicy(policyFor(PORTAL));
 const cg = new CrazySDK();
 let adMute = false;                                  // a portal ad is playing: sound off
 if (PORTAL) {
-  document.body.classList.add('portal');
+  document.body.classList.add('portal'); filterWords(true);
   await cg.init();
   try { cg.mirror(localStorage); } catch { /* storage off */ }   // the portal's cloud save first, before any save is read
   setLinkMaker((h) => cg.inviteLinkSync({ kl: h }));
@@ -149,13 +153,13 @@ const SHY = !APP && coarse && shyGPU((() => {
 const keptGL = APP || SHY ? keepPrograms() : null;     // Pixel 10 GPU driver workaround (appmode.keepPrograms)
 if (APP) window.__klKept = keptGL;
 // the app's menu shows its version and the last graphics reset, if any (so a crash report is one glance)
+let appFoot = '';
 function appInfo() {
   if (!APP) return;
   let v = ''; try { v = window.KicklineApp ? 'Version ' + window.KicklineApp.version() : ''; } catch { /* no bridge */ }
   let lost = null; try { lost = JSON.parse(localStorage.getItem('kickline.gpuLost') || 'null'); } catch { /* none */ }
   const when = lost ? new Date(lost.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-  const el = document.querySelector('#brand .app');
-  if (el) el.innerHTML = 'Offline. Pick a park or a fun map and drop in, no signal needed.' + (v || lost ? `<br><small style="opacity:.7">${v}${lost ? ` · graphics reset ${when}, now on ${lost.to}` : ''}</small>` : '');
+  appFoot = `Offline: every place here works with no signal.${v ? ` ${v}.` : ''}${lost ? ` Graphics reset ${when}, now on ${lost.to}.` : ''}`;
   drawUpdate();
 }
 // home screen: "Check for updates" / "Install x" (appupdate.js); polls the app while something runs
@@ -196,6 +200,7 @@ if (APP) {
   document.body.classList.add('appmode'); document.title = 'Kickline Offline';
   $('tMap').firstChild.textContent = 'Menu'; $('tMap').title = 'Back to the spot list';
   const skip = document.querySelector('#welcome [data-close]'); if (skip) skip.textContent = 'Skip, show me the parks';
+  $('wWhat').textContent = `${PACKED.length} real skateparks as they are, a city, whole towns and a story, all without a signal.`;
 }
 const settings = store.get('settings', { units: unitsOf(navigator.language), quality: 'high', steer: 1, fov: 72, beacons: true, sound: true });
 UNITS.feet = settings.units === 'mph';
@@ -248,7 +253,9 @@ let tut = null;               // first-time tutorial (tutorial.js) while it runs
 // story mode (src/story/): the app only, so the web page never loads it; its gear joins the Locker first
 const storyMod = APP ? await import('./story/game.js') : null;
 if (storyMod) storyMod.registerGear();
+const home = APP ? new (await import('./home.js')).Home(document) : null;      // (the app's first page: home.js)
 const prog = new Progress(store.get('progress', null));   // XP, achievements, gear (progress.js)
+const DECKS = Object.fromEntries(GEAR.filter((g) => g.slot === 'deck' && g.unlock.level && g.id !== 'deck-own').map((g) => [g.id, g.color])), ownColor = () => { prog.ownBase = ownDeck().design ? ownDeck().design.base : ''; }; ownColor();
 const stats = store.get('stats', { best: {}, lines: {}, daily: {}, visited: {} });
 stats.visited = stats.visited || {};
 $('loadbar').style.width = '35%';
@@ -422,7 +429,7 @@ function bingoTick() {
 }
 crew.onKept = (sec) => { const best = sec > (prog.stat('keptAlive') || 0); prog.best('keptAlive', sec); saveProgress(); return best; };
 crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
-crew.lookIds = () => Object.values(prog.look()).map((g) => g.id).join(',');
+crew.lookIds = () => Object.values(prog.look()).map((g) => (g.id === 'deck-own' ? likest(g.color, DECKS) : g.id)).join(',');      // (your own deck stays on this device: others see one of a color like it)
 // a trick landed right next to somebody landing theirs: it goes into your line, if you are still on your board
 crew.onDoubles = (h) => {
   prog.add('doubles'); if (!s || s.bail) return;
@@ -452,11 +459,11 @@ if (PORTAL) {
   sound.wake = (v) => wake(v && !quiet()); sound.enabled = (v) => en(v && !quiet());
   cg.onSettings(() => {
     sound.enabled(settings.sound);
-    if (crew.portal) { crew.portal.chatOff = cg.disableChat; const bar = $('reactBar'); if (bar) delete bar.dataset.bound; crew.renderReactBar(); }
+    chatRule.off = cg.disableChat; if (crew.portal) { crew.portal.chatOff = cg.disableChat; const bar = $('reactBar'); if (bar) delete bar.dataset.bound; crew.renderReactBar(); }
   });
   // featured parks (baked map data) and Kickline City are all a portal build can load
   crew.spotOk = (key) => !!key && (key.startsWith('city:') || !!featured(key));
-  crew.portal = { user: null, chatOff: cg.disableChat };
+  crew.portal = { user: null, chatOff: cg.disableChat }; chatRule.set = true; chatRule.off = cg.disableChat;
   const named = () => cg.username().then(async (u) => {
     const n = portalSkaterName(u), b = await crew.ready;
     crew.portal.user = n;
@@ -611,8 +618,9 @@ function openTick(dt) {
 // Judged runs, with the party: the same judges, one run after another until the round's clock is out
 let judged = null;
 function judgedTick(dt) {
-  const p = crew.party, on = p && p.round && p.round.mode === 'judged' && !p.round.ended ? p.roundState() : null; if (!on || !(on.phase === 'live' || (on.phase === 'scoring' && judged && judged.id === on.id))) { judged = null; crew.runSays = ''; return; }
-  if (!judged || judged.id !== on.id) judged = new Runs(on.id); const out = judged.beat(on, dt, combo.tricks.length > 0 || !s.grounded || !!s.grind || !!s.lip || !!s.manual); crew.runSays = judged.says; if (!out) return;
+  const p = crew.party, on = p && p.round && p.round.mode === 'judged' ? p.roundState() : null, mine = on && judged && judged.id === on.id;
+  if (!on || !(on.phase === 'live' || (mine && (on.phase === 'scoring' || judged.run)))) { judged = null; crew.runSays = ''; return; }      // (no frame while the last run was counted: the judges say it now; the others have it as it stood, party.js hold)
+  if (!mine) judged = new Runs(on.id); const out = on.phase === 'over' ? judged.close() : judged.beat(on, dt, combo.tricks.length > 0 || !s.grounded || !!s.grind || !!s.lip || !!s.manual); crew.runSays = judged.says; if (!out) { if (judged.run) crew.hold(judged.run.score); return; }
   crew.note('judged', out.score); sound.count(true); wowed(out.score * 30, true); crew.toast(`Run ${out.n}: ${out.score.toFixed(1)}${out.best ? ', your best yet' : ''}. ${out.say}`, out.best ? 'good' : '', 4200);
 }
 function openHUD() {
@@ -664,6 +672,7 @@ function endDuel() {
   if (D.won && !had) cg.happytime();
   open('result'); portalBreak();
 }
+const APP_CREDIT = 'Laid out from the real ones. Map data © OpenStreetMap contributors (ODbL), Overture Maps, tiles OpenFreeMap. Terrain: Mapzen/AWS.';
 function renderPanel() {
   appInfo();
   crew.renderCard();
@@ -693,19 +702,17 @@ function renderPanel() {
   const cityList = [...MADE, ...buildSpots()];
   const cityBtn = (c) => {
     const best = stats.best[c.id];
-    return `<button class="spot" data-city="${esc(c.id)}"><h3>${esc(c.name)}</h3><span class="q q-generated">${esc(c.kind)}</span><p>${esc(blurbFor(c.blurb, CTL))}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
+    return `<button class="spot${PORTAL ? '' : ' thumb'}" data-city="${esc(c.id)}">${PORTAL ? '' : `<img src="${picURL(c.id)}" alt="" loading="lazy" decoding="async">`}<h3>${esc(c.name)}</h3><span class="q q-generated">${esc(c.kind)}</span><p>${esc(blurbFor(c.blurb, CTL))}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
   };
-  if (APP) {
-    // the offline app: a few normal parks, then the fun maps (mega ramps, superpipe, rooftops...)
-    const gr = offlineGroups(cityList), real = FEATURED.filter((f) => packed(f.id));
-    const day = [$('dailyCard'), $('overCard'), $('rivalCard'), $('gapCard'), $('tourCard'), $('openCard'), $('circuitCard')]; $('specialList').before(...day);      // (the story first: these go under its card)
-    $('specialList').innerHTML = `<div id="stMenu"></div><div id="saver" class="appupd hide"></div><div class="sec">Skateparks</div><div class="cts">${gr.parks.map(cityBtn).join('')}</div><div class="sec">Real parks</div><div class="cts">${real.map(realBtn).join('')}</div><p style="margin:0;font-size:11.5px;opacity:.65">Laid out from the real ones. Map data © OpenStreetMap contributors (ODbL), Overture Maps, tiles OpenFreeMap. Terrain: Mapzen/AWS.</p><div class="sec">Fun maps</div><div class="cts">${gr.fun.map(cityBtn).join('')}</div>`;
-    $('saver').after(...day);
+  if (home) {
+    const c = stopAt(circuitNow().next), r = rivalAt(rivalsNow().next), o = overNow(), G = gapsNow();
+    home.draw({ real: FEATURED.filter((f) => packed(f.id)), city: cityList, best: stats.best, been: prog.d.parks, stamp: tourNow().day, last: store.get('last', ''), day: Math.floor(Date.now() / 86400000), text: (b) => blurbFor(b, CTL), credit: APP_CREDIT, foot: appFoot,
+      next: { dailyCard: daily.spotId, circuitCard: c && c.spotId, rivalCard: r && r.map, tourCard: (tourNow().next || {}).id, overCard: o.next || o.where, openCard: openNow().next, gapCard: GAP_MAPS.find((m) => G.at(m).length < GAPS[m].length) } });
   } else $('specialList').innerHTML = `<div class="cts">${cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('')}</div>`;
   storyCard(); drawSaver(); builtList();
   document.querySelectorAll('[data-city]').forEach((b) => { b.onclick = () => { g.hunt = null; openCity(b.dataset.city); }; });
   document.querySelectorAll('details.reg').forEach((d) => d.addEventListener('toggle', () => { if (d.open) store.set('openRegion', d.dataset.r); }));
-  document.querySelectorAll('.spot[data-id]').forEach((b) => {
+  document.querySelectorAll('.spot[data-id], .hero[data-id]').forEach((b) => {
     b.onclick = () => { g.hunt = null; return (b.dataset.id === 'city' ? openCity() : globe.ok ? globe.showPark({ ...featured(b.dataset.id), featured: true }) : skatePlace(trip(featured(b.dataset.id)), 'free')); };
   });
 }
@@ -771,12 +778,14 @@ $('search').addEventListener('submit', (e) => {
 // ---------------- loading real places ----------------
 // A featured park, pointed at its OpenStreetMap park once the index has snapped it.
 const trip = (f) => (f.osmId ? { ...f, id: f.osmId, osm: true, featuredId: f.id, featured: true } : { ...f, featuredId: f.id, featured: true });
+// what you are on your way to, in a picture (the portal build has none)
+function loadPic(id) { const has = !PORTAL && hasPic(id); $('loading').classList.toggle('pic', has); if (has) for (const i of $('loading').querySelectorAll('img')) i.src = picURL(id); }
 async function skatePlace(p, mode) {
   opened = { again: () => skatePlace(p, mode) };
   if (g.loadCtrl) g.loadCtrl.abort();
   const ctrl = new AbortController(); g.loadCtrl = ctrl;
   globe.quiet();                                     // no fly-in drawing tiles behind the loading screen
-  $('loading').classList.remove('hide');
+  loadPic(p.featuredId || p.id); $('loading').classList.remove('hide');
   $('lTitle').textContent = p.name || 'Street spot';
   $('lStep').textContent = 'Starting';
   $('lBar').style.width = '5%';
@@ -891,7 +900,7 @@ async function openMade(town, mode) {
   const ctrl = new AbortController(), off = () => ctrl.signal.aborted, turn = (ms = 30) => new Promise((r) => setTimeout(r, ms)); g.loadCtrl = ctrl;
   globe.quiet();
   const say = (t, w) => { $('lStep').textContent = t; $('lBar').style.width = w + '%'; };
-  $('loading').classList.remove('hide'); $('lTitle').textContent = town.name; say('Laying out the streets…', 12);
+  loadPic(town.id); $('loading').classList.remove('hide'); $('lTitle').textContent = town.name; say('Laying out the streets…', 12);
   try {
     const build = await town.load(); await turn(); if (off()) return;
     const lite = coarse || tier(settings, 'ground') === 'low', lv = build({ far: lite ? 800 : undefined, canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }) });
@@ -921,7 +930,7 @@ function followParty(pl) {
 function startSpot(sp, mode) {
   saveBest();
   if (story && story.on) story.leave();
-  stopReplay(); replays.clear(); street.clear(); takes.at(level); liner.stop(); liner.tape.clear(); bestHere = 0; $('clipChip').classList.add('hide');
+  stopReplay(); replays.clear(); street.clear(); if (takes.at(level)) shelved = fromBefore(level); liner.stop(); liner.tape.clear(); bestHere = 0; $('clipChip').classList.add('hide');
   if (g.hunt && (mode !== 'free' || (g.hunt.tour ? byHand() || g.hunt.tour !== level.key || !tourHere() : g.hunt.map !== sp.id))) g.hunt = null; const hunt = g.hunt;
   if (hunt && hunt.tour) { const T = tourHere(); hunt.line = T.line(hunt.L.line); hunt.from = T.from(hunt.L.from); }
   if (hunt) sp = { ...sp, start: hunt.from };
@@ -943,7 +952,7 @@ function startSpot(sp, mode) {
   g.recap = { t0: performance.now(), xp: prog.xp, stars: prog.stat('stars'), name: sp.name || level.name };
   g.park = null;
   if (mode === 'free') {
-    const pk = level.key === 'city' ? 'city:' + sp.id : level.key;
+    const pk = level.key === 'city' ? 'city:' + sp.id : level.key; if (home) store.set('last', pk.replace(/^city:/, ''));
     const ch = parkGoals(pk, sp.target || 6000, level.key === 'city' ? sp.id : pk);
     const done = {}; for (const id of prog.starsAt(pk)) done[id] = true;
     g.park = { key: pk, ch, done };
@@ -1134,7 +1143,7 @@ function addTrick(t, opts) {
   if (!(opts && opts.ground)) { skated('land', t.name, opts); if (added && !opts?.once) crew.land(t.name, s.pos); }
   if (t.landing) landTag(t.landing);
   const fresh = prog.learn(t.name); if (taught(t.name, fresh)) { learnT = g.time; renderKeys(); } else learned(fresh);
-  runGoal({ kind: 'trick', name: t.name, spin: t.spin }); if (g.over && added) { const w = g.over.run.trick(t.name, added.points); if (w) overPop(w.secs, w.saved); } if (g.open && added) { g.open.run.trick(added, s.pos.x, s.pos.z); wowed(added.points); } if (added) judgedTick(0); if (judged && added) judged.trick(added, s.pos.x, s.pos.z);
+  runGoal({ kind: 'trick', name: t.name, spin: t.spin }); if (g.over && added) { const w = g.over.run.trick(t.name, added.points); if (w) overPop(w.secs, w.saved); } if (g.open && added) { g.open.run.trick(added, s.pos.x, s.pos.z); wowed(added.points); } if (added) judgedTick(0); if (judged && added) { judged.trick(added, s.pos.x, s.pos.z); if (judged.run) crew.hold(judged.run.score, true); }
   parkGoal({ kind: 'trick', name: t.name, spin: t.spin });
   if (story && story.on) story.trick(t);
   return added;
@@ -1300,6 +1309,14 @@ let padOn = false, padWas = null, padNow = null, padWait = false, padLook = 0, p
 let GPM = null, gpmAt = null, padMenu = null;                       // (fetched when there is one)
 const thePad = () => (navigator.getGamepads ? [...navigator.getGamepads()].find((p) => p && p.connected !== false && p.buttons.length > 9) : null);
 function usePad(p) { if (!!p === padOn) return; padOn = !!p; setPad(p ? GPM.namesOf(GPM.makeOf(p.id)) : null); CTL.touch = isTouch && !padOn; document.body.classList.toggle('pad', padOn); if (tut) tut.touch = CTL.touch; keysChanged(); }
+// The phone's own Back (MainActivity.java): one step out of what is open, as Escape does on a keyboard. In the middle of something that would be over, it asks for a second one. 'list': nothing is open, the app may go
+let backAt = -1e9; const atStake = () => !!crew.session || g.mode !== 'free';
+function stepBack() {
+  if (g.view !== 'play') { if (!anyModal()) return home && home.back() ? 'tab' : 'list'; padKey('Escape'); return 'modal'; }
+  if ($('tools').classList.contains('more') && !anyModal()) { toolSheet(false); return 'sheet'; }
+  if (!anyModal() && !g.replay && !maker.on && atStake()) { const now = performance.now(); if (now - backAt > 2500) { backAt = now; toast('Back again for the menu', '', 2000); return 'ask'; } }
+  backAt = -1e9; padKey('Escape'); return 'back';
+}
 function padKey(code) { for (const type of ['keydown', 'keyup']) document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code === 'Escape' ? code : '', bubbles: true, cancelable: true })); }
 for (const n of ['keydown', 'pointerdown']) addEventListener(n, (e) => { if (padOn && e.isTrusted && (n === 'keydown' || e.pointerType === 'touch')) usePad(null); }, true);
 function padTick(now, dt) {
@@ -1484,7 +1501,7 @@ function boatTick() {
 function trainTick() {
   const T = trainsHere(); if (!T) { if (ear) { ear = null; sound.train({ roll: 0, knocks: [], bell: 0, horn: 0 }); } return; }
   const t = trainClock(); ear = ear && ear.of === T ? ear : Object.assign(new RailEar(), { of: T });
-  sound.train(ear.step({ lines: T.lines, crossings: T.crossings, at: T.crossings.map((c) => gateAt(c, T.lines, t)), t, x: s.pos.x, z: s.pos.z, horns: T.horns }), HORN);
+  sound.train(ear.step({ lines: T.lines, crossings: T.crossings, at: T.crossings.map((c) => gateAt(c, T.lines, t)), t, x: s.pos.x, z: s.pos.z, horns: T.horns }), HORN, (q) => spotOf(0, 0, q));
   if (s.bail > 0 || g.view !== 'play' || tow) return; const h = hitCar(solidCars(T.lines, t, s.pos.x, s.pos.z), s.pos, s.pos.y, (c) => c.y - 0.3); if (h) runInto(h);
 }
 // Who watches a contest (crowd.js): along the edge of the park, and the judges at their table. They come with the contest and go with it
@@ -1505,7 +1522,7 @@ function wowed(points, line) { if (!fans) return; const k = fansMod.wow(points, 
 // The sound of a place (soundscape.js, soundstage.js): where each thing you hear is. A moment after you are in it, and some fifteen times a second
 let scape = null, scapeMod = null, scapeT = 0; const SUN = { day: 45, dusk: 1, golden: 6, night: -25 };
 function earNow() { const c = scene.camera, d = c.getWorldDirection(hearTick.dir || (hearTick.dir = c.position.clone())), l = Math.hypot(d.x, d.z) || 1; return { x: c.position.x, y: c.position.y, z: c.position.z, fx: d.x / l, fz: d.z / l, vx: s.vel.x, vz: s.vel.z, x0: s.pos.x, y0: s.pos.y, z0: s.pos.z }; }
-const spotOf = (x, z) => scapeMod && !scapeMod.then && scapeMod.heard(earNow(), { x, z }, 8, 500);
+const spotOf = (x, z, q = null) => scapeMod && !scapeMod.then && scapeMod.heard ? scapeMod.heard(earNow(), q || { x, z }, 8, 1000) : null;
 function hearTick(dt, riders) {
   const L = level; if (!L || !settings.sound || !sound.live() || g.view !== 'play') { scape = null; return; } if (g.sessionT < 1.5 && !scape) return;
   if (!scapeMod) { scapeMod = Promise.all([import('./soundscape.js'), import('./soundstage.js')]).then(([a, b]) => { scapeMod = { ...a, stage: new b.Stage(sound) }; }).catch(() => {}); return; } if (scapeMod.then || !scapeMod.stage) return;
@@ -1758,7 +1775,7 @@ function cycleCam() {
 // The last few seconds ride again from a filmer's spot, trick airs at half speed. Physics waits.
 function startReplay() {
   if (g.replay) return stopReplay();
-  const clip = replays.clip();
+  const clip = replays.clip() || (takes.ready && takes.list[0].frames);      // (nothing skated yet today: your best line from before, and from there your part)
   if (!clip) return toast('Nothing to replay yet: skate a line first');
   $('rPart').textContent = `Your part · ${takes.list.length > PART.lines ? PART.lines : takes.list.length} lines`; $('rPart').classList.toggle('hide', !takes.ready);
   g.replay = new Playback(clip); film.reset(); replayWas = null; videoReady();
@@ -1784,7 +1801,8 @@ function replayFrame(dt) {
   scene.followShadow(frame.pos);
   // the cars and the people, and what the signals showed, as they were then
   if (r.cut) replayWas = null;      // (a part: another line from here on)
-  const st = (r.scene ? r.scene.take.street : street).at(r.t); if (st) { scene.drawTraffic(st.cars, dt); scene.drawPeople(st.folk, st.balls); scene.ago = Date.now() - st.now; sound.cars(loudness(st.cars, frame.pos)); }
+  const T = r.scene ? r.scene.take.street : street, st = T ? T.at(r.t) : { now: Date.now(), cars: [], folk: [], balls: [] }; if (st) {      // (a line of another visit: nobody knows who was in the street)
+    scene.drawTraffic(st.cars, dt); scene.drawPeople(st.folk, st.balls); scene.ago = Date.now() - st.now; sound.cars(loudness(st.cars, frame.pos)); }
   const hv = r.held ? 0 : Math.hypot(frame.vel.x, frame.vel.z);
   sound.roll((frame.grounded && !frame.grind && !(frame.bail > 0)) || frame.wallride ? hv * r.rate : 0);
   sound.wind(!r.held && !frame.grounded && !frame.grind ? Math.hypot(frame.vel.x, frame.vel.y, frame.vel.z) * r.rate : 0);
@@ -1835,6 +1853,21 @@ async function editReplay() {
 // the edit came to its end, filmed or not: the editor stays open, back at the top
 function filmed() { if (clipper && clipper.on) { clipper.stop(true); document.body.classList.remove('filming'); $('rSave').textContent = 'Save video'; cutter().layout(); } cutter().ended(); }
 $('rEdit').onclick = editReplay;
+// ---- the lines of other visits to this park (album.js): off the shelf when you come, back on to it with every one that is kept
+let album = null, shelved = null, shelving = 0;
+const shelf = () => (album = album || import('./album.js').then((m) => ({ ...m, box: new m.Album() })).catch((e) => { album = null; throw e; }));
+async function fromBefore(L) {
+  if (!L || !L.key) return;
+  try {
+    const M = await shelf(), list = await M.box.get(L.key), w = L.world; if (takes.here !== L) return;
+    for (const p of list) { const t = M.openTake(p, CallSheet); if (M.stillThere(t.frames, (x, z, y) => w.height(x, z, false, y))) takes.add(t); }
+    if (list.length && takes.ready && !store.get('kept', 0) && !(story && story.on)) { store.set('kept', 1); toast('Your best lines from last time are still here. Replay cuts them into a video', 'good', 3600); }
+  } catch { /* none kept, then */ }
+}
+function shelve() {
+  const L = level, had = shelved; clearTimeout(shelving); if (!L || !L.key) return;
+  shelving = setTimeout(async () => { await had; if (takes.here !== L) return; const list = takes.list.slice(); try { const M = await shelf(); for (const t of list) t.kept = t.kept || M.packTake(t); M.box.put(L.key, list.map((t) => t.kept)); } catch { /* this visit only */ } }, 1200);
+}
 // ---- your part: the best lines here in one video, on the beat (part.js, partroom.js, fetched then)
 let room = null, roomAt = null;
 const cutter = () => (room && room.on ? room : studio && studio.on ? studio : null);      // which of the two is open
@@ -2137,8 +2170,15 @@ const theGarage = () => (garageAt = garageAt || import('./garage.js').then(({ Ga
   prog, coarse,
   onEquip: (id) => { if (!prog.equip(id)) return false; scene.setGear(prog.look()); saveProgress(); syncProgress(); return true; },
   onChange: () => { scene.setGear(prog.look()); saveProgress(); syncProgress(); },
+  design: openDeckRoom,
   who: () => { const b = crew.b, me = b && b.me ? b.me() : null, L = levelFor(prog.xp); return { name: me && !me.guest ? me.skater_name : '', level: L.level, title: titleFor(L.level) }; },
 }))).catch((e) => { garageAt = null; console.warn('locker', e); toast('The locker did not load. Check your connection and try again.'); return null; }));
+// the page where you make your own deck (deckroom.js), over the Locker
+let deckRoom = null, deckRoomAt = null, deckDone = null;
+async function openDeckRoom(done) {
+  deckDone = done; try { const m = await (deckRoomAt = deckRoomAt || import('./deckroom.js')); deckRoom = deckRoom || new m.DeckRoom({ name: () => { const b = crew.b, me = b && b.me ? b.me() : null; return me && !me.guest ? me.skater_name : ''; }, done: (made) => { ownColor(); scene.setGear(prog.look()); if (deckDone) deckDone(made); } }); deckRoom.open(); }
+  catch (e) { deckRoomAt = null; console.warn('deck', e); toast('That page did not load. Try again.'); }
+}
 async function openLocker(station) { closeAll(); const L = garage || await theGarage(); if (L) L.open(typeof station === 'string' ? station : 'skater'); }
 $('gProf').onclick = () => openProfile();
 $('mProf').onclick = () => openProfile();
@@ -2445,6 +2485,8 @@ function fromHash(e) {
   if (cw.spot(h) || madePlace(h)) return openCity(h);
 }
 addEventListener('hashchange', fromHash);
+/** From the app's icon (home.js quickList): go there, unless that is where you are skating */
+function goTo(h) { if (g.view === 'play' && (location.hash === '#' + h || (level && level.key === h))) return false; closeAll(); history.replaceState(null, '', '#' + h); fromHash(); return true; }
 
 // Dynamo wheels shine as you roll (dynamo.js): in the story's dark city, and after dark anywhere once they are on your board
 const spark = new Dynamo();
@@ -2506,6 +2548,7 @@ if (isTouch && settings.pads) padsRoom().then((r) => r && r.lay());
 for (const [id, from] of [['sPads', 'settings'], ['hPads', 'help']]) $(id).onclick = async () => { const r = await padsRoom(); if (!r) return toast('That did not load', 'bad'); if ($(from).classList.contains('hide')) return; closeAll(); r.back = from === 'settings'; r.open(); };
 function resize() { scene.resize(innerWidth, innerHeight); refit(); globe.resize(); }
 addEventListener('resize', resize);
+if (APP) addEventListener('resize', () => { const e = document.activeElement; if (e && /^(INPUT|TEXTAREA)$/.test(e.tagName)) setTimeout(() => e.scrollIntoView({ block: 'nearest' }), 60); });      // (the keyboard came up: the page is shorter now, MainActivity.java)
 resize();
 
 const DT = 1 / 120;
@@ -2596,7 +2639,7 @@ function frame(now) {
       const bp = held ? s : blendPose(prevPose, s, stepClock.alpha);
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
-      const snap = snapRide(view, g.time); replays.push(snap); if (takes.due && takes.tick(g.time, () => replays.f, (a, b) => street.cut(a, b), sheet) && takes.list.length === PART.least && !prog.d.parts) { prog.d.parts = 1; toast(`${PART.least} good lines kept. Replay cuts them into a video`, 'good', 3600); } if (!held) liner.ride(snap, combo.tricks.length); if (duel) duel.ride(snap);            // the last few seconds, for an instant replay (Z) and a line to skate behind
+      const snap = snapRide(view, g.time); replays.push(snap); if (takes.due && takes.tick(g.time, () => replays.f, (a, b) => street.cut(a, b), sheet)) { shelve(); if (takes.list.length === PART.least && !store.get('parts', 0)) { store.set('parts', 1); toast(`${PART.least} good lines kept. Replay cuts them into a video`, 'good', 3600); } } if (!held) liner.ride(snap, combo.tricks.length); if (duel) duel.ride(snap);            // the last few seconds, for an instant replay (Z) and a line to skate behind
       maker.ride(g.time, s, combo.tricks.length > 0); hillTick(); banked(combo.tick(dt, s.grounded && !s.grind && s.bail <= 0 && !bombing()));
       if (!maker.on) updateLine(dt); tourAt();
       g.sessionT += dt;
@@ -2679,4 +2722,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { addTrick, chase, get padOn() { return padOn; }, get keyRoom() { return keyRoom; }, theKeys, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { stepBack, goTo, get deckRoom() { return deckRoom; }, openDeckRoom, addTrick, chase, get padOn() { return padOn; }, get keyRoom() { return keyRoom; }, theKeys, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

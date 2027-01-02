@@ -14,7 +14,10 @@
 // `tags`: 'full': every wall of it is painted, 'none': a park that is kept clean (parkpaint.js)
 // `ramps`: what is on the map as a building and is one of its ramps.
 import { polyFeature, pool, polyPart, rim, turned, wedge } from './world.js';
-import { PLACES } from './tracings.js';
+
+// (the list is 60 KB and only a real park needs it: it is fetched on the way to one, place.js, and hands itself in here)
+let PLACES = [];
+export const handIn = (list) => { PLACES = list; };
 
 const nums = (s) => String(s).trim().split(/[\s,]+/).map(Number), rad = Math.PI / 180;
 export const pairs = (s) => { const n = nums(s), out = []; for (let i = 0; i + 1 < n.length; i += 2) out.push({ x: n[i], z: n[i + 1] }); return out; };

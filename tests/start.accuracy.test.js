@@ -6,6 +6,7 @@ import { findStart, goodStart, lookAhead, hasRoom, ROOM } from '../src/startspot
 import { World, polyFeature } from '../src/world.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { pointInPoly } from '../src/geo.js';
 import { createSkater, step, emptyInput } from '../src/physics.js';

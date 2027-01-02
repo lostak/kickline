@@ -8,6 +8,7 @@ import { CRANE } from '../src/crane.js';
 import { clear } from '../src/tanks.js';
 import { wallRing } from '../src/facade.js';
 import { newTrim } from '../src/trim.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';

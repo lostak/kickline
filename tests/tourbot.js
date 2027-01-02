@@ -6,6 +6,7 @@ import { createSkater, placeSkater, step, emptyInput } from '../src/physics.js';
 import { rng } from '../src/daily.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { tourAt } from '../src/tour.js';
 const DT = 1 / 120, parks = new Map();

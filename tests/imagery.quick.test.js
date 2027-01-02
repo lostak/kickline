@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { imageryTiles, quickTiles } from '../src/geodata.js';
+import '../src/tracings.js';
 import { loadPlace, pickImagery, QUICK_GRACE } from '../src/place.js';
 import { makeFrame, lonToPx, latToPx } from '../src/geo.js';
 

@@ -11,6 +11,7 @@ import { eaveOf } from '../src/eaves.js';
 import { BUILT, climateOf } from '../src/region.js';
 import { porchParts, PORCH, KIT } from '../src/dressing.js';
 import { frontYards } from '../src/gardens.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { unpackPlace } from '../src/baked.js';
 import { parkPlace } from '../src/geodata.js';

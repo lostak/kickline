@@ -10,6 +10,7 @@ import { BUILT, climateOf } from '../src/region.js';
 import { coverOf } from '../src/rooftiles.js';
 import { frontYards } from '../src/gardens.js';
 import { powerPoles } from '../src/powerlines.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { unpackPlace } from '../src/baked.js';
 import { parkPlace } from '../src/geodata.js';

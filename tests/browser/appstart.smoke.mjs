@@ -19,7 +19,7 @@ const srv = createServer(async (q, r) => {
 });
 await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
 const origin = `http://127.0.0.1:${srv.address().port}`;
-const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
 // one phone: what it has stored, how its last run ended. Returns { page, q(): the quality now }
 async function phone(stored = {}, { exit, url = '', hash = '', late = 0, battery } = {}) {
@@ -79,7 +79,7 @@ try {
     async () => {
       const p = await phone(on('low')), { page } = p, play = () => page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 300000 }), text = (s) => page.locator(s).innerText();
       const end = async (score) => { await page.evaluate((n) => { const K = window.__kickline; K.combo.score = n; K.g.daily.t = 0.1; }, score); await page.locator('#result').waitFor({ timeout: 20000 }); };
-      assert.match(await text('#circuitCard .meta'), /^Stop 1 of 42: Harbor Plaza$/); assert.match(await text('#dailyCard .meta'), /· 90 s$/);
+      assert.match(await text('#dailyCard .meta'), /· 90 s$/); await page.locator('#homeTabs [data-tab=challenges]').tap(); assert.match(await text('#circuitCard .meta'), /^Stop 1 of 42: Harbor Plaza$/);
       await page.locator('#circuitCard [data-stops]').tap(); assert.equal(await page.locator('#stopList [data-stop]').count(), 42); assert.equal(await page.locator('#stopList [data-stop]:disabled').count(), 41);
       const wide = await page.evaluate(() => [...document.querySelectorAll('#stopList h3,#stopList p')].filter((e) => e.scrollWidth > e.clientWidth + 1).length); assert.equal(wide, 0, 'words cut in the list');
       await page.locator('#stopList [data-stop="1"]').tap(); await play(); assert.equal(await page.evaluate(() => location.hash), '#stop-1'); assert.equal(await text('#hMode'), 'Circuit · stop 1');
@@ -88,8 +88,8 @@ try {
       await page.locator('#rMap').tap(); assert.match(await text('#circuitCard .meta'), /^Stop 2 of 42: Backyard Mini · 1 of 126 ★$/);
       await page.evaluate(() => { location.hash = '#stop-30'; }); await play(); assert.equal(await text('#hMode'), 'Circuit · stop 2', 'not past the last open stop');
       await page.evaluate(() => { location.hash = ''; }); await page.reload({ timeout: 180000 }); await page.waitForFunction(() => !!window.__kickline, null, { timeout: 300000 }); if (await page.evaluate(() => window.__kickline.g.view) === 'play') await page.locator('#tMap').tap();
-      assert.match(await text('#circuitCard .meta'), /1 of 126 ★$/, 'kept');
-      await page.locator('#playDaily').tap(); await play(); assert.match(await text('#hMode'), /^Daily #\d+$/); await end(0); assert.match(await text('#rShare'), /^Kickline Offline Daily #\d+ · /); assert.equal(await page.locator('#rCopy').isVisible(), true); await p.ctx.close();
+      await page.locator('#homeTabs [data-tab=challenges]').tap(); assert.match(await text('#circuitCard .meta'), /1 of 126 ★$/, 'kept');
+      await page.locator('#homeTabs [data-tab=play]').tap(); await page.locator('#playDaily').tap(); await play(); assert.match(await text('#hMode'), /^Daily #\d+$/); await end(0); assert.match(await text('#rShare'), /^Kickline Offline Daily #\d+ · /); assert.equal(await page.locator('#rCopy').isVisible(), true); await p.ctx.close();
     },
     // Dec 26 2026, the real app on a busy phone: "Cannot access 'g' before initialization", every 3 seconds until the story was there
     async () => { const p = await phone({}, { late: 4500 }); assert.equal(await p.page.evaluate(() => window.__kickline.g.view), 'globe', 'it opens all the same'); await p.ctx.close(); },

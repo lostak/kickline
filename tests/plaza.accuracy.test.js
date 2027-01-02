@@ -8,6 +8,7 @@ import { poolShape, World } from '../src/world.js';
 import { buildPark } from '../src/parkgen.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { goodStart } from '../src/startspot.js';
 

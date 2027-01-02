@@ -4,6 +4,7 @@
 // generated layout, so layout work in parkgen.js does not trip them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import '../src/tracings.js';
 import { assembleLevel, loadPlace, RADIUS } from '../src/place.js';
 import { makeFrame, makeGrid, pointInPoly } from '../src/geo.js';
 import { encodeRGB, terrariumRGB } from './pngenc.js';

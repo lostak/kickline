@@ -15,6 +15,7 @@ import { BIKE_LAMP, BikeView, SPIN, bikeShape } from '../src/bikeview.js';
 import { TrafficView } from '../src/trafficview.js';
 import { Scene3D } from '../src/render.js';
 import { StreetShare } from '../src/net/street.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';

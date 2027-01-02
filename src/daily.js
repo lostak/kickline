@@ -1,5 +1,7 @@
 // Daily session: one spot, three goals, same for everyone on a given date. Pure module.
 import { fmt } from './tricks.js';
+import { rng } from './rng.js';
+export { rng };
 
 export const EPOCH = Date.UTC(2026, 11, 1);   // Daily #1 = 1 Dec 2026
 export const SESSION_SECONDS = 90;
@@ -14,16 +16,6 @@ export function dayNumber(key) {
   return Math.round((Date.UTC(y, m - 1, d) - EPOCH) / 86400000) + 1;
 }
 
-export function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 // Goals any park can give you (every generated park has a ledge or rail and room to flip).
 const GENERIC_GOALS = ['Kickflip', 'Heelflip', 'Hardflip', 'Tre Flip', 'Varial Kickflip', 'Pop Shove-it', 'Manual', 'Grind', 'Slide', '180 Kickflip', 'Impossible', 'Melon Grab'];

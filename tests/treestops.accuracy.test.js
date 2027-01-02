@@ -1,5 +1,6 @@
 // Trees read from the photo keep off garden paths, gates, doorsteps and whatever stands on the street (dressing.js treeStops)
 import { test } from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
+import '../src/tracings.js';
 import { treeStops, KIT, IN_FRONT } from '../src/dressing.js'; import { unpackPlace } from '../src/baked.js'; import { ringOf } from '../src/geodata.js'; import { assembleLevel, climateOf } from '../src/place.js';
 import { planWalls, buildingLook, neighbours, streetSide, FLAG } from '../src/facade.js';
 test('before a gate, in a bench, on a path: turned any way, and free right beside it', () => {

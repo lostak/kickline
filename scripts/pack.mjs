@@ -12,7 +12,7 @@ import { withPreloads } from './preload.mjs';
 import { unpacked } from './web.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
-export const ENTRIES = ['src/main.js', 'src/radio/worker.js'];      // (a worker starts from a file of its own)
+export const ENTRIES = ['src/main.js', 'src/radio/worker.js', 'src/painter.js'];      // (a worker starts from a file of its own)
 // A module may ask where it is, to find a file next to it. In the packed game it is somewhere in src/, so it gets the address it has in the code
 export const placed = (js, file) => js.replaceAll('import.meta.url', `new URL(${JSON.stringify('./' + file)}, import.meta.url).href`);
 

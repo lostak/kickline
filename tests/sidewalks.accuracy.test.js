@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { fitWidth, LANE_FIT, buildStreets, roadHalfWidth, sidewalkSides, SIDEWALK_W, CURB_H, RAMP_LIP, SLOPE, FLARE } from '../src/streets.js';
 import { makeFrame } from '../src/geo.js';
 import { World, featureHeight } from '../src/world.js';
+import '../src/tracings.js';
 import { canopyTrees, atCurb } from '../src/place.js';
 import { CURB_OFF } from '../src/treeroom.js';
 

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { junctions, crosswalks, crosswalkQuads, streetLamps, CROSSWALK_W, BAR_W, parkingSides, parkedCars, carStand, carFootprint, trafficControl, CAR, signalPhase, SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW, cornerFurniture, crossingAt, junctionClear, tidyEnds, HOOK } from '../src/streetscape.js';
 import { SIDEWALK_W, sidewalkSides } from '../src/streets.js';
 import { Scene3D, LAMP_H, carGeometry, hydrantGeometry } from '../src/render.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { makeFrame, pointInPoly } from '../src/geo.js';
 

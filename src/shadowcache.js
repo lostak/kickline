@@ -16,6 +16,21 @@ export const ASIDE_LAYER = 8;         // what the picture leaves out (behind you
 /** Leave o out of the picture, but not out of the shadows. three tests what casts against the shadow camera's layers: castAside() adds this one to them */
 export const aside = (o) => { o.layers.disable(0); o.layers.enable(ASIDE_LAYER); };
 export const back = (o) => { o.layers.enable(0); o.layers.disable(ASIDE_LAYER); };
+// The shadow map holds the side of a thing that is turned away from the sun, so that a lit side never shades itself. Of a ledge that is its dark wall, which the map sees almost edge on, in steps
+// of 4 cm: at its foot, where the ground is nearest, the sun came through in teeth. So a solid thing casts with its lit sides as well, each of them INSET metres further in: whatever way the light
+// falls, a lit side stays farther in front of that than the steps of the map are tall (they grow with the tangent of the angle, the gap with one over its cosine), and the edge of its shadow
+// ends short of what lies flush with it. box: a mesh that is closed all round, with normals
+export const SOLID = { INSET: 0.08, TEXEL: 90 / 2048 };
+/** How far a lit side stands in front of its own inset copy, and how far one step of the map can be off there, for light that falls in at so many degrees from square */
+export const solidGap = (deg, r = 1.5) => { const a = (deg * Math.PI) / 180; return [SOLID.INSET / Math.cos(a), r * SOLID.TEXEL * Math.tan(a)]; };
+let solidMats = null;
+export function solidShadow(box) {
+  if (!solidMats) {
+    const cast = new THREE.MeshDepthMaterial({ side: THREE.FrontSide }); cast.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `transformed -= normal * ${SOLID.INSET.toFixed(3)};\n#include <project_vertex>`); }; cast.customProgramCacheKey = () => 'solid shadow';
+    solidMats = { cast, none: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, shadowSide: THREE.FrontSide }) };
+  }
+  const m = new THREE.Mesh(box.geometry, solidMats.none); m.name = 'solid'; m.customDepthMaterial = solidMats.cast; m.castShadow = true; aside(m); m.raycast = () => {}; box.add(m); return m;
+}
 export const castAside = (light) => light.shadow.camera.layers.enable(ASIDE_LAYER);
 export const SLICE_TRIS = 60000;      // triangles of the level drawn into the next cache per frame
 export const FAR_JUMP = 28;           // m: moved further than this at once (a teleport): redraw now

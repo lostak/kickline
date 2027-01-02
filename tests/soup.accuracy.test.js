@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { Soup } from '../src/soup.js';
+import '../src/tracings.js';
 import { canopyTrees, canopyTreesSoon, SLOW } from '../src/place.js';
 import { World } from '../src/world.js';
 

@@ -7,8 +7,10 @@
 // late, are moved off a path or drown are right without anybody telling this file.
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
+import { LEAF_PX, LEAF_LEVELS, leafSlices, paintLeaves, cover, leafLevels } from './paints.js';
+import { painted, painting } from './brush.js';
+export { LEAF_PX, LEAF_LEVELS, paintLeaves, cover, leafLevels };
 
-export const LEAF_PX = 256, LEAF_LEVELS = 9;          // the texture is two squares side by side: a leafy spray, a bough of needles
 export const SWAP = { low: 0, medium: 45, high: 58 };   // m: where the leaves begin
 export const NEAR_MAX = 220, REPICK = 5;                // trees with leaves at once; m the camera moves before they are chosen again
 export const CROWD = { trees: 60, least: 0.72 };             // with more trees than that about you the leaves begin nearer, down to this share of the way: in a wood those behind are half hidden, and each costs as much as one on a street
@@ -17,70 +19,18 @@ export const GROW_MS = 900;
 export const BUSH = { low: 0, medium: 18, high: 28 }, BUSH_MAX = 96, BUSH_CARDS = 22, BUSH_U = { value: new THREE.Vector2(0, 0) };
 export const NEAR_U = { value: new THREE.Vector2(0, 0) };   // x: the distance leaves begin at now, y: where they are full
 
-// ---- the paint: R light (0.5 = the leaf's own colour), G how young and yellow, B wood, A cut-out ----
-export const paintLeaves = (N = LEAF_PX) => run(paintSlices(N));
-function* paintSlices(N) {
-  const W = N * 2, px = new Uint8Array(W * N * 4), r = rng(2025), S = N / 256;
-  const dot = (x0, x, y, l, g, b) => { x = Math.round(x); y = Math.round(y); if (x < 1 || y < 1 || x > N - 2 || y > N - 2) return; const i = (y * W + x0 + x) * 4; px[i] = l; px[i + 1] = g; px[i + 2] = b; px[i + 3] = 255; };
-  const twig = (x0, ax, ay, bx, by, w) => { const n = Math.ceil(Math.hypot(bx - ax, by - ay)); for (let i = 0; i <= n; i++) { const t = i / n, k = w * (1 - 0.6 * t); for (let q = -k; q <= k; q += 0.7) dot(x0, ax + (bx - ax) * t + q * (by - ay) / n, ay + (by - ay) * t - q * (bx - ax) / n, 96 + 30 * q / k, 0, 255); } };
-  // one leaf from its stalk: a pointed oval, a pale rib, one half lighter than the other
-  const leaf = (x0, x, y, a, len, wid, l, g) => {
-    const c = Math.cos(a), s = Math.sin(a);
-    for (let u = 0; u <= len; u += 0.6) { const t = u / len, w = wid * Math.sin(Math.PI * Math.pow(t, 0.72)); for (let v = -w; v <= w; v += 0.6) dot(x0, x + c * u - s * v, y + s * u + c * v, Math.max(0, Math.min(255, l + (Math.abs(v) < 0.7 ? 26 : v > 0 ? 9 : -12) + 14 * (t - 0.5))), g, 0); }
-  };
-  // a spray: twigs out from the middle and shoots off them, small leaves on all of it, the deeper ones first and darker
-  const mid = N / 2, shoots = [];
-  for (let k = 0; k < 8; k++) {
-    const a = k / 8 * Math.PI * 2 + (r() - 0.5) * 0.4, l = (0.7 + 0.24 * r()) * mid, x = mid + Math.cos(a) * l, y = mid + Math.sin(a) * l; twig(0, mid, mid, x, y, 1.5 * S); shoots.push([mid, mid, a, l]);
-    for (const [t, side] of [[0.38, 0.75], [0.6, -0.7]]) { const b = a + side * (0.8 + 0.4 * r()), q = (0.36 + 0.14 * r()) * mid, u = mid + Math.cos(a) * l * t, v = mid + Math.sin(a) * l * t; twig(0, u, v, u + Math.cos(b) * q, v + Math.sin(b) * q, S); shoots.push([u, v, b, q]); }
-  }
-  for (let pass = 0; pass < 3; pass++) for (const [x, y, a, l] of shoots) { yield; for (let i = 0, n = Math.round(l / (11 * S)); i < n; i++) {
-    const t = (0.12 + 0.88 * (i + r() * 0.8) / n) * l, side = (i + pass) % 2 ? 1 : -1, b = a + side * (0.45 + r() * 0.8), len = (13 + 7 * r()) * S;
-    leaf(0, x + Math.cos(a) * t, y + Math.sin(a) * t, b, len, len * 0.3, [82, 112, 140][pass] + (r() - 0.5) * 34, r() < 0.25 ? 150 + 100 * r() : 60 * r());
-  } }
-  for (let i = 0; i < 9; i++) leaf(0, mid + (r() - 0.5) * 16 * S, mid + (r() - 0.5) * 16 * S, r() * 6.28, 17 * S, 5 * S, 105 + 40 * r(), 60 * r());
-  // a bough: its stem up the middle of the second square, side shoots, needles thick along all of them
-  const bough = (ax, ay, a, l, w, n, nl) => {
-    twig(N, ax, ay, ax + Math.cos(a) * l, ay + Math.sin(a) * l, w);
-    for (let i = 0; i < n; i++) { const t = (i + r()) / n * l, side = i % 2 ? 1 : -1, b = a + side * (0.5 + r() * 0.6), k = nl * (0.75 + r() * 0.5), x = ax + Math.cos(a) * t, y = ay + Math.sin(a) * t, L = 84 + r() * 84, g = t > l * 0.8 ? 190 : 50 * r(); for (let u = 0; u < k; u += 0.6) for (let q = 0; q < 2; q++) dot(N, x + Math.cos(b) * u + q, y + Math.sin(b) * u, L + 22 * u / k, g, 0); }
-  };
-  for (let i = 0; i < 9; i++) { const t = 0.04 + 0.76 * i / 9, l = 0.5 * N * Math.sin(Math.PI * Math.min(0.96, 0.36 + t * 0.62)) * (0.8 + 0.25 * r()); yield; for (const s of [-1, 1]) bough(mid, (t + 0.02 * s) * N, Math.PI / 2 - s * (0.85 - 0.25 * t), l, 1.2 * S, Math.round(l / (0.8 * S)), 10 * S); }
-  bough(mid, 2, Math.PI / 2, N * 0.95, 2 * S, 230, 11 * S); yield;
-  // bare pixels take the colour of the paint beside them, or a dark rim shows round every leaf
-  let rim = []; for (let i = 0; i < W * N; i++) if (px[i * 4 + 3]) rim.push(i);
-  for (let pass = 0; pass < 6; pass++) { const next = []; for (const i of rim) for (const o of [1, -1, W, -W]) { const j = i + o; if (j < 0 || j >= W * N || px[j * 4] || px[j * 4 + 3]) continue; px[j * 4] = px[i * 4] || 1; px[j * 4 + 1] = px[i * 4 + 1]; px[j * 4 + 2] = px[i * 4 + 2]; next.push(j); } rim = next; yield; }
-  return px;
-}
-export const cover = (d, w, h, half) => { let n = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w / 2; x++) if (d[(y * w + x + half * w / 2) * 4 + 3] > 127) n++; return n / (w / 2 * h); };
-// smaller and smaller copies, each as full as the first: plain shrinking would thin a tree out as you ride away
-export const leafLevels = (base = paintLeaves(), N = LEAF_PX) => run(levelSlices(base, N));
-function* levelSlices(base, N) {
-  const out = [{ data: base, width: N * 2, height: N }], want = [cover(base, N * 2, N, 0), cover(base, N * 2, N, 1)]; let soft = Float32Array.from(base); yield;
-  for (let l = 1; l < LEAF_LEVELS; l++) {
-    const w = N * 2 >> l, h = N >> l, W = w * 2, next = new Float32Array(w * h * 4);
-    for (let y = 0; y < h; y++) { if (y % 16 === 15) yield; for (let x = 0; x < w; x++) { const o = (y * w + x) * 4; let a = 0, c = [0, 0, 0]; for (const i of [0, 4, W * 4, W * 4 + 4]) { const p = (y * 2 * W + x * 2) * 4 + i, k = soft[p + 3] + 0.01; a += soft[p + 3]; for (let q = 0; q < 3; q++) c[q] += soft[p + q] * k; } for (let q = 0; q < 3; q++) next[o + q] = c[q] / (a + 0.04); next[o + 3] = a / 4; } }
-    soft = next; const data = new Uint8Array(next.length);
-    for (let half = 0; half < 2; half++) {
-      const bins = new Uint32Array(256), at = (x, y) => next[(y * w + x + half * w / 2) * 4 + 3]; for (let y = 0; y < h; y++) for (let x = 0; x < w / 2; x++) bins[at(x, y) | 0]++;
-      let cut = 255; for (let left = Math.round(want[half] * w / 2 * h); cut > 1 && (left -= bins[cut]) > 0;) cut--;       // the level that keeps the share it had
-      for (let y = 0; y < h; y++) for (let x = 0; x < w / 2; x++) { const o = (y * w + x + half * w / 2) * 4; for (let q = 0; q < 3; q++) data[o + q] = next[o + q]; data[o + 3] = Math.min(255, next[o + 3] * 127.5 / cut); }
-    }
-    out.push({ data, width: w, height: h });
-  }
-  return out;
-}
-const run = (it) => { for (;;) { const q = it.next(); if (q.done) return q.value; } };
-function* textureSlices() {
-  const L = yield* levelSlices(yield* paintSlices(LEAF_PX), LEAF_PX), t = new THREE.DataTexture(L[0].data, L[0].width, L[0].height, THREE.RGBAFormat); t.mipmaps = L; t.generateMipmaps = false;
+function textureOf(L) {
+  const t = new THREE.DataTexture(L[0].data, L[0].width, L[0].height, THREE.RGBAFormat); t.mipmaps = L; t.generateMipmaps = false;
   t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 2; t.needsUpdate = true; return t;
 }
 let tex = null, work = null;
 // The paint is made once, the first time a tree needs it. warmLeaves(ms) does that much of it and says if it is ready:
 // render.js gives it a moment a frame once you are in a park, so opening one never waits for leaves.
 export function warmLeaves(ms = Infinity) {
-  if (tex) return true;
-  work = work || textureSlices();
-  for (const t0 = performance.now(); ;) { const q = work.next(); if (q.done) { tex = q.value; work = null; return true; } if (performance.now() - t0 >= ms) return false; }
+  if (tex) return true; const made = painted('leaves'); if (made) { tex = textureOf(made); work = null; return true; }
+  if (ms < Infinity && painting()) return false;      // (the painter is at it)
+  work = work || leafSlices();
+  for (const t0 = performance.now(); ;) { const q = work.next(); if (q.done) { tex = textureOf(q.value); work = null; return true; } if (performance.now() - t0 >= ms) return false; }
 }
 export function leafTexture() { warmLeaves(); return tex; }
 

@@ -6,6 +6,7 @@ import { stepTreads, TREAD } from '../src/landlook.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
 import { makeGrid } from '../src/geo.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 
 const long = (p) => p.slice(1).reduce((s, q, i) => s + Math.hypot(q.x - p[i].x, q.z - p[i].z), 0);

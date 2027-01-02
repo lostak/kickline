@@ -2,6 +2,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { courtsIn, pitchesOf, courtLines, courtFloor, courtThings, playThings, courtColors, seenOn, onCourt, SPORT, fencesOf, LINK } from '../src/pitches.js';
 import { makeFrame, pointInPoly } from '../src/geo.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { aroundQuery } from '../src/geodata.js';
 import { KIT, dressSolids, corners } from '../src/dressing.js';

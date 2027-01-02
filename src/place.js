@@ -460,6 +460,7 @@ export function warmPlace({ id, lat, lon }, { signal, imageryZoom = 19, radius =
   return n;
 }
 export async function loadPlace({ id, name, lat, lon }, opts = {}) {
+  const traced = import('./tracings.js'); traced.catch(() => {});      // (the parks traced from above: wanted by the time the level is put together)
   const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500, bake = null, treesAfter = null } = opts, pack = opts.pack ? await opts.pack : null, quick = opts.quick !== false && !pack;
   // the park lookup (or the bake download) takes a moment: start on the tiles the park is sure to need
   if (!pack) warmPlace({ id, lat, lon }, { signal, imageryZoom, radius, maxTexture, bake, quick, far: surroundR > radius });
@@ -510,7 +511,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const [around, terrain, lidar] = await Promise.all([houseP, terrainP, lidarP]);
   progress('Shaping the ground');
   args = { ...args, around, terrain: terrain && reframe(terrain, frameGuess, frame), lidar };
-  let lvl = assembleLevel(args);
+  await traced; let lvl = assembleLevel(args);
   // the neighbourhood past the roamable area (real buildings, trees, low-res aerial ground; scenery only).
   // When the park has its own buildings it finishes in the background, after you're already skating;
   // when the map server didn't deliver, we wait for it to make solid buildings.
@@ -584,7 +585,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   // no photo of it (the app's own parks, packs.js; a build without photos; or none came): the ground as the map has it, and trees where they are likely
   if (!imagery && tilesP && canPaint) {
     let tt; const tiles = await Promise.race([tilesP, new Promise((r) => { tt = setTimeout(() => r(null), SHOP_GRACE); })]); clearTimeout(tt); if (signal && signal.aborted) throw new Error('aborted');
-    if (hasMap(tiles)) try { const P = await import('./landpaint.js'), climate = climateOf(c.lat, c.lon); imagery = P.paintLand({ tiles, frame: lvl.frame, buildings: lvl.buildings, climate, half: radius + 10, n: Math.min(maxTexture, 4096), canvas: sheetOf }); imagery.trees = P.likelyTrees(tiles, lvl.frame, lvl.roads, radius, climate); } catch (e) { console.error('ground', e.stack || e); }
+    if (hasMap(tiles)) try { const P = await import('./landpaint.js'), climate = climateOf(c.lat, c.lon); imagery = P.paintLand({ tiles, frame: lvl.frame, buildings: lvl.buildings, floor: lvl.poly, climate, half: radius + 10, n: Math.min(maxTexture, 4096), canvas: sheetOf }); imagery.trees = P.likelyTrees(tiles, lvl.frame, lvl.roads, radius, climate); } catch (e) { console.error('ground', e.stack || e); }
   }
   const mapped = atCurb(lvl.trees.map((p) => ({ x: p.x, z: p.z, r: crownRadius(p, treeHash(p.x, p.z)), sp: p.sp, h: p.h, habit: p.habit, fixed: p.fixed, ...(p.girth && { girth: p.girth }) })), lvl.roads);
   const sharp = imagery && !imagery.quick;

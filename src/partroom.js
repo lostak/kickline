@@ -48,7 +48,7 @@ export class PartRoom {
     const p = new PartPlay(this.part, () => this.clock()); if (this.play) Object.assign(this.play, p, { clock: p.clock }); else this.play = p; this.cards(); this.begin();
   }
   cards() {
-    const list = this.h.takes().list; this.lines.replaceChildren(...list.slice(0, PART.lines + this.without.size).slice(0, PART.lines).map((t) => { const on = !this.without.has(t.id), q = el('button', { type: 'button', title: on ? 'Leave this line out' : 'Put this line back' }, el('b', { textContent: nameOf(t) }), el('small', { textContent: t.value.toLocaleString('en-US') })); q.setAttribute('aria-pressed', String(on)); q.onclick = (e) => { e.stopPropagation(); if (on && this.part.lines < 2) return this.h.say('One line has to stay'); if (on) this.without.add(t.id); else this.without.delete(t.id); this.make(); }; return q; }));
+    const list = this.h.takes().list; this.lines.replaceChildren(...list.slice(0, PART.lines + this.without.size).slice(0, PART.lines).map((t) => { const on = !this.without.has(t.id), q = el('button', { type: 'button', title: on ? 'Leave this line out' : 'Put this line back' }, el('b', { textContent: nameOf(t) }), el('small', { textContent: t.value.toLocaleString('en-US') + dayOf(t.when) })); q.setAttribute('aria-pressed', String(on)); q.onclick = (e) => { e.stopPropagation(); if (on && this.part.lines < 2) return this.h.say('One line has to stay'); if (on) this.without.add(t.id); else this.without.delete(t.id); this.make(); }; return q; }));
   }
   next() { if (!this.air || !this.h.sound.live()) return this.h.say('Turn the sound on for music'); const S = [...this.air.STATIONS.map((s) => s.id), null]; this.station = S[(S.indexOf(this.station) + 1) % S.length]; this.make(); }
   // ---- the music: a radio of its own, which plays this song from where the part begins
@@ -75,5 +75,7 @@ export class PartRoom {
     this.over.width = Math.round(c.w * k); this.over.height = Math.round(c.h * k); Object.assign(this.over.style, { width: `${c.w}px`, height: `${c.h}px`, marginLeft: `${-c.w / 2}px`, marginTop: `${-c.h / 2 - up}px` }); this.draw();
   }
 }
+/** The day a line of another visit was landed, or nothing */
+export const dayOf = (when, now = Date.now()) => (!when || new Date(when).toDateString() === new Date(now).toDateString() ? '' : ` · ${new Date(when).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`);
 /** What to call a line: by the trick in it that was worth the most, and how many more there are */
 export const nameOf = (t) => `${t.sheet.c.reduce((a, e) => (e.name && (!a || e.points > a.points) ? e : a), null)?.name || t.names[0]}${t.names.length > 1 ? ` +${t.names.length - 1}` : ''}`;

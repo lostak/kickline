@@ -20,6 +20,7 @@ for id in $(node --input-type=module -e "import('./src/packlist.js').then((m) =>
   cp "data/places/$id.json" "$W/assets/www/data/places/"; cp "data/packs/$id.json" "$W/assets/www/data/packs/"
   if [ -f "data/skylines/$id.json" ]; then cp "data/skylines/$id.json" "$W/assets/www/data/skylines/"; fi
 done
+cp -r data/pics "$W/assets/www/data/"                        # (a picture of every place for the first page, src/home.js, scripts/pics.mjs)
 cp data/usual.json "$W/assets/www/data/"                       # (their weather by the day, src/usual.js)
 echo "{\"versionCode\":$VC,\"versionName\":\"$VN\",\"commit\":\"$(git rev-parse --short HEAD 2>/dev/null || echo dev)\"}" > "$W/assets/www/app-version.json"
 

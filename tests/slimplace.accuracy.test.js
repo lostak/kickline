@@ -1,6 +1,7 @@
 // The portal's park files without the notes the game never reads (build.mjs slimPlace): the same park comes out of them, house for house and tree for tree
 import { test } from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync, readdirSync } from 'node:fs';
 import { UNREAD, slimPlace } from '../build.mjs';
+import '../src/tracings.js';
 import { unpackPlace, within } from '../src/baked.js'; import { ringOf } from '../src/geodata.js'; import { assembleLevel } from '../src/place.js';
 const DIR = new URL('../data/places/', import.meta.url), read = (id) => JSON.parse(readFileSync(new URL(id + '.json', DIR), 'utf8'));
 const said = (d) => { const all = new Set(); for (const e of [d.park, ...d.around]) for (const q of e || []) if (q && typeof q === 'object' && !Array.isArray(q)) for (const k in q) all.add(k); return all; };

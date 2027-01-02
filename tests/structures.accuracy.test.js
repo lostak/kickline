@@ -1,6 +1,7 @@
 // A chimney is no house (src/structures.js): what the map's tags make of a thing, its size, and where it stops you
 import { test } from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 import { LANDMARK, drawStructure, footing, shapeOf, standsIn, structureOf, wheelOf } from '../src/structures.js';
+import '../src/tracings.js';
 import { newTrim } from '../src/trim.js'; import { unpackPlace } from '../src/baked.js'; import { assembleLevel } from '../src/place.js'; import { ringOf } from '../src/geodata.js';
 
 const circle = (r, x = 0, z = 0, n = 24) => Array.from({ length: n }, (_, i) => ({ x: x + Math.cos((i / n) * 2 * Math.PI) * r, z: z + Math.sin((i / n) * 2 * Math.PI) * r })), box = (l, w, a = 0, x = 0, z = 0) => [[-l / 2, -w / 2], [l / 2, -w / 2], [l / 2, w / 2], [-l / 2, w / 2]].map(([p, q]) => ({ x: x + p * Math.cos(a) - q * Math.sin(a), z: z + p * Math.sin(a) + q * Math.cos(a) }));

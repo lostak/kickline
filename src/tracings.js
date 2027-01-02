@@ -1,4 +1,5 @@
 // The parks traced from above (read by traced.js, which says what each line means): meters east and south of `at`.
+import { handIn } from './traced.js';
 export const PLACES = [
   { id: 'venice', at: [33.98708, -118.47551], start: [-15.8, 11.6, 90], parts: [
     { pool: '-4.3,-23.9 -2.1,-23.1 1.1,-23.9 4.8,-24 8,-22.9 10.4,-20.7 10.8,-18.1 9.6,-15.2 7.5,-13.7 5.6,-13.3 3.5,-14 1.3,-14.7 -.5,-14.3 -2.9,-13.4 -5.3,-14.4 -6.7,-16.5 -6.7,-19.2 -7,-21.1 -6.1,-23', deep: '-3,-18.5 2.3 2.6  6.5,-18.5 2.8 2.9' },
@@ -705,3 +706,4 @@ export const PLACES = [
     { block: '-5.8,-15 5.7 0.5 -20 0.4' },
   ] },
 ];
+handIn(PLACES);

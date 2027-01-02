@@ -4,6 +4,7 @@ import { encodeState, decodeState, Interp, poseKey, isActive } from './state.js'
 import { scoreOf } from '../spotbest.js';
 import { Doubles } from './doubles.js';
 import { linkTone, linkLabel, roomTone } from './mesh.js';
+import { cleanIn } from '../wordfilter.js';
 
 export const SEND_HZ = 12;           // moving, over the relay with one other rider
 export const DIRECT_HZ = 20;         // moving, peer to peer (costs the relay nothing)
@@ -25,6 +26,9 @@ export const JAM_LEAD = 5000;        // countdown before it starts
 export const REACTIONS = ['🔥', '🤙', '👏', '😮', '💀', '🙌'];
 // one-tap phrases (phones have no keyboard up while skating)
 export const QUICK = ['Nice!', 'Again!', 'Follow me', 'Watch this', 'Race you', 'gg'];
+// set: only the set phrases go between players (game portals: free text can't be moderated here); off: not even those
+export const chatRule = { set: false, off: false };
+export const mayChat = (text) => !chatRule.set || (!chatRule.off && QUICK.includes(text));
 export const BUBBLE_MS = 4000;       // a reaction or chat line floats over the rider this long
 export const BUBBLE_CHARS = 48;
 
@@ -85,6 +89,7 @@ export class Session {
   leave() { if (this.joined) this.t.leave(); this.joined = false; this.peers.clear(); this.onChange('left'); }
 
   syncPeers(list) {
+    list = cleanIn(list, 'Skater');
     const ids = new Set(list.map((p) => p.id));
     let changed = false;
     for (const id of [...this.peers.keys()]) if (!ids.has(id)) { this.peers.delete(id); this.street.drop(id); this.doubles.drop(id); if (this.builds.delete(id)) this.buildV++; if (this.bests.delete(id)) this.buildV++; if (this.lines.delete(id)) this.lineV++; this.gone.set(id, this.clock()); changed = true; }
@@ -98,6 +103,7 @@ export class Session {
     if (changed) this.onChange('peers');
   }
   receive(m, from) {
+    if (m && m.type !== 's') m = cleanIn(m, 'Skater');
     if (m.type === 's') {
       if (!Array.isArray(m.d)) return;
       let p = this.peers.get(from);
@@ -138,7 +144,7 @@ export class Session {
       if (REACTIONS.includes(m.e)) { this.addFeed({ name: p ? p.name : 'Someone', text: m.e, react: true }); this.bubble(p, m.e, true); }
     } else if (m.type === 'chat') {
       const p = this.peers.get(from);
-      const text = String(m.text).slice(0, 140);
+      const text = String(m.text).slice(0, 140); if (!mayChat(text)) return;
       this.addFeed({ name: p ? p.name : 'Someone', text, chat: true });
       this.bubble(p, text, false);
     }
@@ -250,7 +256,7 @@ export class Session {
     if (!j.scores.has(this.me.id)) rows.push({ id: this.me.id, name: this.me.name, pts: 0, you: true });
     return rows.sort((a, b) => b.pts - a.pts);
   }
-  chat(text) { this.addFeed({ name: this.me.name, text, chat: true, self: true }); if (this.joined) this.t.send({ type: 'chat', text }); }
+  chat(text) { if (!mayChat(text)) return; this.addFeed({ name: this.me.name, text, chat: true, self: true }); if (this.joined) this.t.send({ type: 'chat', text }); }
 
   // Remote skaters posed for drawing at our time `now` (each peer's own clock is mapped onto ours
   // by its Interp, which also sizes the jitter buffer for that link).

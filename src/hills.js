@@ -43,9 +43,13 @@ export const depthAt = (d, edge = HILLS.NEAR) => { if (d <= edge) return d; cons
 export const DEPTH_GLSL = `{ float t = clamp(log(kD / kTown) / log(100000.0 / kTown), 0.0, 1.0); gl_Position.z = -projectionMatrix[2][2] * gl_Position.w + projectionMatrix[3][2] * kS * (kD > kTown ? (1.0 - t) / kTown + t / ${HILLS.END.toFixed(1)} : 1.0 / kD); }`;
 
 /** Metres above the sea where the trees end, and where snow lies: by latitude and month (1..12) */
+// how far down snow lies in the depth of winter, by latitude: 3300 m at 30, the foothills of the Rockies, the valleys of the Alps and of New Zealand, the sea in Lapland
+const WINTER = [[0, 4800], [30, 3300], [35, 2450], [40, 2100], [45, 1150], [50, 900], [60, 150], [66, 0]];
+export const winterSnow = (lat) => { const a = Math.min(66, Math.abs(lat)), i = Math.max(1, WINTER.findIndex(([d]) => d >= a)), [a0, v0] = WINTER[i - 1], [a1, v1] = WINTER[i]; return v0 + (v1 - v0) * (a - a0) / (a1 - a0); };
 export function lines(lat, month) {
-  const a = Math.abs(lat), tree = Math.max(300, a < 30 ? 3900 : a < 40 ? 3900 - (a - 30) * 40 : 3500 - (a - 40) * 190), cold = Math.cos(((month - (lat >= 0 ? 1.5 : 7.5)) / 12) * 2 * Math.PI);      // 1 in the depth of winter
-  return { tree, snow: Math.max(200, tree + 650 - 950 * (cold + 1) / 2 - (a > 35 ? 250 : 0)) };
+  const a = Math.abs(lat), north = a < 30 ? 3900 : a < 40 ? 3900 - (a - 30) * 40 : 3500 - (a - 40) * 190, far = lat < 0 ? Math.max(0, Math.min(1, (a - 30) / 8)) : 0;      // (south of the last big lands the sea is near everywhere: trees end at half the height)
+  const tree = Math.max(300, north + (1500 - (a - 38) * 50 - north) * far), cold = Math.cos(((month - (lat >= 0 ? 1.5 : 7.5)) / 12) * 2 * Math.PI), summer = tree + 650 - (a > 35 ? 250 : 0);      // cold: 1 in the depth of winter
+  return { tree, snow: summer + Math.min(0, winterSnow(lat) - summer) * (cold + 1) / 2 };
 }
 const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k), step = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const ROCK = [0.2, 0.185, 0.17], WOOD = [0.045, 0.075, 0.04], SNOW = [0.82, 0.86, 0.92], WET = [0.05, 0.09, 0.12];
@@ -53,7 +57,7 @@ const ROCK = [0.2, 0.185, 0.17], WOOD = [0.045, 0.075, 0.04], SNOW = [0.82, 0.86
 export function landColor(h, steep, L, low, wet = false, rock = ROCK) {
   if (wet) return WET;
   let c = mix(low, WOOD, L.tree === 9000 ? 0 : 0.75 * step(0.08, 0.3, steep) * (1 - step(L.tree - 200, L.tree + 100, h))); c = mix(c, rock, Math.max(step(L.tree - 250, L.tree + 250, h) * 0.85, step(0.55, 0.85, steep)));
-  return mix(c, SNOW, step(L.snow - 150, L.snow + 250, h - 500 * steep) * (1 - 0.55 * step(0.6, 0.95, steep)));
+  return mix(c, SNOW, step(L.snow - 150, L.snow + 250, h - 300 * steep) * (1 - 0.55 * step(0.6, 0.95, steep)));
 }
 
 // The same for the shader. kHue: where trees and snow begin (m above the sea), whether it is dry; the colors of the country and its rock
@@ -64,7 +68,7 @@ vec3 kLandColor(float h, float g) {
   float s = min(1.0, g * 1.3); if (kHue.z < 0.5 && h < 1.0 && g < 0.002) return ${glsl(WET)};
   vec3 c = mix(kLow, ${glsl(WOOD)}, kHue.z > 0.5 ? 0.0 : 0.75 * smoothstep(0.08, 0.3, s) * (1.0 - smoothstep(kHue.x - 200.0, kHue.x + 100.0, h)));
   c = mix(c, kRock, max(smoothstep(kHue.x - 250.0, kHue.x + 250.0, h) * 0.85, smoothstep(0.55, 0.85, s)));
-  return mix(c, ${glsl(SNOW)}, smoothstep(kHue.y - 150.0, kHue.y + 250.0, h - 500.0 * s) * (1.0 - 0.55 * smoothstep(0.6, 0.95, s)));
+  return mix(c, ${glsl(SNOW)}, smoothstep(kHue.y - 150.0, kHue.y + 250.0, h - 300.0 * s) * (1.0 - 0.55 * smoothstep(0.6, 0.95, s)));
 }
 `;
 /** Hills as three draws them: lit like everything else, with the real air in front of them. land: horizon()'s, tex: its pictures */

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { joinRings, keyhole, plainHouses, COURT } from '../src/outlines.js';
 import { aroundQuery, parkQuery, parkFeaturesQuery, ringOf } from '../src/geodata.js';
 import { packElement, unpackElement, mended } from '../src/baked.js';
+import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 
 const LAT = 41.383, LON = 2.167, KX = 111320 * Math.cos(LAT * Math.PI / 180), at = (x, z) => ({ lat: LAT - z / 111320, lon: LON + x / KX });

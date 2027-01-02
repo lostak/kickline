@@ -13,325 +13,52 @@
 <link href="vendor/fonts/fonts.css" rel="stylesheet">
 <script>try { if (window.KicklineApp && KicklineApp.insets) { const i = JSON.parse(KicklineApp.insets()), st = document.documentElement.style; window.__klInsets = i; for (const k of ["t", "r", "b", "l"]) st.setProperty("--nat-" + k, i[k] + "px"); } } catch (e) { /* not the app */ }</script>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="modulepreload" href="vendor/three.module.min.js">
-<link rel="modulepreload" href="src/spare.js">
-<link rel="modulepreload" href="src/lowdown.js">
-<link rel="modulepreload" href="src/tricks.js">
-<link rel="modulepreload" href="src/daily.js">
-<link rel="modulepreload" href="src/erosion.js">
-<link rel="modulepreload" href="src/splat.js">
-<link rel="modulepreload" href="src/localpave.js">
-<link rel="modulepreload" href="src/backstreets.js">
-<link rel="modulepreload" href="src/scooters.js">
-<link rel="modulepreload" href="src/rampshape.js">
-<link rel="modulepreload" href="src/world.js">
-<link rel="modulepreload" href="src/png.js">
-<link rel="modulepreload" href="src/heights.js">
-<link rel="modulepreload" href="src/bareland.js">
-<link rel="modulepreload" href="src/geo.js">
-<link rel="modulepreload" href="src/tiff.js">
-<link rel="modulepreload" href="src/outlines.js">
-<link rel="modulepreload" href="src/geodata.js">
-<link rel="modulepreload" href="src/medians.js">
-<link rel="modulepreload" href="src/streets.js">
-<link rel="modulepreload" href="src/carkinds.js">
-<link rel="modulepreload" href="src/streetscape.js">
-<link rel="modulepreload" href="src/bikelanes.js">
-<link rel="modulepreload" href="src/buslanes.js">
-<link rel="modulepreload" href="src/plates.js">
-<link rel="modulepreload" href="src/highfive.js">
-<link rel="modulepreload" href="src/hill.js">
-<link rel="modulepreload" href="src/dynamo.js">
-<link rel="modulepreload" href="src/graphics.js">
-<link rel="modulepreload" href="src/graphicspanel.js">
-<link rel="modulepreload" href="src/perf.js">
-<link rel="modulepreload" href="src/natas.js">
-<link rel="modulepreload" href="src/feel.js">
-<link rel="modulepreload" href="src/camera.js">
-<link rel="modulepreload" href="src/share.js">
-<link rel="modulepreload" href="src/spectate.js">
-<link rel="modulepreload" href="src/keymap.js">
-<link rel="modulepreload" href="src/tutorial.js">
-<link rel="modulepreload" href="src/circuit.js">
-<link rel="modulepreload" href="src/tracings.js">
-<link rel="modulepreload" href="src/traced.js">
-<link rel="modulepreload" href="src/tour.js">
-<link rel="modulepreload" href="src/net/skate.js">
-<link rel="modulepreload" href="src/overtime.js">
-<link rel="modulepreload" href="src/rivals.js">
-<link rel="modulepreload" href="src/contest.js">
-<link rel="modulepreload" href="src/ranking.js">
-<link rel="modulepreload" href="src/gaps.js">
-<link rel="modulepreload" href="src/progress.js">
-<link rel="modulepreload" href="src/made.js">
-<link rel="modulepreload" href="src/poolrim.js">
-<link rel="modulepreload" href="src/noise.js">
-<link rel="modulepreload" href="src/airlight.js">
-<link rel="modulepreload" href="src/skydata.js">
-<link rel="modulepreload" href="src/scatter.js">
-<link rel="modulepreload" href="src/skyfog.js">
-<link rel="modulepreload" href="src/clouds.js">
-<link rel="modulepreload" href="src/cloudmarch.js">
-<link rel="modulepreload" href="src/cloudshade.js">
-<link rel="modulepreload" href="src/ao.js">
-<link rel="modulepreload" href="src/suntops.js">
-<link rel="modulepreload" href="src/snow.js">
-<link rel="modulepreload" href="src/headlights.js">
-<link rel="modulepreload" href="src/bounce.js">
-<link rel="modulepreload" href="src/fluid.js">
-<link rel="modulepreload" href="src/stir.js">
-<link rel="modulepreload" href="src/rain.js">
-<link rel="modulepreload" href="src/nightlight.js">
-<link rel="modulepreload" href="src/shops.js">
-<link rel="modulepreload" href="src/citynames.js">
-<link rel="modulepreload" href="src/region.js">
-<link rel="modulepreload" href="src/built.js">
-<link rel="modulepreload" href="src/skyline.js">
-<link rel="modulepreload" href="src/bag.js">
-<link rel="modulepreload" href="src/facade.js">
-<link rel="modulepreload" href="src/towershape.js">
-<link rel="modulepreload" href="src/lots.js">
-<link rel="modulepreload" href="src/outskirts.js">
-<link rel="modulepreload" href="src/citylayout.js">
-<link rel="modulepreload" href="src/toldos.js">
-<link rel="modulepreload" href="src/trim.js">
-<link rel="modulepreload" href="src/blades.js">
-<link rel="modulepreload" href="src/streetsigns.js">
-<link rel="modulepreload" href="src/canopy.js">
-<link rel="modulepreload" href="src/pocketspots.js">
-<link rel="modulepreload" href="src/avenue.js">
-<link rel="modulepreload" href="src/moped.js">
-<link rel="modulepreload" href="src/bus.js">
-<link rel="modulepreload" href="src/body.js">
-<link rel="modulepreload" href="src/cyclists.js">
-<link rel="modulepreload" href="src/drive.js">
-<link rel="modulepreload" href="src/treelawn.js">
-<link rel="modulepreload" href="src/mvt.js">
-<link rel="modulepreload" href="src/surround.js">
-<link rel="modulepreload" href="src/paths.js">
-<link rel="modulepreload" href="src/riders.js">
-<link rel="modulepreload" href="src/people.js">
-<link rel="modulepreload" href="src/craftsman.js">
-<link rel="modulepreload" href="src/dressing.js">
-<link rel="modulepreload" href="src/courtyards.js">
-<link rel="modulepreload" href="src/downunder.js">
-<link rel="modulepreload" href="src/rooftiles.js">
-<link rel="modulepreload" href="src/gardens.js">
-<link rel="modulepreload" href="src/works.js">
-<link rel="modulepreload" href="src/muralart.js">
-<link rel="modulepreload" href="src/murals.js">
-<link rel="modulepreload" href="src/habits.js">
-<link rel="modulepreload" href="src/openroofs.js">
-<link rel="modulepreload" href="src/citystreets.js">
-<link rel="modulepreload" href="src/curb.js">
-<link rel="modulepreload" href="src/flatland.js">
-<link rel="modulepreload" href="src/physics.js">
-<link rel="modulepreload" href="src/species.js">
-<link rel="modulepreload" href="src/mirror.js">
-<link rel="modulepreload" href="src/watertrace.js">
-<link rel="modulepreload" href="src/waves.js">
-<link rel="modulepreload" href="src/water.js">
-<link rel="modulepreload" href="src/deckline.js">
-<link rel="modulepreload" href="src/bridges.js">
-<link rel="modulepreload" href="src/walk.js">
-<link rel="modulepreload" href="src/phonehud.js">
-<link rel="modulepreload" href="src/buzz.js">
-<link rel="modulepreload" href="src/controls.js">
-<link rel="modulepreload" href="src/moveview.js">
-<link rel="modulepreload" href="src/path.js">
-<link rel="modulepreload" href="src/flick.js">
-<link rel="modulepreload" href="src/flickui.js">
-<link rel="modulepreload" href="src/over.js">
-<link rel="modulepreload" href="src/maplight.js">
-<link rel="modulepreload" href="src/featured.js">
-<link rel="modulepreload" href="src/everyday.js">
-<link rel="modulepreload" href="src/tourui.js">
-<link rel="modulepreload" href="src/gapui.js">
-<link rel="modulepreload" href="src/circuitui.js">
-<link rel="modulepreload" href="src/overtimeui.js">
-<link rel="modulepreload" href="src/contestui.js">
-<link rel="modulepreload" href="src/rivalui.js">
-<link rel="modulepreload" href="src/skatebar.js">
-<link rel="modulepreload" href="src/tomare.js">
-<link rel="modulepreload" href="src/roadstone.js">
-<link rel="modulepreload" href="src/litelight.js">
-<link rel="modulepreload" href="src/trafficview.js">
-<link rel="modulepreload" href="src/shorebank.js">
-<link rel="modulepreload" href="src/rider.js">
-<link rel="modulepreload" href="src/sss.js">
-<link rel="modulepreload" href="src/matter.js">
-<link rel="modulepreload" href="src/clothes.js">
-<link rel="modulepreload" href="src/peopleview.js">
-<link rel="modulepreload" href="src/bikeview.js">
-<link rel="modulepreload" href="src/scooterview.js">
-<link rel="modulepreload" href="src/carparks.js">
-<link rel="modulepreload" href="src/diamonds.js">
-<link rel="modulepreload" href="src/pitches.js">
-<link rel="modulepreload" href="src/squares.js">
-<link rel="modulepreload" href="src/paving.js">
-<link rel="modulepreload" href="src/fuse.js">
-<link rel="modulepreload" href="src/board.js">
-<link rel="modulepreload" href="src/blackout.js">
-<link rel="modulepreload" href="src/closeup.js">
-<link rel="modulepreload" href="src/carwheel.js">
-<link rel="modulepreload" href="src/surface.js">
-<link rel="modulepreload" href="src/season.js">
-<link rel="modulepreload" href="src/leaves.js">
-<link rel="modulepreload" href="src/bare.js">
-<link rel="modulepreload" href="src/sparks.js">
-<link rel="modulepreload" href="src/marks.js">
-<link rel="modulepreload" href="src/underdeck.js">
-<link rel="modulepreload" href="src/skated.js">
-<link rel="modulepreload" href="src/rainbow.js">
-<link rel="modulepreload" href="src/shedtrim.js">
-<link rel="modulepreload" href="src/roofing.js">
-<link rel="modulepreload" href="src/watertanks.js">
-<link rel="modulepreload" href="src/pipes.js">
-<link rel="modulepreload" href="src/rampside.js">
-<link rel="modulepreload" href="src/fall.js">
-<link rel="modulepreload" href="src/elbowroom.js">
-<link rel="modulepreload" href="src/speck.js">
-<link rel="modulepreload" href="src/rays.js">
-<link rel="modulepreload" href="src/post.js">
-<link rel="modulepreload" href="src/clipmap.js">
-<link rel="modulepreload" href="src/hills.js">
-<link rel="modulepreload" href="src/landlook.js">
-<link rel="modulepreload" href="src/madeland.js">
-<link rel="modulepreload" href="src/shelter.js">
-<link rel="modulepreload" href="src/sun.js">
-<link rel="modulepreload" href="src/blockfronts.js">
-<link rel="modulepreload" href="src/oriels.js">
-<link rel="modulepreload" href="src/soup.js">
-<link rel="modulepreload" href="src/verandas.js">
-<link rel="modulepreload" href="src/eaves.js">
-<link rel="modulepreload" href="src/spotview.js">
-<link rel="modulepreload" href="src/pieces.js">
-<link rel="modulepreload" href="src/pieceview.js">
-<link rel="modulepreload" href="src/trains.js">
-<link rel="modulepreload" href="src/rails.js">
-<link rel="modulepreload" href="src/trainlines.js">
-<link rel="modulepreload" href="src/washmesh.js">
-<link rel="modulepreload" href="src/tanks.js">
-<link rel="modulepreload" href="src/archways.js">
-<link rel="modulepreload" href="src/skyprobe.js">
-<link rel="modulepreload" href="src/skynine.js">
-<link rel="modulepreload" href="src/glare.js">
-<link rel="modulepreload" href="src/chimsmoke.js">
-<link rel="modulepreload" href="src/brackets.js">
-<link rel="modulepreload" href="src/powerlines.js">
-<link rel="modulepreload" href="src/powerview.js">
-<link rel="modulepreload" href="src/grabs.js">
-<link rel="modulepreload" href="src/bend.js">
-<link rel="modulepreload" href="src/outfit.js">
-<link rel="modulepreload" href="src/penumbra.js">
-<link rel="modulepreload" href="src/daylit.js">
-<link rel="modulepreload" href="src/grass.js">
-<link rel="modulepreload" href="src/skylights.js">
-<link rel="modulepreload" href="src/crane.js">
-<link rel="modulepreload" href="src/buildsite.js">
-<link rel="modulepreload" href="src/housetrim.js">
-<link rel="modulepreload" href="src/roofgear.js">
-<link rel="modulepreload" href="src/rooflife.js">
-<link rel="modulepreload" href="src/curbstone.js">
-<link rel="modulepreload" href="src/yard.js">
-<link rel="modulepreload" href="src/shadowcache.js">
-<link rel="modulepreload" href="src/inview.js">
-<link rel="modulepreload" href="src/weld.js">
-<link rel="modulepreload" href="src/walllamps.js">
-<link rel="modulepreload" href="src/streetcorners.js">
-<link rel="modulepreload" href="src/netting.js">
-<link rel="modulepreload" href="src/leafskin.js">
-<link rel="modulepreload" href="src/bladeview.js">
-<link rel="modulepreload" href="src/stonefronts.js">
-<link rel="modulepreload" href="src/stepgables.js">
-<link rel="modulepreload" href="src/wear.js">
-<link rel="modulepreload" href="src/treepits.js">
-<link rel="modulepreload" href="src/arena.js">
-<link rel="modulepreload" href="src/structures.js">
-<link rel="modulepreload" href="src/deckpaint.js">
-<link rel="modulepreload" href="src/dressview.js">
-<link rel="modulepreload" href="src/unseen.js">
-<link rel="modulepreload" href="src/cells.js">
-<link rel="modulepreload" href="src/carview.js">
-<link rel="modulepreload" href="src/swap.js">
-<link rel="modulepreload" href="src/roadedge.js">
-<link rel="modulepreload" href="src/render.js">
-<link rel="modulepreload" href="src/sound.js">
-<link rel="modulepreload" href="src/openmap.js">
-<link rel="modulepreload" href="src/bakedphoto.js">
-<link rel="modulepreload" href="src/globe.js">
-<link rel="modulepreload" href="src/swclient.js">
-<link rel="modulepreload" href="src/space.js">
-<link rel="modulepreload" href="src/ownview.js">
-<link rel="modulepreload" href="src/raceview.js">
-<link rel="modulepreload" href="src/flood.js">
-<link rel="modulepreload" href="src/outrun.js">
-<link rel="modulepreload" href="src/river.js">
-<link rel="modulepreload" href="src/riverrun.js">
-<link rel="modulepreload" href="src/net/tag.js">
-<link rel="modulepreload" href="src/tagview.js">
-<link rel="modulepreload" href="src/net/keep.js">
-<link rel="modulepreload" href="src/net/bingo.js">
-<link rel="modulepreload" href="src/bingoview.js">
-<link rel="modulepreload" href="src/net/race.js">
-<link rel="modulepreload" href="src/net/downhill.js">
-<link rel="modulepreload" href="src/net/own.js">
-<link rel="modulepreload" href="src/appmode.js">
-<link rel="modulepreload" href="src/portal.js">
-<link rel="modulepreload" href="src/patch.js">
-<link rel="modulepreload" href="src/net/config.js">
-<link rel="modulepreload" href="src/rank.js">
-<link rel="modulepreload" href="src/net/street.js">
-<link rel="modulepreload" href="src/net/state.js">
-<link rel="modulepreload" href="src/spotbest.js">
-<link rel="modulepreload" href="src/net/doubles.js">
-<link rel="modulepreload" href="src/net/mesh.js">
-<link rel="modulepreload" href="src/net/session.js">
-<link rel="modulepreload" href="src/net/online.js">
-<link rel="modulepreload" href="src/net/transport.js">
-<link rel="modulepreload" href="src/net/lobby.js">
-<link rel="modulepreload" href="src/net/party.js">
-<link rel="modulepreload" href="src/crew.js">
-<link rel="modulepreload" href="src/birds.js">
-<link rel="modulepreload" href="src/hangout.js">
-<link rel="modulepreload" href="src/railsound.js">
-<link rel="modulepreload" href="src/plaza.js">
-<link rel="modulepreload" href="src/parkgen.js">
-<link rel="modulepreload" href="src/hillside.js">
-<link rel="modulepreload" href="src/podium.js">
-<link rel="modulepreload" href="src/baked.js">
-<link rel="modulepreload" href="src/footprints.js">
-<link rel="modulepreload" href="src/pmtiles.js">
-<link rel="modulepreload" href="src/morehouses.js">
-<link rel="modulepreload" href="src/streetgrade.js">
-<link rel="modulepreload" href="src/openspot.js">
-<link rel="modulepreload" href="src/undercroft.js">
-<link rel="modulepreload" href="src/backyards.js">
-<link rel="modulepreload" href="src/startspot.js">
-<link rel="modulepreload" href="src/townways.js">
-<link rel="modulepreload" href="src/treeroom.js">
-<link rel="modulepreload" href="src/curbroom.js">
-<link rel="modulepreload" href="src/place.js">
-<link rel="modulepreload" href="src/packlist.js">
-<link rel="modulepreload" href="src/ghostline.js">
-<link rel="modulepreload" href="src/lineup.js">
-<link rel="modulepreload" href="src/crazysdk.js">
-<link rel="modulepreload" href="src/keys.js">
-<link rel="modulepreload" href="src/taps.js">
-<link rel="modulepreload" href="src/teleport.js">
-<link rel="modulepreload" href="src/areamap.js">
-<link rel="modulepreload" href="src/make.js">
-<link rel="modulepreload" href="src/replay.js">
-<link rel="modulepreload" href="src/tape.js">
-<link rel="modulepreload" href="src/clip.js">
-<link rel="modulepreload" href="src/takes.js">
-<link rel="modulepreload" href="src/streettape.js">
-<link rel="modulepreload" href="src/linequeue.js">
-<link rel="modulepreload" href="src/appupdate.js">
-<link rel="modulepreload" href="src/regain.js">
-<link rel="modulepreload" href="src/profilepage.js">
-<link rel="modulepreload" href="src/cardturns.js">
-<link rel="modulepreload" href="src/main.js">
+<meta name="kl-pack" content="95db256a01c8c4db">
+<link rel="modulepreload" href="pack/chunk-FRBT67VM.js">
+<link rel="modulepreload" href="pack/chunk-LPYFKDMP.js">
+<link rel="modulepreload" href="pack/chunk-JYK53RYE.js">
+<link rel="modulepreload" href="pack/chunk-I343YS4M.js">
+<link rel="modulepreload" href="pack/chunk-NMFBHUKT.js">
+<link rel="modulepreload" href="pack/chunk-N25DOE5J.js">
+<link rel="modulepreload" href="pack/chunk-26P6OAMI.js">
+<link rel="modulepreload" href="pack/chunk-3VLG6KJ5.js">
+<link rel="modulepreload" href="pack/chunk-73B7U4EW.js">
+<link rel="modulepreload" href="pack/chunk-TFZ23TOU.js">
+<link rel="modulepreload" href="pack/chunk-MN2N2EKP.js">
+<link rel="modulepreload" href="pack/chunk-AHIIHMDP.js">
+<link rel="modulepreload" href="pack/chunk-PHM3LRY6.js">
+<link rel="modulepreload" href="pack/chunk-Q3QOXUVX.js">
+<link rel="modulepreload" href="pack/chunk-PP5LEOBT.js">
+<link rel="modulepreload" href="pack/chunk-BI6APM7B.js">
+<link rel="modulepreload" href="pack/chunk-GVRCWR26.js">
+<link rel="modulepreload" href="pack/chunk-T7H5SMOC.js">
+<link rel="modulepreload" href="pack/chunk-CZ4JLVM7.js">
+<link rel="modulepreload" href="pack/chunk-KD5EAAWW.js">
+<link rel="modulepreload" href="pack/chunk-E542U53M.js">
+<link rel="modulepreload" href="pack/chunk-HJEOCDOG.js">
+<link rel="modulepreload" href="pack/chunk-UDOIINYH.js">
+<link rel="modulepreload" href="pack/chunk-N3TTOF2P.js">
+<link rel="modulepreload" href="pack/chunk-NF2UJNKH.js">
+<link rel="modulepreload" href="pack/chunk-2G3CKXWK.js">
+<link rel="modulepreload" href="pack/chunk-73W642MW.js">
+<link rel="modulepreload" href="pack/chunk-W3DDHPAF.js">
+<link rel="modulepreload" href="pack/chunk-UZDFRDO5.js">
+<link rel="modulepreload" href="pack/chunk-WRST4JX2.js">
+<link rel="modulepreload" href="pack/chunk-MCEE4CBR.js">
+<link rel="modulepreload" href="pack/chunk-7V2WCVBE.js">
+<link rel="modulepreload" href="pack/chunk-N7UGORDU.js">
+<link rel="modulepreload" href="pack/chunk-TNJQHZL7.js">
+<link rel="modulepreload" href="pack/chunk-MIJLNZLU.js">
+<link rel="modulepreload" href="pack/chunk-EHPHKDDO.js">
+<link rel="modulepreload" href="pack/chunk-PPS6KUSZ.js">
+<link rel="modulepreload" href="pack/chunk-LYFILAWV.js">
+<link rel="modulepreload" href="pack/chunk-7YPJKQK5.js">
+<link rel="modulepreload" href="pack/chunk-3F7OBJIU.js">
+<link rel="modulepreload" href="pack/chunk-IXJZP2I5.js">
+<link rel="modulepreload" href="pack/chunk-O7IPL7BF.js">
+<link rel="modulepreload" href="pack/chunk-77GV5XMC.js">
+<link rel="modulepreload" href="pack/chunk-WOT6VMZA.js">
+<link rel="modulepreload" href="pack/main-e5efd056.js">
 <style>
 /* VOICE: a skate video at golden hour, a little sci-fi: confident, playful, terse.
    IDEA: the city as a spot map, like a filmer's notebook of spots turned into a HUD.
@@ -407,7 +134,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .sk.pty .pi{display:grid;place-items:center;background:rgba(200,255,46,.16);color:var(--lime);font:700 13px Manrope;font-style:normal}.sk.pty.on{border-color:rgba(200,255,46,.45)}.sk.pty span{max-width:60%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #ptyInvite{position:fixed;left:50%;top:calc(12px + var(--sat));transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;max-width:calc(100vw - 24px - var(--sal) - var(--sar));font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.4)}#ptyInvite.hide{display:none}#ptyInvite b{color:var(--lime)}#ptyInvite .btn{min-height:40px;padding:0 12px}
 .sec{font-size:13px;color:var(--dim);font-weight:700;margin:4px 2px -4px}
-#hint{position:absolute;left:50%;bottom:calc(18px + var(--sab));transform:translateX(-50%);padding:10px 16px;font-size:14px;color:var(--dim);white-space:nowrap;pointer-events:none}
+#hint{position:absolute;left:calc(50% - 178px);bottom:calc(46px + var(--sab));transform:translateX(-50%);padding:10px 16px;font-size:14px;color:var(--dim);width:max-content;max-width:calc(100vw - 392px);text-align:center;pointer-events:none}
 #hint b{color:var(--ink)}
 .pin{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;border:0;background:none;padding:0 0 10px;display:flex;flex-direction:column;align-items:center}
 .pin span{background:var(--lime);color:#14160a;font:700 13px "Chakra Petch",sans-serif;padding:6px 10px;border-radius:999px;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.35)}
@@ -534,7 +261,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 #search{display:flex;gap:6px}#search input{flex:1;min-height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink);font:16px Manrope;padding:0 12px}
 #gStatus{font-size:13px;color:var(--dim);min-height:1.3em}
 #recapCard{font-size:13px;padding:8px 10px;border-radius:10px;background:rgba(200,255,46,.08);border:1px solid rgba(200,255,46,.35)}#recapCard b{color:var(--lime)}#recapCard .rank.top{color:var(--lime);font-weight:700}
-#attrib{position:fixed;left:calc(10px + var(--sal));bottom:calc(4px + var(--sab));font-size:11px;color:rgba(255,255,255,.75);text-shadow:0 1px 3px #000;pointer-events:none;z-index:2;max-width:60vw}#attrib a{color:inherit;pointer-events:auto;text-decoration:underline dotted}body.touch #attrib a{pointer-events:none}
+#attrib{position:fixed;left:calc(10px + var(--sal));bottom:calc(4px + var(--sab));font-size:11px;color:rgba(255,255,255,.75);text-shadow:0 1px 3px #000;pointer-events:none;z-index:2;max-width:min(60vw,calc(100vw - 392px))}#attrib a{color:inherit;pointer-events:auto;text-decoration:underline dotted}body.touch #attrib a{pointer-events:none}
 .q{font:700 11px Manrope;padding:2px 8px;border-radius:999px;align-self:center;white-space:nowrap}
 .q-lidar{background:#c8ff2e;color:#14160a}.q-mapped{background:#58c4ff;color:#06202e}.q-generated{background:rgba(255,255,255,.16);color:var(--ink)}
 #hLearn{display:block;margin:6px -6px -4px;padding:4px 6px;min-height:44px;max-width:min(230px,46vw);text-align:left;background:none;border:0;border-top:1px solid rgba(255,255,255,.16);color:#fff;font:600 12px/1.5 Manrope;pointer-events:auto;cursor:pointer}#hLearn.hide,#hud:has(#tut:not(.hide)) #hLearn,#hud:has(#crewTag:not(.hide)) #hLearn{display:none}#hLearn b{display:block;color:var(--lime);font-size:13px}#hLearn kbd{background:rgba(255,255,255,.16);border-radius:5px;padding:0 5px;font:700 11px/1.6 Manrope}
@@ -546,6 +273,10 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 #loading{position:fixed;inset:0;display:grid;place-items:center;background:rgba(6,8,20,.6);z-index:15}
 #loading .glass{padding:24px;width:min(420px,92vw)}#loading h2{font-size:26px}#lStep{color:var(--dim);margin:8px 0 0;min-height:3em}
 #loading .bar{width:100%}
+/* the place's own picture while it loads (src/pics.js): sharp in the card, and soft behind it */
+#loading img{display:none}#loading.pic{background:#0b0e24}#loading.pic>img{display:block;position:absolute;inset:-4%;width:108%;height:108%;object-fit:cover;filter:blur(14px) brightness(.55)}#loading.pic .glass{position:relative;overflow:hidden;padding-top:0}#loading.pic .glass img{display:block;width:calc(100% + 48px);height:auto;margin:0 -24px 16px;aspect-ratio:16/10;object-fit:cover;background:#232a4d}
+@media(max-height:500px){#loading.pic .glass{display:grid;grid-template-columns:200px 1fr;column-gap:20px;width:min(620px,92vw);padding:0 22px 0 0;align-content:center}#loading.pic .glass img{grid-row:1/5;width:100%;height:100%;min-height:190px;margin:0;aspect-ratio:auto}#loading.pic .glass h2{margin-top:18px}#loading.pic .row{margin-bottom:16px}}
+#specialList .spot.thumb{display:block;position:relative;padding:10px 12px 11px 112px;min-height:96px}.spot.thumb img{position:absolute;left:0;top:0;width:100px;height:100%;object-fit:cover;background:#232a4d}#specialList .spot.thumb h3{white-space:normal;overflow:visible}.spot.thumb .q{display:inline-block;margin:3px 0 4px}
 /* the trick list: the words wrap, never cut; rows of a group are all as tall as its tallest (src/moveview.js) */
 #moveList h3{font-size:16px;margin:18px 0 4px;color:var(--lime)}#moveCount{margin:8px 0 0;color:var(--lime);font-weight:700}
 .mvs{list-style:none;margin:0;padding:0;display:grid;grid-auto-rows:1fr}.mvs li{display:grid;grid-template-columns:minmax(0,1fr) auto 44px;gap:4px 12px;align-content:center;padding:8px 4px;border-bottom:1px solid var(--line);font-size:14px;line-height:1.35}
@@ -589,7 +320,7 @@ body.making #hud,body.making #tbtns,body.making #attrib,body.making #stTop,body.
 #area{padding:0}#area .glass{position:absolute;inset:0;width:auto;max-height:none;padding:0;border-radius:0;border:0;overflow:hidden;background:#12152e}
 #area canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
 #area .ahead{position:absolute;top:calc(10px + var(--sat));left:calc(10px + var(--sal));right:calc(10px + var(--sar));display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 8px 8px 16px;border-radius:16px;background:rgba(14,16,36,.86);border:1px solid var(--line)}#area .ahead button{min-height:44px;flex:none}
-#area h2{font-size:20px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#area p{margin:1px 0 0;font-size:13px;color:var(--dim)}#area .ahead>div{min-width:0}#area #areaNote.warn{color:#ffbf8a}
+#area h2{font-size:20px;margin:0;line-height:1.15;overflow-wrap:break-word}#area p{margin:1px 0 0;font-size:13px;color:var(--dim)}#area .ahead>div{min-width:0}#area #areaNote.warn{color:#ffbf8a}
 body.touch #tools{gap:6px;flex-wrap:nowrap}
 body.touch #tools button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:52px;min-width:52px;min-height:50px;padding:0;font-size:10px;line-height:1.1}
 body.touch #tools button::before{content:"";width:21px;height:21px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
@@ -637,6 +368,8 @@ body.touch #tbtns [data-k=special],body.touch #tbtns [data-k=shove]{font-size:10
 #boardBody li{height:40px;box-sizing:border-box;white-space:nowrap;overflow:hidden}
 .goals{grid-auto-rows:1fr}.goals li{min-height:1.5em}.goals li>span{overflow-wrap:break-word;min-width:0}
 .cts{display:grid;gap:8px;grid-auto-rows:1fr}#specialList .cts .spot p{white-space:normal}
+/* a real park's name has the whole row: "Lee & Joe Jamail Skatepark" and a badge do not fit on one line of a phone */
+.cts .spot[data-id] h3{grid-column:1/-1}.cts .spot[data-id] .q{grid-area:2/2}.cts .spot[data-id] p{grid-area:2/1}
 /* ---- The Locker (src/garage.js): full-bleed 3D room, HUD inside the safe area ---- */
 #locker{padding:0;display:block;background:#0b0d18;z-index:25}
 #gCanvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
@@ -653,9 +386,9 @@ body.touch #tbtns [data-k=special],body.touch #tbtns [data-k=shove]{font-size:10
 .ginfo{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(200,255,46,.35);margin-bottom:10px}.ginfo.locked{border-color:rgba(255,255,255,.14)}
 .ginfo>i{flex:none;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.35)}.ginfo>div{display:grid;gap:3px;min-width:0;flex:1}.ginfo b{font:700 16px "Chakra Petch",sans-serif}.ginfo span{font-size:13px}.ginfo small{font-size:11px;color:var(--dim)}
 .ginfo em,.pf-bar{display:block;height:5px;border-radius:5px;background:rgba(255,255,255,.12);overflow:hidden}.ginfo em u{display:block;height:100%;background:var(--lime)}
-.gitems{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.gitems{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr;gap:6px}
 .gitems button{display:grid;justify-items:center;gap:4px;padding:8px 4px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);font:600 12px Manrope;cursor:pointer;min-height:76px;min-width:0}
-.gitems button i{width:26px;height:26px;border-radius:50%;border:1px solid rgba(255,255,255,.3)}.gitems button span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gitems button small{font-size:10px;color:var(--dim);min-height:12px}
+.gitems button i{width:26px;height:26px;border-radius:50%;border:1px solid rgba(255,255,255,.3)}.gitems button{align-content:center}.gitems button span{max-width:100%;line-height:1.2;overflow-wrap:break-word;text-align:center}.gitems button small{font-size:10px;color:var(--dim);min-height:12px}
 .gitems button.on{border-color:var(--lime);background:rgba(200,255,46,.12)}.gitems button.on small{color:var(--lime)}.gitems button.locked{opacity:.55}.gitems button.sel{outline:2px solid #fff;outline-offset:-2px}
 i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 0,75% 45%,58% 60%,58% 78%,75% 78%,75% 100%,25% 100%,25% 78%,42% 78%,42% 60%,25% 45%)}i.tr.gold{background:linear-gradient(135deg,#fff2a8,#ffcf3a 45%,#b8860b)}
 .gfit{display:grid;gap:6px}.gfit button{display:grid;grid-template-columns:28px 64px 1fr;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);font:600 13px Manrope;cursor:pointer;text-align:left;min-height:44px}
@@ -668,8 +401,9 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
   .gitems{grid-template-columns:repeat(4,1fr)}.gitems button{min-height:68px}
   #gHint{left:12px;right:12px;bottom:calc(36% + 14px);text-align:center}
 }
+@media (max-width:400px){#gTop h2{font-size:15px;flex:none}#gTop .btn{padding:0 8px;font-size:12px}#gLv{min-width:0}#gLv b{font-size:12px}}
 @media (max-height:500px) and (orientation:landscape){
-  #gTop{top:6px;padding:4px 6px 4px 12px}#gTop h2{font-size:17px}#gStations{top:58px;max-width:calc(100% - 300px)}#gStations button{min-height:32px}
+  #gTop{top:6px;padding:4px 6px 4px 12px}#gTop h2{font-size:17px}#gStations{top:58px;max-width:calc(100% - 298px);gap:4px}#gStations button{min-height:32px;padding:0 9px}
   #gPanel{top:58px;bottom:6px;width:270px;padding:10px}.gitems{grid-template-columns:repeat(3,1fr)}.gitems button{min-height:62px}
   #gHint{right:290px}
 }
@@ -678,7 +412,7 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 .gpres{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .gpre{display:grid;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);overflow:hidden}.gpre.on{border-color:var(--lime);background:rgba(200,255,46,.1)}.gpre.empty{border-style:dashed}
 .gpre>button{display:grid;gap:3px;justify-items:start;padding:8px 10px;background:none;border:0;color:var(--ink);font:600 12px Manrope;cursor:pointer;text-align:left;min-height:56px;min-width:0}
-.gpre>button b{font:700 13px Manrope}.gpre>button small{font-size:10px;color:var(--dim);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gpre>button b{font:700 13px Manrope}.gpre>button small{font-size:10px;line-height:1.25;color:var(--dim);max-width:100%}
 .gself{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px}.gself.skin{grid-template-columns:repeat(8,1fr);gap:4px}.gself.skin i{width:24px;height:24px}.gself.hair{grid-template-columns:repeat(auto-fill,minmax(76px,1fr))}.gself button{display:grid;place-items:center;min-height:44px;min-width:0;padding:4px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);font:600 12px Manrope;cursor:pointer}.gself i{width:28px;height:28px;border-radius:50%;border:1px solid rgba(255,255,255,.3)}.gself button.on{border-color:var(--lime);background:rgba(200,255,46,.12);color:var(--lime)}
 .gsw{display:flex;gap:3px}.gsw i{width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,.3)}
 .gpre>span{display:flex;border-top:1px solid var(--line)}.gpre>span button{flex:1;min-height:32px;background:none;border:0;color:var(--dim);font:700 11px Manrope;cursor:pointer}.gpre>span button+button{border-left:1px solid var(--line);flex:0 0 36px}
@@ -711,8 +445,8 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 .pf-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}.pf-list li{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.05);min-height:44px;box-sizing:border-box}
 .pf-list li>b:first-child{color:var(--dim)}.pf-list li span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pf-list li span small{display:block;color:var(--dim);font-size:11px}.pf-list li>b:last-child{font:700 16px "Chakra Petch",sans-serif;color:var(--lime)}
 .pf-ach{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}.pf-ach i{display:block;aspect-ratio:1;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);position:relative}
-.pf-ach i.done{background:linear-gradient(135deg,rgba(255,242,168,.25),rgba(255,207,58,.18));border-color:rgba(255,207,58,.6)}.pf-ach i::after{content:attr(data-n);position:absolute;inset:auto 4px 4px;font:700 9px Manrope;color:var(--dim);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pf-ach i::before{content:"";position:absolute;left:50%;top:22%;width:40%;height:44%;transform:translateX(-50%);background:#3a3f55;clip-path:polygon(20% 0,80% 0,75% 45%,58% 60%,58% 78%,75% 78%,75% 100%,25% 100%,25% 78%,42% 78%,42% 60%,25% 45%)}.pf-ach i.done::before{background:linear-gradient(135deg,#fff2a8,#ffcf3a 45%,#b8860b)}
+.pf-ach i.done{background:linear-gradient(135deg,rgba(255,242,168,.25),rgba(255,207,58,.18));border-color:rgba(255,207,58,.6)}.pf-ach i::after{content:attr(data-n);position:absolute;inset:auto 4px 4px;font:700 9px/1.1 Manrope;color:var(--dim);text-align:center}
+.pf-ach i::before{content:"";position:absolute;left:50%;top:12%;width:38%;height:42%;transform:translateX(-50%);background:#3a3f55;clip-path:polygon(20% 0,80% 0,75% 45%,58% 60%,58% 78%,75% 78%,75% 100%,25% 100%,25% 78%,42% 78%,42% 60%,25% 45%)}.pf-ach i.done::before{background:linear-gradient(135deg,#fff2a8,#ffcf3a 45%,#b8860b)}
 .pf-ach i.done::after{color:#ffe9a0}
 .pf-fit{display:flex;flex-wrap:wrap;gap:6px}.pf-fit span{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.06);font-size:12px}.pf-fit i{width:12px;height:12px;border-radius:50%}
 @media (max-width:520px){.pf-hero{grid-template-columns:96px 1fr}.pf-hero img,.pf-hero .pf-ph{width:96px;height:122px}.pf-hero h2{font-size:24px}}
@@ -724,7 +458,7 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 @media (max-width:760px),(max-height:520px){.appmode #panel{max-height:72vh}}
 /* game portal builds (src/portal.js): featured parks + Kickline City, no place search; no text selection or callouts on phones (CrazyGames mobile rule) */
 #brand .portal{display:none}.portal #brand .portal{display:block}.portal #brand .web{display:none}
-.portal #search,.portal #hint{display:none!important}
+.portal #search,.portal #hint{display:none!important}body:not(.portal) .onlyportal{display:none!important}
 body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}body.portal input{-webkit-user-select:text;user-select:text}
 </style>
 </head>
@@ -768,7 +502,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
 
 <div id="ptyInvite" class="glass hide" role="status" aria-live="polite"></div>
 
-<div id="loading" class="hide"><div class="glass">
+<div id="loading" class="hide"><img alt="" aria-hidden="true"><div class="glass"><img alt="" width="480" height="300">
   <h2 id="lTitle">Loading</h2><p id="lStep"></p><div class="bar"><i id="lBar"></i></div>
   <div class="row"><button class="btn" id="lCancel">Cancel</button></div>
 </div></div>
@@ -846,7 +580,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
 
 <div class="modal hide" id="welcome"><div class="glass">
   <h2>Welcome to Kickline</h2>
-  <p style="color:var(--dim)">Skate any skatepark on Earth, built from real maps and terrain. New here? A two-minute tutorial teaches pushing, ollies, flips, grabs and grinds.</p>
+  <p style="color:var(--dim)"><span id="wWhat">Skate any skatepark on Earth, built from real maps and terrain.</span> New here? A two-minute tutorial teaches pushing, ollies, flips, grabs and grinds.</p>
   <div class="row"><button class="btn go" id="wTut" type="button">Start the tutorial</button><button class="btn" data-close type="button">Skip, show me the globe</button></div>
 </div></div>
 
@@ -928,6 +662,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
     <label for="sCars">Street life<small>Cars and people on the real streets, and the locals at the park. Cars stop for lights and brake for you; hang on to a bumper for a tow.</small></label><input type="checkbox" id="sCars">
     <label for="sMoon">Moon gravity<small>Fun mode: about a third of the gravity. Huge, floaty airs.</small></label><input type="checkbox" id="sMoon">
   </div>
+  <p class="onlyportal" style="color:var(--dim);font-size:13px">Skaters in your session or party see your name and how you skate. <a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">Privacy notice</a></p>
   <div class="row"><button class="btn go" data-close>Done</button></div>
 </div></div>
 
@@ -955,6 +690,6 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
   <div class="row"><button class="btn go" id="rCopy">Copy result</button><button class="btn go hide" id="rNext">Next stop</button><button class="btn" id="rAgain">Skate again</button><button class="btn" id="rMap">Map</button></div>
 </div></div>
 
-<script type="module" src="src/main.js"></script>
+<script type="module" src="pack/main-e5efd056.js"></script>
 </body>
 </html>
