@@ -4,7 +4,7 @@
 import { STOPS, TOTAL } from './tour.js';
 
 // pictures in a 60 x 36 box, lines only ('f:' in front: filled)
-const ART = {
+export const ART = {
   venice: ['M24 34c2-8 2-14 0-20', 'M24 14c-4-5-9-5-12-1M24 14c-5-1-9 2-9 6M24 14c0-5 4-8 9-7M24 14c5-2 9 1 10 5M24 14c2 2 3 5 2 8', 'f:M44 17a6 6 0 1 0 .01 0z', 'M6 34h48'],
   stoner: ['f:M8 12h19v5a9 8 0 0 1-18 0zM33 12h19l-1 5a9 8 0 0 1-18 0z', 'M27 14q3-3 6 0', 'M16 32h28M20 28h20'],
   vanshb: ['M4 12h44v4H4zM10 16v16M20 16v16M30 16v16M40 16v16', 'M44 12V6h6v6', 'M2 32q5-5 10 0t10 0 10 0 10 0 10 0 6-3'],

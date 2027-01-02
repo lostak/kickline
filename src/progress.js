@@ -86,6 +86,9 @@ export const ACHIEVEMENTS = [
   A('tour-1', 'First Stamp', 'Make the jump of a real park on the World Tour.', 'stamps', 1, 150),
   A('tour-11', 'Frequent Flyer', 'Get 11 stamps in your passport.', 'stamps', 11, 900, 'wheels-jetlag'),
   A('tour-22', 'Round the World', 'Get every stamp of the World Tour.', 'stamps', STAMPS, 3000, 'deck-passport'),
+  A('bets-1', 'You\'re On', 'Win a bet with the locals at a real park.', 'bets', 1, 150),
+  A('stickers-10', 'Sticker Swap', 'Win the stickers of 10 cities.', 'stickers', 10, 1000),
+  A('stickers-45', 'Sticker Bomb', 'Win every city\'s sticker.', 'stickers', STAMPS, 3000, 'deck-stickers'),
   A('open-1', 'On the Box', 'Win a medal at an Open.', 'medals', 1, 200),
   A('open-10', 'Crowd Favorite', 'Win medals at 10 Opens.', 'medals', 10, 1200, 'wheels-medal'),
   A('open-gold', 'Gold Everywhere', 'Win every Open of the World Tour.', 'golds', STAMPS, 4000, 'deck-open'),
@@ -184,6 +187,7 @@ export const GEAR = [
   G('deck-passport', 'deck', 'Passport', '#16264f', { ach: 'tour-22' }, { pattern: 'globe', glow: 0.35 }),
   G('wheels-jetlag', 'wheels', 'Jet Lag', '#3fd0ff', { ach: 'tour-11' }, { glow: 0.4 }),
   G('wheels-medal', 'wheels', 'Medal', '#ffc93c', { ach: 'open-10' }, { glow: 0.5 }),
+  G('deck-stickers', 'deck', 'Sticker Bomb', '#232a4d', { ach: 'stickers-45' }, { pattern: 'stickers', glow: 0.3 }),
   G('deck-city', 'deck', 'Kickline City', '#ff8a3c', { ach: 'city-gold' }, { pattern: 'skyline', glow: 0.35 }),
   G('deck-open', 'deck', 'The Open', '#8c1d2f', { ach: 'open-gold' }, { pattern: 'stars', glow: 0.45 }),
   G('deck-world', 'deck', 'Number One', '#f4f1e6', { ach: 'rank-1' }, { pattern: 'globe', glow: 0.5 }),
@@ -211,9 +215,11 @@ export const gearById = (id) => GEAR.find((g) => g.id === id) || SELF.find((g) =
 const COUNTERS = ['fives', 'doubles', 'flats', 'spotBeaten', 'lineBeaten', 'distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'built', 'combos', 'points', 'overs', 'cars', 'covers'];
 const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive', 'hillDrop', 'hillTop', 'riverStage', 'coverMonth'];
 
+/** Bets won with the locals, { park: which of the three, as bits }: what either has */
+export function joinedBets(a, b) { const out = {}; for (const d of [a, b]) for (const [id, m] of Object.entries(d && typeof d === 'object' ? d : {})) if (Number.isInteger(m) && m & 7 && stopOf(id)) out[id] = (out[id] || 0) | (m & 7); return out; }
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;
-  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, circuit: {}, rivals: {}, gaps: {}, tour: {}, overtime: {}, opens: {}, finals: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, book: {}, updated: 0 };
+  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, circuit: {}, rivals: {}, gaps: {}, tour: {}, bets: {}, overtime: {}, opens: {}, finals: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, book: {}, updated: 0 };
 }
 
 // Two copies of progress (this device and the account) merge without losing anything:
@@ -228,7 +234,7 @@ export function mergeProgress(a, b) {
   for (const src of [a.stars || {}, b.stars || {}]) for (const [k, ids] of Object.entries(src)) out.stars[k] = [...new Set([...(out.stars[k] || []), ...ids])];
   for (const src of [a.circuit || {}, b.circuit || {}]) for (const [n, ids] of Object.entries(src)) { const c = stopAt(+n); if (c && Array.isArray(ids)) out.circuit[n] = c.goals.map((x) => x.id).filter((id) => ids.includes(id) || (out.circuit[n] || []).includes(id)); }
   for (const r of RIVALS) { const v = Math.max(...[a, b].map((d) => { const n = (d.rivals || {})[r.id]; return Number.isInteger(n) ? Math.min(3, n) : 0; })); if (v > 0) out.rivals[r.id] = v; }
-  out.gaps = joinedGaps(a.gaps || {}, b.gaps || {}); out.overtime = joinedRuns(a.overtime, b.overtime); out.tour = joinedStamps(a.tour, b.tour); out.opens = joinedOpens(a.opens, b.opens); out.finals = joinedFinals(a.finals, b.finals);
+  out.gaps = joinedGaps(a.gaps || {}, b.gaps || {}); out.overtime = joinedRuns(a.overtime, b.overtime); out.tour = joinedStamps(a.tour, b.tour); out.bets = joinedBets(a.bets, b.bets); out.opens = joinedOpens(a.opens, b.opens); out.finals = joinedFinals(a.finals, b.finals);
   for (const src of [a.pockets || {}, b.pockets || {}]) for (const [k, v] of Object.entries(src)) out.pockets[k] = Math.max(out.pockets[k] || 0, v === 2 ? 2 : 1);
   for (const src of [a.book || {}, b.book || {}]) for (const k of Object.keys(src)) out.book[k] = 1;
   const newer = (a.updated || 0) >= (b.updated || 0) ? a : b;
@@ -305,6 +311,7 @@ export class Progress {
     if (k === 'stars') return Object.values(this.d.stars).reduce((n, ids) => n + ids.length, 0);
     if (k === 'circuit') return standing(this.d.circuit).stars;
     if (k === 'gaps') return gapStanding(this.d.gaps).found;
+    if (k === 'bets' || k === 'stickers') { const M = Object.values(joinedBets(this.d.bets)); return k === 'stickers' ? M.filter((m) => m === 7).length : M.reduce((n, m) => n + (m & 1) + (m >> 1 & 1) + (m >> 2), 0); }
     if (k === 'stamps') return tourStanding(this.d.tour).got;
     if (k === 'overtime') return overStanding(this.d.overtime).stars;
     if (k === 'medals') return openStanding(this.d.opens).medals;
@@ -356,6 +363,8 @@ export class Progress {
     have.push(id); this.addXp(have.length === GAPS[map].length ? 280 : 80); return true;
   }
   // the jump of a stop of the World Tour made, on that day (tour.js): true the first time
+  /** The k-th bet with the locals of a park is won (bets.js); false when it was before */
+  betWon(id, k) { const m = joinedBets(this.d.bets)[id] || 0; if (!stopOf(id) || !(k >= 0 && k < 3) || m >> k & 1) return false; this.d.bets = joinedBets(this.d.bets, { [id]: 1 << k }); this.addXp(100); return true; }
   stamp(id, day) { if (!stopOf(id) || tourStanding(this.d.tour).day(id)) return false; this.d.tour = joinedStamps(this.d.tour, { [id]: day }); if (!this.d.tour[id]) return false; this.addXp(150); return true; }
   // a contest skated to the end (contest.js): true when that is a better place than you had there
   opened(id, place, score) {
