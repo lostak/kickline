@@ -15,7 +15,7 @@ The real parks (`src/packlist.js`) come out of files in the app: map (`data/plac
   builds on every push to main that touches the game or `android/`, runs it on an emulator with networking off,
   and uploads the unsigned build. versionCode = 100 + workflow run number.
 - Signing: the release key is NOT in this repo (it is public). CI builds `Kickline-unsigned.apk` (zipaligned) into the
-  `android-ci` prerelease and tests a throwaway-key copy on the emulator; the release copy is signed with the
+  month's prerelease `android-ci-<year>-<month>` and tests a throwaway-key copy on the emulator; the release copy is signed with the
   Kickline release key (kept privately with Bradley's project files) and uploaded to the `android` release with
   `version.json` ({versionCode, versionName, url, sha256}).
 - Screen: full screen with bars hidden (swipe to peek); the root view pads itself by the display cutout and

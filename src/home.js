@@ -102,6 +102,8 @@ export class Home {
     for (const e of P.children) e.classList.toggle('off', e.dataset.room !== tab); for (const b of this.bar.children) b.setAttribute('aria-selected', b.dataset.tab === tab);
     P.scrollTop = this.at[tab] || 0;
   }
+  /** The room beside this one: 1 to the right, -1 to the left (a gamepad's bumpers) */
+  step(n) { const i = TABS.findIndex((t) => t.id === this.tab) + n; if (TABS[i]) this.go(TABS[i].id); }
   /** One step back: true if there was one (Parks, Challenges: to Play) */
   back() { if (this.tab === 'play') return false; this.go('play'); return true; }
   show(only) { this.only = only; const L = this.$('specialList'), P = this.$('panel'); L.dataset.only = only; for (const b of this.$('homeChips').children) { const on = b.dataset.only === only; b.setAttribute('aria-pressed', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'center' }); } for (const g of L.querySelectorAll('.cts')) { const none = !g.querySelector('.spot:not(.been)'); for (const e of L.querySelectorAll(`[data-g="${g.dataset.g}"]`)) e.classList.toggle('none', none); } P.scrollTop = 0; }

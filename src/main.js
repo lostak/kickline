@@ -1326,7 +1326,7 @@ function padTick(now, dt) {
   if (!GPM) { gpmAt = gpmAt || import('./gamepad.js').then((m) => { GPM = m; padMenu = new m.PadMenu(document, padRoot); }).catch(() => { gpmAt = null; }); return; }
   const { GP, PARK, BUILD, WATCH, readPad, ridePad, stepOf } = GPM, r = readPad(p, padWas); padWas = r; if (r.moved && !padOn) usePad(p); padNow = null; padAt = now / 1000; if (!padOn) return;
   const menu = padRoot(); if (menu) {
-    padWait = true; padLook = 0; const d = stepOf(r, padStep, padAt); if (d) padMenu.go(d); if (Math.abs(r.ly) > 0.05) padMenu.scroll(r.ly * dt * 1100);
+    padWait = true; padLook = 0; const d = stepOf(r, padStep, padAt); if (d) padMenu.go(d); if (Math.abs(r.ly) > 0.05) padMenu.scroll(r.ly * dt * 1100); if (home && g.view === 'globe' && !anyModal()) { const q = r.fresh.includes(5) - r.fresh.includes(4); if (q) home.step(q); }
     if (r.fresh.includes(0)) padMenu.press(); else if (r.fresh.includes(1) || r.fresh.includes(9)) { if (g.view !== 'globe' || anyModal()) padKey('Escape'); } return;
   }
   if (padWait) { if (r.down.length) return; padWait = false; }                // (the button that closed a card doesn't ollie too)

@@ -70,5 +70,11 @@ export class PadMenu {
     const L = this.all(), i = nextIn(L.map((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }), L.indexOf(at), d); if (i < 0) return at; L[i].focus({ preventScroll: true }); L[i].scrollIntoView({ block: 'nearest', inline: 'nearest' }); return L[i];
   }
   press() { const a = this.at; if (!a) return this.go('d'); if (a.tagName === 'SELECT') { a.selectedIndex = (a.selectedIndex + 1) % a.options.length; a.dispatchEvent(new Event('input', { bubbles: true })); a.dispatchEvent(new Event('change', { bubbles: true })); } else a.click(); return a; }
-  scroll(y) { const r = this.root(), g = r && (r.querySelector('.glass') || r); if (g && y) g.scrollTop += y; }
+  /** the box that the one in focus stands in; with none, the tallest of those that have more than they show */
+  box() {
+    const r = this.root(); if (!r) return null; const more = (e) => e.scrollHeight > e.clientHeight + 2 && e.clientHeight > 40 && /auto|scroll/.test(getComputedStyle(e).overflowY);
+    for (let e = this.at; e && e !== r.parentElement; e = e.parentElement) if (more(e)) return e;
+    return [r, ...r.querySelectorAll('*')].filter((e) => more(e) && e.getClientRects().length).sort((a, b) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth)[0] || null;
+  }
+  scroll(y) { if (!y) return; const t = performance.now(); if (!this.on || !this.on.isConnected || t - (this.when || 0) > 250) this.on = this.box(); this.when = t; if (this.on) this.on.scrollTop += y; }      // (looked for once a push of the stick)
 }
