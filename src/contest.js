@@ -1,4 +1,4 @@
-// The Opens: a judged contest at every real park of the World Tour. Eight skaters, three runs of 45 seconds each, and the best run counts. Five
+// The Opens: a judged contest at every real park of the World Tour, and before them the City Series, at the eleven parks of Kickline City, where the field is easier. Eight skaters, three runs of 45 seconds each, and the best run counts. Five
 // judges each look for one thing (how hard, how many kinds, how little standing about, how big, how much of the park); the highest and the lowest
 // of the five are dropped and the other three make the score, out of 100, as at a real contest. Nobody says "do a kickflip": any way of skating can
 // win, and the card after a run says in words what held it back. Needs no network. Pure: main.js feeds it time, tricks and where you are,
@@ -7,6 +7,7 @@ import { trickKey } from './net/skate.js';
 import { inBook, moveBook } from './tricks.js';
 import { RIVALS } from './rivals.js';
 import { STOPS, stopOf } from './tour.js';
+import { STOPS as MAPS } from './circuit.js';
 
 export const SECS = 45, RUNS = 3, FIELD = 8, LAST = 8;      // s a run; runs; skaters with you; s a line may stay open after the horn
 export const CELL = 7, FALL = 6, QUIET = 3.2;               // m: one spot of the park; points a slam costs with every judge; s after a trick that still count as busy
@@ -19,6 +20,9 @@ export const JUDGES = [
   { id: 'big', name: 'Mona', eye: 'Size', half: 1.6, low: 'Higher airs and longer grinds for Mona.', high: 'Mona has not seen it done that big.' },
   { id: 'park', name: 'Ty', eye: 'Use of the park', half: 8, low: 'You stayed in one corner. Ty wants to see the whole park skated.', high: 'Ty says you used every corner of it.' },
 ];
+/** The City Series: the parks of Kickline City, easiest field first. It has medals of its own and counts for nothing on the World Tour (ranking.js) */
+export const CITY = ['harbor-plaza', 'mini-ramp', 'spillway', 'moon-bowl', 'skyway-bomb', 'rooftops', 'kicker-canyon', 'vert-yard', 'superpipe', 'mega-ramp', 'titan-mega'];
+export const isCity = (id) => CITY.includes(id), isOpen = (id) => isCity(id) || !!stopOf(id);
 const mark = (x, half) => (x > 0 ? 100 * (1 - 0.5 ** (x / half)) : 0), tenth = (v) => Math.round(v * 10) / 10;
 const KINDS = [[/^(Flips|Shove|Specials|Big flips)/, 'flip'], [/^Grabs/, 'grab'], [/^(Grinds|Rail|Slides|Curbs)/, 'rail'], [/^(Manuals|Flatland)/, 'manual'], [/^(Lip|Handplants)/, 'lip'], [/^Wallrides/, 'wall'], [/^Foot/, 'foot'], [/^(Powerslides|Hills)/, 'slide'], [/^Reverts/, 'revert']];
 let book = null; const groupOf = (key) => (book = book || new Map(moveBook().filter((r) => r.key).map((r) => [r.key, (KINDS.find(([re]) => re.test(r.group)) || [0, ''])[1]]))).get(key) || '';
@@ -83,12 +87,12 @@ export function verdict(run) {
 
 // ---------- the other seven ----------
 export const dice = (key) => { let h = 2166136261; for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; }; };
-export const FIRST = 56, FINAL = 74, STEP = 3.4, SWING = 5;      // what the best of them usually gets at the first stop of the tour and at the last; each of the others so much less; how far a run is off that
+export const CITY_FIRST = 32, CITY_LAST = 54, FIRST = 56, FINAL = 74, STEP = 3.4, SWING = 5;      // what the best of them usually gets at the first stop of the tour and at the last; each of the others so much less; how far a run is off that
 const SKILL = RIVALS.slice().sort((a, b) => a.level * a.sure - b.level * b.sure).map((r) => r.id);
 /** Who skates at a park's Open, best first: [{ id, name, color, mean, sure }]. The same ones every time */
 export function fieldOf(id) {
-  const n = STOPS.findIndex((q) => q.id === id); if (n < 0) return []; const d = dice('open ' + id), lead = FIRST + ((FINAL - FIRST) * n) / (STOPS.length - 1);
-  return RIVALS.map((r) => ({ r, k: SKILL.indexOf(r.id) + d() * 7 })).sort((a, b) => b.k - a.k).filter((q, i) => i < FIELD - 1).map(({ r }, i) => ({ id: r.id, name: r.name, color: r.color, mean: tenth(lead - STEP * i), sure: r.sure }));
+  const town = isCity(id), n = town ? CITY.indexOf(id) : STOPS.findIndex((q) => q.id === id); if (n < 0) return []; const d = dice('open ' + id), lead = town ? CITY_FIRST + ((CITY_LAST - CITY_FIRST) * n) / (CITY.length - 1) : FIRST + ((FINAL - FIRST) * n) / (STOPS.length - 1);
+  return RIVALS.map((r) => ({ r, k: SKILL.indexOf(r.id) + d() * 7 })).sort((a, b) => b.k - a.k).filter((q, i) => i < FIELD - 1).map(({ r }, i) => ({ id: r.id, name: r.name, color: r.color, mean: tenth(lead - (town ? STEP * 0.7 : STEP) * i), sure: r.sure }));
 }
 /** One run of one of them: a slam in the middle of it, or as good as they usually are, give or take */
 export const rivalRun = (q, rnd = Math.random) => tenth(rnd() > q.sure ? q.mean * 0.42 + rnd() * 14 : q.mean + (rnd() + rnd() - 1) * SWING);
@@ -114,15 +118,14 @@ export class Open {
 
 // ---------- what you have ----------
 // have: { park: [best place, best score] }, kept with the rest of your progress (progress.js)
-export const nameOf = (id) => { const q = stopOf(id); return q ? `${q.place.replace(/ Beach$/, '')} Open` : ''; };
+export const nameOf = (id) => { const q = stopOf(id); return isCity(id) ? `${MAPS[id][0]} Open` : q ? `${q.place.replace(/ Beach$/, '')} Open` : ''; };
 const clean = (v) => (Array.isArray(v) && v[0] >= 1 && v[0] <= FIELD && v[1] >= 0 && v[1] <= 100 ? [Math.round(v[0]), tenth(v[1])] : null);
 export function joined(a = {}, b = {}) {
-  const out = {}; for (const src of [a || {}, b || {}]) for (const q of STOPS) { const v = clean(src[q.id]), w = out[q.id]; if (v) out[q.id] = w ? [Math.min(v[0], w[0]), Math.max(v[1], w[1])] : v; } return out;
+  const out = {}; for (const src of [a || {}, b || {}]) for (const id of [...STOPS.map((q) => q.id), ...CITY]) { const v = clean(src[id]), w = out[id]; if (v) out[id] = w ? [Math.min(v[0], w[0]), Math.max(v[1], w[1])] : v; } return out;
 }
-/** medals, golds, the next one to skate (the first without a medal, then the first without gold), and at(id): [place, score] or null */
+/** Of the World Tour: medals, golds, the next one to skate (the first without a medal, then the first without gold); the same of the City Series under `city`; at(id): [place, score] or null, of either; offer: what the menu offers, a city one until you have a medal somewhere */
 export function standing(have) {
-  const at = (id) => clean((have || {})[id]), rows = STOPS.map((q) => ({ id: q.id, v: at(q.id) })), place = (r) => (r.v ? r.v[0] : 99);
-  const medals = rows.filter((r) => place(r) <= 3).length, golds = rows.filter((r) => place(r) === 1).length, next = rows.find((r) => place(r) > 3) || rows.find((r) => place(r) > 1);
-  return { medals, golds, total: STOPS.length, next: next ? next.id : '', at, skated: rows.filter((r) => r.v).length };
+  const at = (id) => clean((have || {})[id]), place = (r) => (r.v ? r.v[0] : 99), of = (ids) => { const rows = ids.map((id) => ({ id, v: at(id) })), next = rows.find((r) => place(r) > 3) || rows.find((r) => place(r) > 1); return { medals: rows.filter((r) => place(r) <= 3).length, golds: rows.filter((r) => place(r) === 1).length, total: ids.length, next: next ? next.id : '', skated: rows.filter((r) => r.v).length }; };
+  const world = of(STOPS.map((q) => q.id)), city = of(CITY); return { ...world, at, city, offer: !world.skated && !city.medals ? city.next : world.next || city.next };
 }
 export const nth = (n) => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');

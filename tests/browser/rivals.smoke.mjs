@@ -30,6 +30,8 @@ const lucky = (page, v) => page.evaluate((v) => { window.__kickline.duel.rnd = (
 const cut = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent), sel);
 // (a slow machine draws two pictures a second, and the game's clock is no faster than that: here it is hurried along)
 const hurry = (page) => page.evaluate(() => { setInterval(() => { const d = window.__kickline.duel; if (d) for (let i = 0; i < 5 && !(d.mine && !d.filming && d.g.phase === 'match'); i++) d.tick(0.05); }, 100); });      // (not in your turn to match: it would be over before the test has seen it)
+// (what you are landing stands under the bar, not across it)
+const under = (page) => until(page, () => { const r = (id) => document.getElementById(id).getBoundingClientRect(), a = r('hCenter'), b = r('combo'); return a.height > 30 && (b.top >= a.bottom || b.right <= a.left || b.left >= a.right) && b.top < innerHeight * 0.42; });
 const shot = async (page, n) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/rivals-${n}.png` }); };
 try {
   await Promise.all([(async () => {
@@ -45,7 +47,7 @@ try {
   await lucky(page, 0); assert.equal(await say(page, 'miss'), true); await until(page, () => window.__kickline.duelCam.on); await page.waitForTimeout(300); await shot(page, 'watch');
   const seen = await page.evaluate(() => { const K = window.__kickline, c = K.scene.camera.position, p = K.duel.pose().pos; return { far: Math.hypot(c.x - p.x, c.z - p.z), set: K.duel.go && K.duel.go.name }; }); assert.ok(seen.far < 14, `the camera is on them: ${JSON.stringify(seen)}`);
   await mine(page, 'match'); await bar(page, 'Match it[^]*Show me'); assert.equal(await page.evaluate(() => window.__kickline.duelCam.on), false, 'back to you'); assert.equal(await page.locator('#skBar .sk-w').count(), 1, 'how it is done'); assert.deepEqual(await cut(page, '#skBar div'), []); await shot(page, 'match');
-  const box = await page.locator('#hCenter').boundingBox(), b = await page.locator('#skAgain').boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= 412 && b.height >= 36, JSON.stringify([box, b]));
+  await under(page); const box = await page.locator('#hCenter').boundingBox(), b = await page.locator('#skAgain').boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= 412 && b.height >= 36, JSON.stringify([box, b]));
   await page.locator('#skAgain').tap(); await until(page, () => window.__kickline.duelCam.on); await mine(page, 'match');
   assert.equal(await say(page, 'land', await page.evaluate(() => window.__kickline.duel.g.trick)), true); await mine(page, 'match'); assert.equal(await say(page, 'miss'), false, 'too soon: that one was under way already'); await until(page, () => window.__kickline.duel.t - window.__kickline.duel.since > 1.7); assert.equal(await say(page, 'miss'), true, 'one go'); await until(page, () => window.__kickline.duel.g.players[0].l === 1); await until(page, () => window.__kickline.duel.g.phase !== 'show');
   // and you win it
@@ -58,7 +60,7 @@ try {
   await page.evaluate(() => { history.replaceState(null, '', location.pathname + location.search); }); await page.reload({ timeout: 180000 }); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); await page.locator('#homeTabs [data-tab=challenges]').tap(); assert.match(await text('#rivalCard'), /Moss[^]*Rival 2 of 10[^]*2 of 30 ★/); await ctx.close();
   })(), (async () => {
   // sideways: the bar is clear of the score and the buttons
-  const L = await phone({ width: 915, height: 412 }); await L.page.evaluate(() => { location.hash = '#vs-pip'; }); await until(L.page, () => window.__kickline.g.view === 'play' && window.__kickline.duel); await hurry(L.page); await lucky(L.page, 0); await until(L.page, () => window.__kickline.duel.mine && window.__kickline.duel.skate('miss')); await mine(L.page, 'match'); await shot(L.page, 'side');
+  const L = await phone({ width: 915, height: 412 }); await L.page.evaluate(() => { location.hash = '#vs-pip'; }); await until(L.page, () => window.__kickline.g.view === 'play' && window.__kickline.duel); await hurry(L.page); await lucky(L.page, 0); await until(L.page, () => window.__kickline.duel.mine && window.__kickline.duel.skate('miss')); await mine(L.page, 'match'); await under(L.page); await shot(L.page, 'side');
   const r = await L.page.locator('#hCenter').boundingBox(); assert.ok(r.y >= 0 && r.y + r.height < 200 && r.x + r.width <= 915, JSON.stringify(r)); await L.ctx.close();
   })()]);
   assert.deepEqual(errors, [], 'no page errors'); console.log('rivals smoke ok');

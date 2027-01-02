@@ -7,26 +7,29 @@ import { KIT } from './dressing.js';
 import { COURT } from './courtyards.js';
 
 export const HANG = { reach: 60, most: { low: 5, medium: 9, high: 13 }, ask: 0.5, shy: 26 };      // m: who is drawn; at most; s between looks at who is near; m: nobody comes or goes nearer than this
-export const SEAT = { bench: 0.46, picnic: 0.44, cafe: 0.46, beachchair: 0.44 };                 // m: how high the seats are
-const SHARE = { bench: 0.42, picnic: 0.34, cafe: 0.36, beachchair: 0.74 };                                          // of the seats taken
+export const SEAT = { bench: 0.46, parkbench: 0.46, picnic: 0.44, cafe: 0.46, beachchair: 0.44, stands: 0.42 };                 // m: how high the seats are
+const SHARE = { bench: 0.42, parkbench: 0.3, picnic: 0.34, cafe: 0.36, beachchair: 0.74, stands: 0.46 };                                          // of the seats taken
 const dice = (n, k) => { let h = Math.imul((n | 0) + 1013, 374761393) ^ Math.imul((k | 0) + 577, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const place = (q) => Math.imul(Math.round(q.x * 10), 7919) ^ Math.round(q.z * 10);
 
 // the seats of a thing: [across, out, the way they face (0: out, +z)]
 const SEATS = {
   bench: [[-0.45, 0.02, 0], [0.45, 0.02, 0]],
+  parkbench: [[-0.45, 0.06, 0], [0.45, 0.06, 0]],
   picnic: [[-0.45, -0.6, 0], [0.45, -0.6, 0], [-0.45, 0.6, Math.PI], [0.45, 0.6, Math.PI]],
   cafe: [[-0.64, 0, Math.PI / 2], [0.64, 0, -Math.PI / 2]],
   beachchair: [[0, 0.03, 0]],
+  stands: [0.7, 0, -0.72].flatMap((z, row) => [-2.1, -1.26, -0.42, 0.42, 1.26, 2.1].map((x) => [x, z - 0.08, 0, row * 0.42])),      // (and how much higher the row is)
 };
-/** Everybody who sits: [{ x, z, y: the seat's height, foot: the ground's, dx, dz, look, scale, sit: 1, … }], as people.js has its walkers. ground(x, z): the bare land */
-export function sitters(dressing = [], ground = () => 0) {
+export const STANDS_FULL = 0.96;      // of them at a contest
+/** Everybody who sits: [{ x, z, y: the seat's height, foot: the ground's, dx, dz, look, scale, sit: 1, … }], as people.js has its walkers. ground(x, z): the bare land. full: those who come on top of them when so many of the seats are taken */
+export function sitters(dressing = [], ground = () => 0, full = 0) {
   const out = [];
   for (const q of dressing) {
     const S = SEATS[q.t]; if (!S) continue; const n = place(q), c = Math.cos(q.yaw), s = Math.sin(q.yaw), foot = ground(q.x, q.z) + (q.up || 0);
-    S.forEach(([a, b, turn], i) => {
-      if (dice(n, i) >= SHARE[q.t]) return; const f = q.yaw + turn + (dice(n, i + 20) - 0.5) * 0.3;
-      out.push({ ...personLook(n >>> 0, i), x: q.x + a * c + b * s, z: q.z - a * s + b * c, y: foot + SEAT[q.t], foot, dx: Math.sin(f), dz: Math.cos(f), v: 0, phase: dice(n, i + 40) * 6.28, amp: 0, alarm: 0, sit: 1, here: null });
+    S.forEach(([a, b, turn, high = 0], i) => {
+      const k = dice(n, i); if (full ? k < SHARE[q.t] || k >= full : k >= SHARE[q.t]) return; const f = q.yaw + turn + (dice(n, i + 20) - 0.5) * 0.3;
+      out.push({ ...personLook(n >>> 0, i), x: q.x + a * c + b * s, z: q.z - a * s + b * c, y: foot + high + SEAT[q.t], foot: foot + high, dx: Math.sin(f), dz: Math.cos(f), v: 0, phase: dice(n, i + 40) * 6.28, amp: 0, alarm: 0, sit: 1, here: null });
     });
   }
   return out;

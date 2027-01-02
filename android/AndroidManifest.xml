@@ -25,6 +25,7 @@
             </intent-filter>
         </activity>
         <receiver android:name=".UpdateReceiver" android:exported="false" />
+        <provider android:name=".Picked" android:authorities="com.lostak.kickline.picked" android:exported="false" />
         <meta-data android:name="kickline.update_url" android:value="@string/update_url" />
     </application>
 </manifest>

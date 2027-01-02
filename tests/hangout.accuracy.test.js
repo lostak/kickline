@@ -13,14 +13,14 @@ const { world: W, town: T } = createCity(), D = T.dressing, S = sitters(D), RZ =
 const inside = (p, C) => { let c = false; for (let i = 0, j = 3; i < 4; j = i++) if ((C[i].z > p.z) !== (C[j].z > p.z) && p.x < (C[j].x - C[i].x) * (p.z - C[i].z) / (C[j].z - C[i].z) + C[i].x) c = !c; return c; };
 
 test('everybody sits on a seat that is there, as high as it is, and looks at the street or over the table', () => {
-  assert.ok(S.length > 120 && S.length < 320, `${S.length}`); const seen = {};
+  const seen = {};
   for (const w of S) {
     const q = D.find((o) => SEAT[o.t] && inside(w, corners({ ...o, ...(o.t === 'cafe' ? { w: 1.95 } : {}) }))); assert.ok(q, `nobody sits at ${w.x}, ${w.z}`); seen[q.t] = (seen[q.t] || 0) + 1;
-    assert.ok(Math.abs(w.y - (q.up || 0) - SEAT[q.t]) < 1e-9); assert.equal(w.foot, q.up || 0);
+    const high = w.foot - (q.up || 0); assert.ok(Math.abs(w.y - w.foot - SEAT[q.t]) < 1e-9); assert.ok(q.t === 'stands' ? [0, 0.42, 0.84].some((v) => Math.abs(high - v) < 1e-9) : high === 0);
     if (q.t !== 'cafe') assert.ok(Math.abs(W.height(w.x, w.z) - w.y) < 0.03, `${q.t}: the seat is ${W.height(w.x, w.z)} high, they sit at ${w.y}`);
-    const out = Math.sin(q.yaw) * w.dx + Math.cos(q.yaw) * w.dz, to = ((q.x - w.x) * w.dx + (q.z - w.z) * w.dz) / Math.hypot(q.x - w.x, q.z - w.z); assert.ok(q.t === 'bench' ? out > 0.95 : to > 0.6, `${q.t} looks away`);
+    const out = Math.sin(q.yaw) * w.dx + Math.cos(q.yaw) * w.dz, to = ((q.x - w.x) * w.dx + (q.z - w.z) * w.dz) / Math.hypot(q.x - w.x, q.z - w.z); assert.ok(q.t === 'bench' || q.t === 'stands' ? out > 0.95 : to > 0.6, `${q.t} looks away`);
   }
-  assert.ok(seen.bench > 25 && seen.picnic > 40 && seen.cafe > 25, JSON.stringify(seen)); for (const a of S) for (const b of S) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 0.55, 'on somebody\'s lap');
+  assert.ok(seen.stands > 90 && seen.stands < 21 * 18 && S.length - seen.stands < 340, `${S.length}`); assert.ok(seen.bench > 25 && seen.picnic > 40 && seen.cafe > 25, JSON.stringify(seen)); for (const a of S) for (const b of S) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 0.55, 'on somebody\'s lap');
   assert.deepEqual(sitters(createCity().town.dressing), S, 'the same people in the same places for everyone');
 });
 

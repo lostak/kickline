@@ -35,7 +35,7 @@ test('no lawn or car park on a street, its sidewalks, in a park or against a wal
 
 test('every tree stands in earth, and a shop has paving all the way to the sidewalk', () => {
   const pits = treePits(T.trees.filter((t) => t.street), T.streets), grass = (t) => T.streets.some(({ curb: c, pts }) => { if (!c || !c.lawn) return false; const s = (t.x - c.x) * c.dx + (t.z - c.z) * c.dz, o = (t.x - c.x) * c.nx + (t.z - c.z) * c.nz, on = pts.map((p) => (p.x - c.x) * c.dx + (p.z - c.z) * c.dz); return o > LAWN.from && o < LAWN.to && s > Math.min(...on) && s < Math.max(...on) && !slabAt(c.s + s); });      // those along the streets: in a square of soil in the sidewalk, or in its strip of grass
-  for (const t of T.trees) if (Math.abs(t.x) < 240 && Math.abs(t.z) < 240) assert.ok(t.street ? pits.some((q) => Math.hypot(q.x - t.x, q.z - t.z) < PIT.l / 2) || grass(t) : kindAt(P, t.x, t.z) === 'lawn', `tree ${t.x},${t.z}: ${kindAt(P, t.x, t.z)}`);
+  for (const t of T.trees) if (Math.abs(t.x) < 240 && Math.abs(t.z) < 240) assert.ok(t.set ? T.outfits[0].look.some((q) => (q.t === 'green' && t.x > q.x0 && t.x < q.x1 && t.z > q.z0 && t.z < q.z1) || (q.mat === 'soil' && Math.hypot(q.pts[0][0] + 0.75 - t.x, q.pts[0][1] + 0.75 - t.z) < 1e-6)) : t.street ? pits.some((q) => Math.hypot(q.x - t.x, q.z - t.z) < PIT.l / 2) || grass(t) : kindAt(P, t.x, t.z) === 'lawn', `tree ${t.x},${t.z}: ${kindAt(P, t.x, t.z)}`);
   // a street along x at z = 0, a shop 5 m back from its sidewalk
   const road = { hw: 4, pts: [{ x: -100, z: 0 }, { x: 100, z: 0 }] }, walk = corridor(road);
   const plan = cityLots({ size: 100, roads: [road], buildings: [{ x: 10, z: walk + 5 + 6, sx: 12, sz: 12 }], spots: [], pockets: [], trees: [] });

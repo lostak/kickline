@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SIZE, TALL, MOST, COLORS, FONTS, FONT_NAMES, ART, ART_NAMES, clean, fresh, boxOf, hit, pinch, likest, paint, OwnDeck } from '../src/owndeck.js';
-import { filling } from '../src/deckroom.js';
+import { filling, pictureOf } from '../src/deckroom.js';
 import { Progress, GEAR, gearById, DEFAULT_LOOK } from '../src/progress.js';
 import { DECK } from '../src/board.js';
 
@@ -45,4 +45,14 @@ test('every sticker has a name and stays in its box; every kind of letter has on
   const did = []; globalThis.Path2D ??= class { constructor(d) { this.d = d; } }; const g = new Proxy({}, { get: (_, k) => (k === 'measureText' ? (t) => ({ width: t.length * 60 }) : (...a) => did.push([k, ...a])), set: () => true });
   paint(g, 280, 1018, { base: '#000000', fade: '', items: [{ k: 'p', src: pic, ar: 1, ...at }, { k: 't', t: 'HI', f: 0, c: '#ffffff', ...at }, { k: 'a', a: 'bolt', c: '#ffffff', ...at }] }); assert.ok(!did.some(([k]) => k === 'drawImage'), 'a photo that has not come is left out'); assert.ok(did.some(([k, t]) => k === 'fillText' && t === 'HI')); assert.equal(did.filter(([k]) => k === 'save').length, did.filter(([k]) => k === 'restore').length);
   paint(g, 280, 1018, { base: '#000000', fade: '', items: [{ k: 'p', src: pic, ar: 1, ...at }] }, new Map([[pic, {}]])); const im = did.find(([k]) => k === 'drawImage'); assert.deepEqual(im.slice(2), [-140, -140, 280, 280]);
+});
+
+test('a photo that is not handed over at once is asked for again, with its bytes; what is no picture is said so', async () => {
+  const warn = console.warn; console.warn = () => {}; try {
+    let tries = 0, read = 0; const file = (bad = false) => Object.assign(new Blob(['x'], { type: 'image/png' }), { arrayBuffer: async () => { read++; if (bad) throw new Error('gone'); return new ArrayBuffer(4); } });
+    const img = (ok) => () => { const q = { naturalWidth: 0, naturalHeight: 0 }; Object.defineProperty(q, 'src', { set(v) { assert.match(v, /^blob:/); const n = tries++; queueMicrotask(() => (ok(n) ? (q.naturalWidth = 8, q.naturalHeight = 6, q.onload()) : q.onerror())); } }); return q; };
+    const o = { wait: 1, long: 5 }; assert.equal((await pictureOf(file(), { ...o, img: img(() => true) })).naturalWidth, 8); assert.deepEqual([tries, read], [1, 0]);
+    tries = 0; assert.ok(await pictureOf(file(), { ...o, img: img((n) => n === 2) })); assert.deepEqual([tries, read], [3, 2]); tries = read = 0; assert.equal(await pictureOf(file(), { ...o, img: img(() => false) }), null); assert.equal(tries, 3);
+    tries = read = 0; assert.equal(await pictureOf(file(true), { ...o, img: img(() => false) }), null); assert.deepEqual([tries, read], [1, 2]); assert.equal(await pictureOf(file(), { ...o, img: () => ({}) }), null, 'one that never comes');
+  } finally { console.warn = warn; }
 });

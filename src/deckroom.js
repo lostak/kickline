@@ -4,7 +4,7 @@ import { SIZE, TALL, MOST, COLORS, FONTS, FONT_NAMES, ART, ART_NAMES, clean, fre
 
 const CSS = `#deckRoom{padding:0!important;background:#0b0e24;z-index:70}#deckRoom .glass{position:absolute;inset:0;width:auto;max-width:none;max-height:none;height:auto;margin:0;border:0;border-radius:0;background:radial-gradient(90% 60% at 50% 35%,#2b3468,#0b0e24);display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);gap:8px;padding:calc(10px + var(--sat)) calc(12px + var(--sar)) calc(12px + var(--sab)) calc(12px + var(--sal));overflow:hidden}
 #dkTop{display:flex;align-items:center;gap:8px}#dkTop h2{font-size:22px;margin-right:auto}#dkTop .btn{min-height:44px;padding:0 14px}#dkTop .btn:disabled{opacity:.4}
-#dkStage{position:relative;min-height:0;touch-action:none;outline-offset:-3px}#dkStage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#dkSay{position:absolute;left:0;right:0;bottom:0;margin:0;text-align:center;font-size:13px;color:var(--dim);pointer-events:none;text-wrap:balance}
+#dkStage{position:relative;min-height:0;touch-action:none;outline-offset:-3px}#dkStage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#dkSay{position:absolute;left:0;right:0;bottom:0;margin:0;text-align:center;font-size:13px;color:var(--dim);pointer-events:none;text-wrap-style:balance}
 #dkTools{display:grid;gap:8px;align-content:end;min-height:200px}.dk-add{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.dk-add .btn{padding:0 6px;min-height:48px}.dk-add .on{background:rgba(200,255,46,.16);border-color:var(--lime);color:var(--lime)}
 .dk-sw{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;padding:3px}.dk-sw::-webkit-scrollbar{display:none}.dk-sw button{flex:none;width:44px;height:44px;border-radius:50%;border:2px solid rgba(255,255,255,.25);padding:0}.dk-sw .on{outline:3px solid var(--lime);outline-offset:-1px}.dk-sw .art{border-radius:12px;background:rgba(255,255,255,.07);display:grid;place-items:center}.dk-sw svg{width:28px;height:28px;fill:#fff}.dk-sw .txt{width:auto;border-radius:12px;padding:0 14px;background:rgba(255,255,255,.07);color:var(--ink);font-size:15px}
 .dk-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:8px 10px;align-items:center;font:600 13px Manrope}.dk-row input[type=range]{width:100%;min-height:40px;accent-color:var(--lime)}#dkText{width:100%;min-height:46px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink);font:600 17px Manrope;padding:0 14px}.dk-do{display:flex;gap:8px}.dk-do .btn{flex:1;padding:0 8px;min-height:44px}
@@ -12,13 +12,24 @@ const CSS = `#deckRoom{padding:0!important;background:#0b0e24;z-index:70}#deckRo
 #deckRoom.typing .glass{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr)}#deckRoom.typing #dkTools{min-height:0}#deckRoom.typing #dkTools>:not(#dkText),#deckRoom.typing #dkSay{display:none}`;
 const el = (tag, o = {}, ...kids) => { const e = Object.assign(document.createElement(tag), o); e.append(...kids); return e; }, btn = (text, fn, o = {}) => el('button', { type: 'button', className: 'btn', textContent: text, onclick: fn, ...o });
 
+// The picture in a file. A phone that is short of memory, or an album that is slow to hand a photo over, may fail once and not the next time: it is asked three times, from the second
+// on with the bytes read first. (decode() is not used: it gives up on big photos that an <img> shows without trouble.) null when it isn't a picture
+export async function pictureOf(file, { tries = 3, wait = 300, long = 20000, img = () => new Image() } = {}) {
+  let why; for (let n = 0; n < tries; n++) {
+    if (n) await new Promise((ok) => setTimeout(ok, wait * n)); let url = ''; try {
+      url = URL.createObjectURL(n ? new Blob([await file.arrayBuffer()], { type: file.type }) : file);
+      return await new Promise((ok, no) => { const im = img(), late = setTimeout(() => no(new Error('too long')), long); im.onload = () => { clearTimeout(late); if (im.naturalWidth > 0 && im.naturalHeight > 0) ok(im); else no(new Error('no size')); }; im.onerror = () => { clearTimeout(late); no(new Error('not a picture')); }; im.src = url; });
+    } catch (e) { why = e; } finally { if (url) setTimeout(() => URL.revokeObjectURL(url), 4 * long); }
+  }
+  console.warn('photo not read', why && (why.name || ''), why && why.message, file.size, file.type); return null;
+}
 /** A photo as it is kept: no bigger than it is drawn, in few bytes. -> { src, ar } or null when it isn't a picture */
 export async function shrink(file, side = 420) {
-  const url = URL.createObjectURL(file); try {
-    const im = new Image(); im.src = url; await im.decode(); const ar = im.naturalWidth / im.naturalHeight; if (!(ar > 0)) return null;
+  const im = await pictureOf(file); if (!im) return null; try {
+    const ar = im.naturalWidth / im.naturalHeight;
     for (const [n, q] of [[side, 0.82], [side, 0.66], [side * 0.7, 0.6], [side * 0.45, 0.5]]) { const k = Math.min(1, n / Math.max(im.naturalWidth, im.naturalHeight)), c = el('canvas', { width: Math.max(1, Math.round(im.naturalWidth * k)), height: Math.max(1, Math.round(im.naturalHeight * k)) }); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); let src = c.toDataURL('image/webp', q); if (!src.startsWith('data:image/webp')) src = c.toDataURL('image/png').length < MOST.src ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', q); if (src.length <= MOST.src * 1.35) return { src, ar: Math.min(10, Math.max(0.1, ar)) }; }
     return null;
-  } catch { return null; } finally { URL.revokeObjectURL(url); }
+  } catch (e) { console.warn('photo not drawn', e && e.message); return null; }
 }
 /** As big as it must be to cover the whole board, lengthwise when it is a wide one */
 export function filling(q) { const wide = q.ar > 1, w = wide ? 1 / q.ar : q.ar, k = Math.max(1 / w, TALL); return { ...q, x: 0.5, y: 0.5, r: wide ? -Math.PI / 2 : 0, s: Math.min(6, k * 1.01) }; }
@@ -72,9 +83,9 @@ export class DeckRoom {
 
   // ---- the buttons under it ----
   bar() {
-    const q = this.q, rows = [], sw = (on, pick) => el('div', { className: 'dk-sw' }, ...COLORS.map((c) => { const b = btn('', () => pick(c), { className: c === on ? 'on' : '', title: c }); b.style.background = c; b.setAttribute('aria-label', 'Color ' + c); b.setAttribute('aria-pressed', c === on); return b; })); this.sliders = null; this.text = null; this.box.classList.remove('typing');
+    const q = this.q, rows = [], sw = (on, pick) => el('div', { className: 'dk-sw' }, ...COLORS.map((c) => { const b = btn('', () => pick(c), { className: c === on ? 'on' : '', title: c }); b.style.background = c; b.setAttribute('aria-label', 'Color ' + c); b.setAttribute('aria-pressed', c === on); return b; })); this.sliders = null; this.text = null; this.typing(false);
     if (q) {
-      if (q.k === 't') { const t = this.text = el('input', { id: 'dkText', value: q.t, maxLength: MOST.text, autocomplete: 'off', enterKeyHint: 'done' }); t.setAttribute('aria-label', 'Your words'); if (matchMedia('(pointer:coarse)').matches) { t.onfocus = () => this.box.classList.add('typing'); t.onblur = () => this.box.classList.remove('typing'); }      // (a phone's keyboard takes half the page: the board and the words get the rest)
+      if (q.k === 't') { const t = this.text = el('input', { id: 'dkText', value: q.t, maxLength: MOST.text, autocomplete: 'off', enterKeyHint: 'done' }); t.setAttribute('aria-label', 'Your words'); if (matchMedia('(pointer:coarse)').matches) { t.onfocus = () => this.typing(true); t.onblur = () => this.typing(false); }      // (a phone's keyboard takes half the page: the board and the words get the rest)
         t.oninput = () => { this.edit({ t: t.value }, 'text'); }; t.onkeydown = (e) => { if (e.key === 'Enter') t.blur(); }; rows.push(t);
         rows.push(el('div', { className: 'dk-sw' }, ...FONTS.map((f, i) => { const b = btn(FONT_NAMES[i], () => { this.edit({ f: i }, ''); this.bar(); }, { className: 'txt' + (q.f === i ? ' on' : '') }); b.style.fontFamily = f[0]; b.style.fontWeight = f[1]; return b; }))); }
       if (q.k !== 'p') rows.push(sw(q.c, (c) => { this.edit({ c }, ''); this.bar(); }));
@@ -88,6 +99,9 @@ export class DeckRoom {
     rows.push(el('div', { className: 'dk-add' }, tab('dkPhoto', 'Photo', () => this.file.click()), tab('dkWords', 'Words', () => { if (this.add({ k: 't', t: String(this.h.name() || 'Kickline').slice(0, MOST.text), f: 0, c: '#ffffff', s: 1.3, r: -Math.PI / 2 })) this.text.select(); }), tab('dkArt', 'Sticker', open('art')), tab('dkColor', 'Color', open('base'))));
     this.tools.replaceChildren(...rows); this.undoB.disabled = !this.was.length;
   }
+
+  // (drawn for its new room right away: on a phone with much to do the observer's word of it came late, or not at all)
+  typing(on) { if (this.box.classList.contains('typing') === on) return; this.box.classList.toggle('typing', on); this.draw(); }
 
   // ---- the picture ----
   get wide() { return (this._w ||= wideBy(this.cv.getContext('2d'))); }

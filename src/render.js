@@ -169,7 +169,7 @@ import { NearCars, NEAR as CAR_NEAR, FEW, RANGE as CAR_RANGE, MOVING, handOver a
 import { spare } from './spare.js';
 import { ShadowCache, castAside, solidShadow, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 import { Swap, sameKind } from './swap.js';
-import { ownDeck } from './owndeck.js';
+import { deckFace } from './deckface.js';
 import { BARE, NONE, EDGE_GLSL, curbAt, onOthers } from './roadedge.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -2422,10 +2422,16 @@ export class Scene3D {
     if (!o || !L) return; const { deskMesh } = await import('./deskview.js'); if (this.L !== L || this.deskN !== n) return; const m = deskMesh(o.desk, o.name, o.foot, o.tone); lampAll(m); await this.compileLate([m]).catch(() => {});
     if (this.L !== L || this.deskN !== n) { m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); return; } this.desk = m; L.add(m);
   }
+  // The picture on the board where you walk into a real park (parkboard.js), once you are in
+  async setBoard(level) {
+    const L = this.L, geo = level.geo, q = geo && (geo.dressing || []).find((o) => o.t === 'parkboard'); if (!q || !geo.poly) return 0; const { boardMesh } = await import('./parkboard.js'); if (this.L !== L) return 0; const w = level.world;
+    const m = await boardMesh(q, { name: level.spot.name, poly: geo.poly, rot: geo.rot || 0, height: (x, z) => w.height(x, z) - (w.base ? w.base(x, z) : 0), foot: (x, z) => (w.base ? w.base(x, z) : 0), tone: level.spot.name.length, px: tier(this.settings, 'street') === 'low' ? 512 : undefined });
+    const gone = () => { if (this.L === L) return false; m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); return true; }; if (gone()) return 0; lampAll(m); await this.compileLate([m]).catch(() => {}); if (gone()) return 0; L.add(m); return 1;
+  }
   drawPeople(folk, balls = []) { this.stirFolk = folk; if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.temp = this.airTemp; if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); this.breathOut(folk); }
   // Breath in the cold (breath.js), fetched the first time it is
   breathOut(folk) {
-    const cold = this.airTemp < 6; if (cold && this.breath === undefined) { this.breath = null; import('./breath.js').then((M) => { const b = new M.Breath(); this.compileLate([b.mesh]).then(() => { this.scene.add(b.mesh); this.breath = b; }); }); }
+    const cold = this.airTemp < 6; if (cold && this.breath === undefined) { this.breath = null; import('./breath.js').then((M) => { const b = new M.Breath(); this.compileLate([b.mesh]).then(() => { this.scene.add(b.mesh); this.breath = b; }); }).catch(() => {}); }
     const s = this.stirMe, P = this.people, k = this.figure && this.figure.parts; if (!this.breath) return;
     this.breath.update((performance.now() / 1000) % 3600, cold ? this.airTemp : null, { folk: P ? folk : [], feet: (i) => (P.feet[i] ? P.feet[i].y : 0), eye: this.camera.position, me: s && s.vel && k ? { head: k.head, speed: Math.hypot(s.vel.x, s.vel.z), vx: s.vel.x, vz: s.vel.z } : null, hemi: this.hemi, sun: this.sun });
   }
@@ -2588,7 +2594,7 @@ export class Scene3D {
     this.beach = items.length ? dressMeshes(items, (x, z) => (w.base ? w.base(x, z) : 0), ofParts(litTrim()), 0, 1, null, w.base && this.landCut ? (this.lying ||= drawnLand({ ...this.landCut, base: w.base })) : undefined) : []; for (const m of this.beach) { m.name = 'beach'; this.L.add(m); }
   }
   // the street spots between the parks (pocketspots.js)
-  buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
+  buildPockets(geo) { const P = [...(this.world.pockets || []), ...((geo && geo.outfits) || [])], mat = P.length && withAO(spotMaterial(), this.ao); for (const p of P) this.L.add(spotMesh(p, mat)); }
   // what people have built here (pieces.js Yard): one mesh, made again when one comes or goes
   setPieces(up) {                                  // (drawn before the ground, so the ground under them costs nothing)
     const was = this.pieces; this.pieces = null; if (was) { if (was.parent) was.parent.remove(was); was.geometry.dispose(); }
@@ -4417,8 +4423,7 @@ export function buildSkater(look = {}) {
   function setGear(look) {
     if (look.deck) {
       paint(deckMat, look.deck);
-      bottomMat.color.set(look.deck.pattern ? 0xffffff : look.deck.color);
-      bottomMat.map = look.deck.pattern ? deckPattern(look.deck.pattern, look.deck.color) : null;
+      bottomMat.map = deckFace(look.deck); bottomMat.color.set(bottomMat.map ? 0xffffff : look.deck.color);
       bottomMat.emissive.set(look.deck.color); bottomMat.emissiveIntensity = look.deck.glow || 0;
       bottomMat.needsUpdate = true;
     }
@@ -4525,23 +4530,3 @@ function roofGeometry(roofs) {
   return g;
 }
 
-const patterns = new Map();
-function deckPattern(kind, color) {
-  const key = kind === 'own' ? kind : kind + color;
-  if (patterns.has(key)) return patterns.get(key);
-  if (kind === 'own') { const t = new THREE.CanvasTexture(ownDeck().canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; ownDeck().on(() => { t.needsUpdate = true; }); patterns.set(key, t); return t; }
-  const c = document.createElement('canvas'); c.width = 32; c.height = 128;
-  const x = c.getContext('2d');
-  x.fillStyle = color; x.fillRect(0, 0, 32, 128);
-  x.fillStyle = 'rgba(0,0,0,.75)';
-  if (kind === 'checker') for (let i = 0; i < 4; i++) for (let j = 0; j < 16; j++) if ((i + j) % 2) x.fillRect(i * 8, j * 8, 8, 8);
-  if (kind === 'six') ['#e0301e', '#ff7a2e', '#ffd23f', '#35b257', '#2f7dff', '#8b4fd6'].forEach((q, i) => { x.fillStyle = q; x.fillRect(0, Math.round(i * 128 / 6), 32, 22); });
-  if (kind === 'film') { x.fillStyle = '#17181f'; x.fillRect(0, 0, 32, 128); x.fillStyle = '#e9ecff'; for (let j = 3; j < 128; j += 8) { x.fillRect(2, j, 3, 4); x.fillRect(27, j, 3, 4); } for (let j = 0; j < 4; j++) { x.fillStyle = color; x.fillRect(8, 2 + j * 32, 16, 28); x.fillStyle = 'rgba(20,22,40,.8)'; x.fillRect(8, 20 + j * 32, 16, 10); x.beginPath(); x.arc(12 + j * 2.6, 18 + j * 32 - (j % 3) * 3, 2.4, 0, 7); x.fill(); } }
-  if (kind === 'stripes') for (let j = 0; j < 128; j += 16) x.fillRect(0, j, 32, 6);
-  if (kind === 'wave') [['#f4ead6', 34], ['#c9a97c', 44], ['#8a6a48', 66], ['#5a4632', 92]].forEach(([q, y], i) => { x.fillStyle = q; x.beginPath(); x.moveTo(0, 128); for (let u = 0; u <= 32; u += 2) x.lineTo(u, y + 6 * Math.sin(u / 5.1 + i * 0.5)); x.lineTo(32, 128); x.fill(); });
-  if (kind === 'flame') { x.fillStyle = '#ffd84d'; for (let i = 0; i < 6; i++) { x.beginPath(); x.moveTo(i * 6, 128); x.quadraticCurveTo(i * 6 + 8, 70 - i * 4, i * 6 + 3, 40 + (i % 3) * 10); x.quadraticCurveTo(i * 6 + 6, 90, i * 6 + 6, 128); x.fill(); } }
-  if (kind === 'globe') { x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 2; x.beginPath(); x.arc(16, 64, 13, 0, Math.PI * 2); x.moveTo(3, 64); x.lineTo(29, 64); x.ellipse(16, 64, 6, 13, 0, 0, Math.PI * 2); x.stroke(); }
-  if (kind === 'stars') { x.fillStyle = '#fff4b0'; for (let i = 0; i < 22; i++) { const px = (i * 37) % 30 + 1, py = (i * 53) % 124 + 2, r = i % 5 === 0 ? 2 : 1; x.fillRect(px - r / 2, py - r / 2, r, r); } x.fillStyle = '#ffd84d'; x.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? 3.5 : 8; x.lineTo(16 + Math.cos(a) * rr, 64 + Math.sin(a) * rr); } x.fill(); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  patterns.set(key, t); return t;
-}

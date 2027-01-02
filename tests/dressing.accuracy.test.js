@@ -18,10 +18,10 @@ const edgePts = (q) => { const C = corners(q); return C.flatMap((a, i) => { cons
 const awayFromLine = (a, b, p) => { const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t); };
 
 test('the streets of the city are dressed, with some of everything', () => {
-  const walk = D.filter((q) => !KIT[q.t].yard); assert.ok(walk.length > 250 && walk.length <= 420 + 80, `${walk.length} things`);
+  const walk = D.filter((q) => !KIT[q.t].yard && !q.park); assert.ok(walk.length > 250 && walk.length <= 420 + 80, `${walk.length} things`);
   // (and a few houses that stand back from their street have a front yard, with a path to the door)
   const yards = D.filter((q) => KIT[q.t].yard && q.t !== 'stoop'); assert.ok(yards.length >= 6 && yards.length < 40 && yards.some((q) => q.t === 'path'), `${yards.length} in front yards`);
-  for (const t of Object.keys(KIT).filter((k) => !KIT[k].yard && !KIT[k].sand && !BACK.includes(k) && k !== 'vend' && k !== 'platform')) assert.ok(D.filter((q) => q.t === t).length >= 12, `${t}: ${D.filter((q) => q.t === t).length}`);
+  for (const t of Object.keys(KIT).filter((k) => !KIT[k].yard && !KIT[k].sand && !KIT[k].spot && !BACK.includes(k) && k !== 'vend' && k !== 'platform')) assert.ok(D.filter((q) => q.t === t).length >= 12, `${t}: ${D.filter((q) => q.t === t).length}`);
 });
 
 test('nothing stands on a road, in a wall, on a park or a street spot, in a crossing or through another thing', () => {
@@ -61,7 +61,7 @@ test('the same map gives the same things, whoever loads it and in whatever order
 });
 
 test('solid as high as it is drawn, on the paving or beside it, on a slope too', () => {
-  for (const q of D) if (!KIT[q.t].flat) assert.ok(Math.abs(W.height(q.x, q.z) - q.up - KIT[q.t].h) < 1e-6, `${q.t}: ${W.height(q.x, q.z)}`);
+  for (const q of D) if (!KIT[q.t].flat && !KIT[q.t].spot) assert.ok(Math.abs(W.height(q.x, q.z) - q.up - KIT[q.t].h) < 1e-6, `${q.t}: ${W.height(q.x, q.z)}`);
   assert.ok(D.some((q) => q.up > 0.1) && D.some((q) => q.up === 0));
   const base = (x, z) => 3 + x * 0.08 - z * 0.03, one = [{ t: 'bench', x: 4, z: 7, yaw: 0.6, k: 0.3 }], S = dressSolids(one, { base }), w = new World([], { base, size: 50, extra: S.features, rails: S.rails });
   assert.ok(Math.abs(w.height(4, 7) - base(4, 7) - KIT.bench.h) < 1e-9);
@@ -72,7 +72,7 @@ test('nothing is drawn below the ground, or outside what you bump into (a paraso
   for (const t of Object.keys(KIT).filter((q) => !BACK.includes(q) && !KIT[q].sand)) for (const k of [0.02, 0.3, 0.52, 0.7, 0.99]) {
     const K = KIT[t], P = dressTiles([{ t, x: 0, z: 0, yaw: 0, k }])[0].T, n = P.idx.length / 3;
     assert.ok(n > (K.yard ? 3 : 10) && n < 560, `${t}: ${n} triangles`);
-    for (let i = 0; i < P.pos.length; i += 3) { const [x, y, z] = P.pos.slice(i, i + 3); assert.ok(y > -0.001, `${t} below the ground`); if (y < 1.85) assert.ok(Math.abs(x) <= K.w / 2 + (t === 'platform' ? 1.5 : 0.09) && Math.abs(z) <= K.d / 2 + 0.09, `${t} sticks out: ${x.toFixed(2)}, ${z.toFixed(2)}`); if (y >= 1.85) assert.ok(['cafe', 'busstop', 'shelter', 'porch', 'shed', 'bgate', 'shrine', 'muro', 'portao', 'volleynet', 'goal', 'smallgoal', 'chainlink'].includes(t), t); }
+    for (let i = 0; i < P.pos.length; i += 3) { const [x, y, z] = P.pos.slice(i, i + 3); assert.ok(y > -0.001, `${t} below the ground`); if (y < 1.85 && !(t === 'parkbench' && y < 0.03)) assert.ok(Math.abs(x) <= K.w / 2 + (t === 'platform' ? 1.5 : 0.09) && Math.abs(z) <= K.d / 2 + 0.09, `${t} sticks out: ${x.toFixed(2)}, ${z.toFixed(2)}`); if (y >= 1.85) assert.ok(['cafe', 'busstop', 'shelter', 'porch', 'shed', 'bgate', 'shrine', 'muro', 'portao', 'volleynet', 'goal', 'smallgoal', 'chainlink', 'parkboard'].includes(t), t); }
     for (let i = 0; i < P.nor.length; i += 3) assert.ok(Math.abs(Math.hypot(...P.nor.slice(i, i + 3)) - 1) < 0.02, `${t}: a normal`);
     // its faces look out: the winding agrees with the normal
     for (let i = 0; i < n; i++) { const v = [0, 1, 2].map((c) => P.pos.slice(P.idx[i * 3 + c] * 3, P.idx[i * 3 + c] * 3 + 3)), e = v[1].map((q, c) => q - v[0][c]), f = v[2].map((q, c) => q - v[0][c]), m = P.nor.slice(P.idx[i * 3] * 3, P.idx[i * 3] * 3 + 3), d = (e[1] * f[2] - e[2] * f[1]) * m[0] + (e[2] * f[0] - e[0] * f[2]) * m[1] + (e[0] * f[1] - e[1] * f[0]) * m[2]; assert.ok(d > -1e-9, `${t} (${k}): triangle ${i} faces in`); }
@@ -100,7 +100,7 @@ test('a bench and a planter can be ground: roll along one, pop, and you are on i
 
 test('cheap: drawn in squares, each a small mesh; the parts add up to the whole', () => {
   const all = dressTiles(D), n = all.reduce((a, q) => a + q.T.idx.length / 3, 0), sum = (part, of) => dressTiles(D, () => 0, part, of).reduce((a, q) => a + q.T.idx.length / 3, 0);
-  assert.ok(n < 80000, `${n} triangles in the city`); assert.ok(Math.max(...all.map((q) => q.T.idx.length / 3)) < 4000);
+  assert.ok(n < 91500, `${n} triangles in the city`); assert.ok(Math.max(...all.map((q) => q.T.idx.length / 3)) < 5200);
   assert.equal([0, 1, 2, 3, 4].reduce((a, i) => a + sum(i, 5), 0), n);
   for (const q of all) for (let i = 0; i < q.T.pos.length; i += 3) assert.ok(Math.hypot(q.T.pos[i] - q.x, q.T.pos[i + 2] - q.z) < TILE * 1.45);
 });

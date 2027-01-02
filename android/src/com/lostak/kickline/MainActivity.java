@@ -320,7 +320,10 @@ public class MainActivity extends Activity {
     // (always answered, with nothing too: a page that waits for an answer never asks again)
     private void picked(Uri u) { ValueCallback<Uri[]> cb = picking; picking = null; if (cb != null) cb.onReceiveValue(u == null ? null : new Uri[] { u }); }
     @Override protected void onActivityResult(int request, int result, Intent data) {
-        if (request == PICK) picked(result == RESULT_OK && data != null ? data.getData() : null); else super.onActivityResult(request, result, data);
+        if (request != PICK) { super.onActivityResult(request, result, data); return; }
+        Uri u = result == RESULT_OK && data != null ? data.getData() : null; if (u == null) { picked(null); return; }
+        // (a copy of it, made off the main thread: Picked. Meanwhile another question may have come: this answer is for the one that was open)
+        ValueCallback<Uri[]> cb = picking; new Thread(() -> { Uri mine = Picked.keep(getApplicationContext(), u); runOnUiThread(() -> { if (cb != null && cb == picking) picked(mine); }); }, "picked").start();
     }
 
     @Override public void onBackPressed() {

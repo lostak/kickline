@@ -50,7 +50,7 @@ export function portalSkaterName(username) {
 // Our saves that follow the player between devices through the portal's cloud save. Device-only
 // keys stay out: graphics settings, GPU crash notes, service worker and mesh switches, open menus.
 export const SAVE_PREFIXES = ['kickline.', 'kl-'];
-export const DEVICE_KEYS = new Set(['kickline.settings', 'kickline.sw', 'kickline.gpuLost', 'kickline.gpuLosses', 'kickline.gpu', 'kickline.mesh', 'kickline.openRegion', 'kickline.owndeck']);
+export const DEVICE_KEYS = new Set(['kickline.settings', 'kickline.sw', 'kickline.gpuLost', 'kickline.gpuLosses', 'kickline.gpu', 'kickline.mesh', 'kickline.openRegion', 'kickline.owndeck', 'kickline.deckwear']);
 export const isSaveKey = (k) => typeof k === 'string' && SAVE_PREFIXES.some((p) => k.startsWith(p)) && !DEVICE_KEYS.has(k);
 
 // Links we hand out (party, invite, park, profile). On the web: this page plus a #hash. On a portal the

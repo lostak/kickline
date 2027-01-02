@@ -38,7 +38,7 @@ test('a treetop\'s shadow is as wide as the treetop, falls where the sun puts it
 });
 test('every ground gets it: a real place\'s skate plaza (it had none), and the trees of Kickline City', async () => {
   const { readFileSync } = await import('node:fs'), src = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8'), line = (s) => src.split('\n').find((l) => l.includes(s));
-  for (const f of ['  buildPlaza() {', '  buildPockets() {']) assert.match(line(f), /withAO\(spotMaterial\(\), this\.ao\)/); assert.match(line('work: lightRows('), /trees: this\.crowned/);
+  for (const f of ['  buildPlaza() {', '  buildPockets(geo) {']) assert.match(line(f), /withAO\(spotMaterial\(\), this\.ao\)/); assert.match(line('work: lightRows('), /trees: this\.crowned/);
   const w = { size: 20, height: () => 0 }, sun = { x: -1, y: 1, z: 0 }, trees = [], it = lightRows(w, sun, { trees }); it.next(); trees.push({ x: -8, z: 0, r: 3, low: 7, top: 13 }); const b = run(it).out, g = (x) => b.data[(Math.floor(20 / b.cell) * b.n + Math.floor((x + 20) / b.cell)) * 2 + 1]; assert.equal(g(2), 0, 'also when they are planted while it is worked out'); assert.equal(g(-8), 255);
 });
 test('it is done in small bits', () => { const { n } = run(shelter({ built: house, bare: () => 0, half: 50, n: 200, sun: { x: 1, y: 1, z: 0 } })); assert.ok(n > 200, `${n} bits`); });

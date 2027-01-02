@@ -8,7 +8,7 @@ import { rng } from './daily.js';
 // [r, g, b, pattern]: 0 poured, 1 bricks and pavers, 2 boards, 3 worn paint, 4 leaves, 5 tarmac
 export const SURF = {
   paver: [0.60, 0.46, 0.39, 1], brick: [0.52, 0.27, 0.21, 1], slab: [0.62, 0.60, 0.56, 0], stone: [0.74, 0.71, 0.65, 0], edge: [0.42, 0.40, 0.38, 0], step: [0.66, 0.63, 0.58, 0], patch: [0.58, 0.57, 0.55, 0],
-  plank: [0.50, 0.35, 0.22, 2], ply: [0.66, 0.50, 0.32, 2], red: [0.72, 0.13, 0.10, 3], line: [0.88, 0.88, 0.84, 3], asphalt: [0.21, 0.205, 0.22, 5], lot: [0.235, 0.23, 0.245, 5], soil: [0.20, 0.15, 0.11, 5], green: [0.19, 0.31, 0.13, 4], iron: [0.60, 0.62, 0.66, 3],
+  navy: [0.09, 0.19, 0.38, 3], sun: [0.90, 0.62, 0.10, 3], aqua: [0.13, 0.50, 0.58, 3], plank: [0.50, 0.35, 0.22, 2], ply: [0.66, 0.50, 0.32, 2], red: [0.72, 0.13, 0.10, 3], line: [0.88, 0.88, 0.84, 3], asphalt: [0.21, 0.205, 0.22, 5], lot: [0.235, 0.23, 0.245, 5], soil: [0.20, 0.15, 0.11, 5], green: [0.19, 0.31, 0.13, 4], iron: [0.60, 0.62, 0.66, 3],
 };
 const PAD = 0.014;
 
@@ -65,6 +65,14 @@ export function spotGeometry(spots) {
       else if (q.t === 'bank') solid(x0, x1, z0, z1, 0, 0, q.mat, q.mat, q);
       else if (q.t === 'feet') { const alongX = x1 - x0 > z1 - z0; for (const s of [0.12, 0.76]) { if (alongX) { const a = x0 + (x1 - x0) * s; solid(a, a + 0.24, z0 + 0.05, z1 - 0.05, 0, q.h, 'stone'); } else { const a = z0 + (z1 - z0) * s; solid(x0 + 0.05, x1 - 0.05, a, a + 0.24, 0, q.h, 'stone'); } } }
       else if (q.t === 'legs') for (const s of [0.16, 0.8]) { if (q.alongX) { const a = x0 + (x1 - x0) * s; solid(a, a + 0.08, z0 + 0.42, z1 - 0.42, 0, 0.66, 'plank'); solid(a, a + 0.08, z0, z1, 0.3, 0.38, 'plank'); } else { const a = z0 + (z1 - z0) * s; solid(x0 + 0.42, x1 - 0.42, a, a + 0.08, 0, 0.66, 'plank'); solid(x0, x1, a, a + 0.08, 0.3, 0.38, 'plank'); } }
+      // flat on the ground (or [x, z, y]: on what is there), any shape with no corner that goes in; drawn from above whichever way round it is given
+      else if (q.t === 'mark') { const P = q.pts, y = (p) => PAD + (q.up || 0) + (p[2] || 0), up = P.reduce((s, [a, b], i) => { const [c, d] = P[(i + 1) % P.length]; return s + a * d - c * b; }, 0) < 0 ? P : [...P].reverse(); for (let i = 2; i < up.length; i++) tri([up[0][0], y(up[0]), up[0][1]], [up[i - 1][0], y(up[i - 1]), up[i - 1][1]], [up[i][0], y(up[i]), up[i][1]], q.mat, 1); }
+      // cloth that hangs from `at` the way `dir` goes, [along, height], seen from both sides
+      else if (q.t === 'flag') { const P = q.pts.map(([s, y]) => [q.at[0] + q.dir[0] * s, y, q.at[1] + q.dir[1] * s]); for (let i = 2; i < P.length; i++) { tri(P[0], P[i - 1], P[i], q.mat, 1); tri(P[0], P[i], P[i - 1], q.mat, 1); } }
+      // a round stone: its top, and its side from the ground up
+      else if (q.t === 'drum') { const P = q.pts, n = P.length, c = [P.reduce((s, v) => s + v[0], 0) / n, P.reduce((s, v) => s + v[1], 0) / n]; for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n]; tri([b[0], q.h, b[1]], [a[0], q.h, a[1]], [c[0], q.h, c[1]], q.mat, 1); quad([b[0], 0, b[1]], [a[0], 0, a[1]], [a[0], q.h, a[1]], [b[0], q.h, b[1]], q.mat, 0.74); } }
+      // a piece cut out of a plate that stands across x: pts [along z, height], round counter-clockwise seen from +x
+      else if (q.t === 'plate') { const n = q.pts.length, F = (s) => q.pts.map(([u, y]) => [q.x + s * q.half, y, q.z - u]), A = F(1), B = F(-1); for (let i = 2; i < n; i++) { tri(A[0], A[i - 1], A[i], q.mat, 1); tri(B[0], B[i], B[i - 1], q.mat, 1); } for (let i = 0; i < n; i++) { const j = (i + 1) % n; quad(A[i], B[i], B[j], A[j], q.mat); } }
       else if (q.t === 'green') {
         paint(x0, x1, z0, z1, 'soil', q.h + 0.006);
         const w = x1 - x0, d = z1 - z0, n = Math.max(1, Math.round(w / 0.75)), m = Math.max(1, Math.round(d / 0.75));

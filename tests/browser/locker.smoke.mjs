@@ -40,7 +40,7 @@ try {
       if (u.endsWith('/src/net/config.js')) return rt.fulfill({ contentType: 'text/javascript', body: OFFLINE });
       return rt.continue();
     });
-    await page.addInitScript(() => localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })));
+    await page.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); localStorage.setItem('kickline.deckwear', JSON.stringify({ 'deck-lime': { mid: 90, nose: 30 } })); });
     await page.goto(`${origin}/`, { timeout: 180000 });
     await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); await page.evaluate(() => window.__kickline.lockerReady().then(() => true));
     await page.evaluate(() => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById('lvlChip').click(); });
@@ -75,6 +75,16 @@ try {
     assert.ok(fit.saved && fit.other && fit.before === fit.other, `${name}: the deck changed after saving (${JSON.stringify(fit)})`);
     assert.equal(fit.after, fit.saved, `${name}: wearing fit 1 puts its deck back on`);
     assert.ok(fit.on === 0 && fit.onCell, `${name}: fit 1 shows as worn`);
+    // a deck that has been slid on shows it, in here and under the board you ride; a new one is clean
+    const worn = await page.evaluate(() => {
+      const K = window.__kickline, G = K.garage, p = G.h.prog, $ = (q) => document.querySelector(q); $('#gStations [data-st="deck"]').click(); $('#gPanel [data-pick="deck-lime"]').click();
+      const under = () => { let m = null; G.sk.root.traverse((o) => { if (Array.isArray(o.material) && o.material.length === 3) m = o.material[2]; }); return m.map; }, map = under(), c = map.image;
+      const at = () => { const d = c.getContext('2d').getImageData(0, c.height * 0.4, c.width, c.height * 0.2).data, t = c.getContext('2d').getImageData(0, c.height * 0.84, c.width, c.height * 0.08).data; const sum = (a) => a.reduce((n, v, i) => n + v * (i % 7 + 1), 0); return [sum(d), sum(t)]; };
+      const a = at(), v = map.version, says = $('#gPanel .ginfo').innerText, B = $('#gPanel [data-freshdeck]').getBoundingClientRect(), pn = $('#gPanel').getBoundingClientRect(); $('#gPanel [data-freshdeck]').click(); const b = at();
+      const out = { deck: p.look().deck.id, a, b, same: under() === map, again: map.version > v, says, h: B.height, inside: B.left >= pn.left && B.right <= pn.right, left: !!$('#gPanel [data-freshdeck]'), kept: localStorage.getItem('kickline.deckwear') }; $('#gStations [data-st="skater"]').click(); return out;
+    });
+    assert.equal(worn.deck, 'deck-lime'); assert.match(worn.says, /Worn by 2 min of slides/); assert.ok(worn.h >= 40 && worn.inside, `${name}: the button is in the panel and big enough (${worn.h})`);
+    assert.ok(worn.a[0] !== worn.b[0] && worn.a[1] === worn.b[1], `${name}: boardslides wear the middle, not the tail (${JSON.stringify(worn)})`); assert.ok(worn.same && worn.again && !worn.left && worn.kept === '{}', `${name}: a new board`);
     // You: face to face, hat off, every swatch big enough for a thumb; what you pick is on the rider, saved and sent to friends
     const you = await page.evaluate(async () => {
       const K = window.__kickline, G = K.garage, p = G.h.prog, $ = (q) => document.querySelector(q), W = G.canvas.clientWidth, H = G.canvas.clientHeight;
