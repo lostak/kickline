@@ -39,6 +39,8 @@ export function parkside({ poly, paths = [], roads = [], start, ok = () => true,
   // round a way in: the board on one side, the bikes and the bin on the other
   let board = null; const add = (q) => { items.push(q); solid.push(q); return q; }, beside = (g, t, list, out, face, side) => { for (const far of list) for (const k of side) { const e = at(g.s + k * far), q = put(t, e, out, face); if (q && !inWay(e, KIT[t].w)) return [add(q), k]; } return null; };
   for (const g of gates) { const q = beside(g, 'parkboard', SIDE.board, SIDE.back, 1, [1, -1]); if (!q) continue; board = q[0]; beside(g, 'rack', SIDE.board, SIDE.back, 1, [-q[1], q[1]]); break; }
+  // (no room by any way in, among trees or between walls: the next place along the edge where there is)
+  for (let far = SIDE.board[SIDE.board.length - 1] + 3; !board && gates.length && far < long / 2; far += 3) for (const out of [SIDE.back, 0.9, 3]) { const q = beside(gates[0], 'parkboard', [far], out, 1, [1, -1]); if (q) { board = q[0]; break; } }
   // benches, evenly round it, each moved along a little if something stands there
   const n = Math.max(2, Math.min(SIDE.benches, Math.round(long / SIDE.every))), step = long / n; for (let i = 0; i < n; i++) for (const o of [0, 1.5, -1.5, 3, -3, 5, -5, 7, -7]) {
     if (Math.abs(o) > step * 0.42) continue; const e = at((i + 0.5) * step + o); if (inWay(e, KIT.parkbench.w)) continue; const q = put('parkbench', e, SIDE.off, -1); if (!q) continue; add(q);

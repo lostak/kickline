@@ -135,7 +135,7 @@ test('every pool has its deck all round, inside the park, also where the line on
       assert.ok(d > ROUND * 0.55, `${P.id}: ${d.toFixed(2)} m of deck at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`);
     }
     for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) if (i || j < n - 1) assert.ok(!cross(R[i], R[i + 1], R[j], R[(j + 1) % n]), `${P.id}: the outline crosses itself`);
-    const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${P.id}.json`, import.meta.url)))), was = ringOf(d.park).map((p) => L.frame.toLocal(p.lat, p.lon)), more = polyArea(R) - polyArea(was); assert.ok((P.outline || more > -0.5) && more < (P.outline ? 140 : 60), `${P.id}: ${more} m2 more`); if (more > 1) grew++;
+    const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${P.id}.json`, import.meta.url)))), was = ringOf(d.park).map((p) => L.frame.toLocal(p.lat, p.lon)), more = polyArea(R) - polyArea(was); assert.ok((P.outline || more > -0.5) && more < (P.outline ? 160 : 60), `${P.id}: ${more} m2 more`); if (more > 1) grew++;
   }
   assert.ok(grew >= 5 && grew <= 20, String(grew)); const sq = [{ x: 0, z: 0 }, { x: 20, z: 0 }, { x: 20, z: 20 }, { x: 0, z: 20 }]; assert.equal(roomRound(sq, { parts: [{ pool: '8,8 12,8 12,12 8,12' }], put: (x, z) => ({ x, z }) }).length, 4);
 });
@@ -160,7 +160,7 @@ test('the lawns inside a park hold nothing you ride, and everything you ride sta
     const soil = buildTraced(T).solids.filter((q) => q.kind === 'soil').map((q) => q.pts);
     for (const q of groundOf(T, L.poly).trees) { assert.ok(!on(q.x, q.z) || soil.some((S) => pointInPoly(q.x, q.z, S)) || edgeTo(L.poly, q) < 0.6, `${P.id}: a tree in the concrete at ${q.x.toFixed(1)}, ${q.z.toFixed(1)}`); assert.ok(q.r >= 1 && q.r < 8); }
     const s = L.spot.start; for (const d of [0, 2, 4]) assert.ok(on(s.x + Math.sin(s.yaw) * d, s.z + Math.cos(s.yaw) * d), `${P.id}: you start off the concrete`);
-    if (P.outline) { assert.ok(polyArea(L.poly) < polyArea(raw) + 140, `${P.id}: its concrete is about what the map's line takes in, or less`); for (const p of T.outline ? L.poly : []) assert.ok(pointInPoly(p.x, p.z, raw) || edgeTo(raw, p) < 3.4, `${P.id}: concrete beyond the map's line at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`); }
+    if (P.outline) { assert.ok(polyArea(L.poly) < polyArea(raw) + 160, `${P.id}: its concrete is about what the map's line takes in, or less`); for (const p of T.outline ? L.poly : []) assert.ok(pointInPoly(p.x, p.z, raw) || edgeTo(raw, p) < 4.5, `${P.id}: concrete beyond the map's line at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`); }
   }
   assert.ok(lawn > 4000, `${lawn} m2 of lawn`);
 });

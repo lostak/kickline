@@ -29,7 +29,7 @@ export const STOPS = [
   S('kona', 'Jacksonville', 'Snake Bite', 'Jump clean across the snake run', { over: 'pool1', min: 3 }),
   S('pier62', 'New York', 'Hudson Crossing', 'Jump across a corner of the east bowl', { over: 'pool2', min: 3 }),
   S('livi', 'Livingston', 'The Livi Hop', 'Jump over the long block', { over: 'block0', min: 0.3 }),
-  S('saughton', 'Edinburgh', 'Forth Bridge', 'Jump across a corner of the biggest bowl', { over: 'pool0', min: 3 }),
+  S('saughton', 'Edinburgh', 'Forth Bridge', 'Jump across the bowl at the north end', { over: 'pool0', min: 3 }),
   S('stockwell', 'Brixton', 'Electric Avenue', 'Clear the small hill in the middle', { over: 'bank1' }),
   S('rom', 'London', 'Listed Landmark', 'Jump across the old snake run', { over: 'pool3', min: 3 }),
   S('petrusse', 'Luxembourg', 'Pont Adolphe', 'Jump across an arm of the bowl', { over: 'pool1', min: 3 }),

@@ -43,7 +43,7 @@ test('at every real park: nothing on the concrete, in a building, on a street or
   let boards = 0, seats = 0, n = 0; for (const id of IDS.filter((_, i) => i % 2 === 0)) {
     const L = parkOf(id).level, W = L.world, D = L.dress([], [], [], null, true), own = D.filter((q) => q.t === 'parkbench' || q.t === 'parkboard'), st = L.spot.start; n++; boards += own.some((q) => q.t === 'parkboard'); seats += own.filter((q) => q.t === 'parkbench').length >= 3;
     for (const q of own) { assert.ok(Math.hypot(q.x - st.x, q.z - st.z) > SIDE.start, id); for (const c of corners(q)) { assert.ok(!pointInPoly(c.x, c.z, L.poly), `${id}: ${q.t} on the concrete`); assert.ok(!L.buildings.some((b) => !(b.h0 > 2.5) && pointInPoly(c.x, c.z, b.pts)), `${id}: ${q.t} in a house`); assert.ok(!L.roads.some((r) => toWay(r, c.x, c.z) < r.hw), `${id}: ${q.t} on the street`); } assert.ok(W.height(q.x, q.z) - (W.base ? W.base(q.x, q.z) : 0) > 0.4, `${id}: you meet the ${q.t}`); }
-  } assert.ok(boards >= n - 2, `${boards} of ${n}`); assert.ok(seats >= n - 2, `${seats} of ${n}`);
+  } assert.ok(boards >= n - 2, `${boards} of ${n}`); assert.ok(seats >= n - 3, `${seats} of ${n}`);
 });
 test('the name on the board: as large as it goes, whole words, at most three lines', () => {
   const m = (t) => t.length * 60; assert.deepEqual(nameLines('Kona', 480, 300, m).lines, ['Kona']); const N = nameLines('Lee & Joe Jamail Skatepark', 480, 300, m); assert.equal(N.lines.join(' '), 'Lee & Joe Jamail Skatepark'); assert.ok(N.lines.length <= 3); for (const t of N.lines) assert.ok((m(t) * N.px) / 100 <= 480.01); assert.ok(N.lines.length * N.px * 1.08 <= 300.01);

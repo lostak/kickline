@@ -5,7 +5,7 @@ import { COMBO, PLACES, SCORE, SHARED, TRICKS, everyDaily } from '../src/everyda
 import { MAPS, STOPS } from '../src/circuit.js'; import { STOPS as TOUR } from '../src/tour.js'; import { packed } from '../src/packlist.js'; import { featured } from '../src/featured.js';
 import { dayNumber, shareText, shiftKey } from '../src/daily.js'; import { SEEDS } from './fixtures/dayseeds.js'; import { run } from './circuitbot.js';
 
-const ALL = 52;
+const ALL = 59;
 
 test('every place is in the app, and comes once a round, never two days running; before the first day there is none', () => {
   assert.equal(PLACES.length, MAPS.length + TOUR.length); assert.equal(new Set(PLACES).size, ALL); for (const id of PLACES) assert.ok(MAPS.includes(id) !== packed(id), id);
