@@ -3531,7 +3531,7 @@ export class Scene3D {
     if (this.side.visible) sideLight(this.rim, this.side);
     if (this.bareLight && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
     if (this.people) this.people.cull(this.camera, this.cells.unseen);
-    TOWN_EDGE.value = edgeFrom(this.geoNow && this.geoNow.surround ? this.geoNow.surround.R : 1310, this.camera.position.x, this.camera.position.z);
+    TOWN_EDGE.value = edgeFrom(this.geoNow && this.geoNow.surround ? this.geoNow.surround.R : 1310, this.camera.position.x, this.camera.position.y, this.camera.position.z);
     if (this.hills && this.hills.visible) layHills(this.hills, this.camera, this.cells.unseen);
     if (WATER.box.value.z) { this.mirrorShore(); this.tendWater(); }
     const now = performance.now(); this.glow(Math.min(0.1, (now - (this.glowAt || now)) / 1000)); this.glowAt = now; this.hearths(); this.tendStir(now);

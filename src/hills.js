@@ -36,7 +36,7 @@ export const drawnAt = (d) => (d <= HILLS.NEAR ? d : HILLS.NEAR + (HILLS.DEEP * 
 
 /** How far off the last house of the town can be from where you look: its own R and as far as you stand from its middle. Hills and landmarks share it: { value }, m */
 export const TOWN_EDGE = { value: HILLS.NEAR };
-export const edgeFrom = (R, x, z) => Math.min(HILLS.TOWN, Math.max(HILLS.NEAR, R * 1.02 + Math.hypot(x, z)));
+export const edgeFrom = (R, x, y, z) => Math.min(HILLS.TOWN, Math.max(HILLS.NEAR, Math.hypot(R * 1.02 + Math.hypot(x, z), y)));
 /** How far off the picture's depth takes it to be: as far as it is, as long as houses stand that far off (drawn nearer than it is, land past the edge cut them in half, seen from high up); from there so that each step out counts as much as the last one did */
 export const depthAt = (d, edge = HILLS.NEAR) => { if (d <= edge) return d; const t = Math.min(1, Math.log(d / edge) / Math.log(100000 / edge)); return 1 / ((1 - t) / edge + t / HILLS.END); };
 /** The same for a shader, over kD: how far it is, kS: how far off it is drawn */
