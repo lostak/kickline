@@ -85,7 +85,7 @@ import { HEIGHTS } from './hills.js';
 import { seaside } from './clothes.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
 import { setNetPolicy, attributionHTML, loadLand } from './geodata.js';
-import { packed } from './packlist.js';
+import { PARKS as PACKED, packed } from './packlist.js';
 import { RAIN, wanted, fetchWeather } from './rain.js';
 import { Lineup } from './lineup.js';
 import { portalName, policyFor, setLinkMaker, linkFor, inviteHash, portalSkaterName } from './portal.js';
@@ -196,6 +196,7 @@ if (APP) {
   document.body.classList.add('appmode'); document.title = 'Kickline Offline';
   $('tMap').firstChild.textContent = 'Menu'; $('tMap').title = 'Back to the spot list';
   const skip = document.querySelector('#welcome [data-close]'); if (skip) skip.textContent = 'Skip, show me the parks';
+  $('wWhat').textContent = `${PACKED.length} real skateparks as they are, a city, whole towns and a story, all without a signal.`;
 }
 const settings = store.get('settings', { units: unitsOf(navigator.language), quality: 'high', steer: 1, fov: 72, beacons: true, sound: true });
 UNITS.feet = settings.units === 'mph';
