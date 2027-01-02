@@ -53,7 +53,7 @@ export function coversOf(tiles, frame, R) {
  * The picture: as loadImagery gives one ({ canvas, uv, mpp, zoom, made }). tiles: decoded vector tiles; buildings: [{ pts }]; half: m from the middle
  * to its edge; n: px across; canvas(w, h): makes one; far: the one for the view beyond (coarser).
  */
-export function paintLand({ tiles, frame, buildings = [], floor = null, climate = 'mixed', half, n = 2048, canvas, far = false }) {
+export function paintLand({ tiles, frame, buildings = [], floor = null, beds = [], climate = 'mixed', half, n = 2048, canvas, far = false }) {
   const S = sheet(half, n, canvas), { g, at, k } = S, look = lookOf(climate, frame.lon0), roofs = look === LOOK.med || look === LOOK.desert ? ROOFS.med : ROOFS.mixed, covers = coversOf(tiles, frame, half), cloud = clouds();
   const trace = (rings) => { g.beginPath(); for (const r of rings) { r.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](at(p.x), at(p.z))); g.closePath(); } };
   // a color laid over it in soft patches: size (m) of the pattern, and how much of the ground it takes (0..1)
@@ -76,6 +76,7 @@ export function paintLand({ tiles, frame, buildings = [], floor = null, climate 
   cover('wood', look.wood[0], () => { wash(look.wood[1], 24, 0.5, 0.6); wash(look.wood[2], 41, 0.4, 0.5); });
   // under the park lies what it was poured on, not the lawn round it, which gave its concrete a green cast (the floor's own shade lets four tenths of this through, geo.js POURED)
   if (floor && floor.length > 2) { g.fillStyle = UNDER_PARK; trace([floor]); g.fill(); }
+  if (beds.length) { g.save(); g.beginPath(); for (const r of beds) { r.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](at(p.x), at(p.z))); g.closePath(); } g.clip(); g.fillStyle = look.lawn[0]; g.fillRect(0, 0, n, n); wash(look.lawn[1], 46, 0.45, 0.5); wash(look.lawn[2], 17, 0.4, 0.45); g.restore(); }
   // the strip round a house: paving and worn ground; and its roof, for the places it is only seen from above
   if (!far) { g.lineJoin = 'round'; g.strokeStyle = 'rgba(158,151,139,.8)'; g.lineWidth = 3.2 * k; for (const b of buildings) { if (b.far) continue; trace([b.pts]); g.stroke(); } }
   for (const b of buildings) {

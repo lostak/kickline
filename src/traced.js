@@ -11,6 +11,8 @@
 //   rail:  x h z …
 // `paint`: what the ground is painted, in order: { pool: which one, c: color }, { disc: 'x,z r', c }, { area: 'x,z …', c } or
 //   { check: 'x,z x,z' (two corners), from: 'x,z', tile: m, c }; c null takes it off again
+// `outline`: where its concrete really ends, when the map's line takes in the lawns round it; `bed`: ['x,z …', …] what is grown over inside that
+//   line (an island, a strip of trees); `trees`: 'x,z,r …' the trees on those lawns, r m of crown. They only say what the ground IS: all of the map's outline stays level, and nothing you ride lies on them
 // `tags`: 'full': every wall of it is painted, 'none': a park that is kept clean (parkpaint.js)
 // `ramps`: what is on the map as a building and is one of its ramps.
 import { polyFeature, pool, polyPart, rim, turned, wedge } from './world.js';
@@ -62,6 +64,11 @@ export function roomRound(ring, T) {
     }
   }
   return R;
+}
+
+/** The concrete of a traced park in its frame: { poly: its outline (ring: the map's, for a park with none of its own), beds: [what grows inside it], trees: [{ x, z, r }] } */
+export function groundOf(T, ring) {
+  const place = (s) => pairs(s).map((p) => T.put(p.x, p.z)); return { poly: T.outline ? roomRound(place(T.outline), T) : ring, beds: (T.bed || []).map(place), trees: (T.trees || '').split(' ').filter(Boolean).map((s) => { const [x, z, r] = nums(s); return { ...T.put(x, z), r }; }) };
 }
 
 /** The paint of a traced park as shapes in its frame: [{ c, pts }], one over the other. */

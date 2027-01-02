@@ -8,7 +8,7 @@ import { PLACES } from '../src/tracings.js';
 import { smooth, pairs, tracedAt, buildTraced, paintOf, roomRound, RISE, ROUND } from '../src/traced.js';
 import { featureBox, featureHeight, polySdf, poolSdf, rim, rimSide, World } from '../src/world.js';
 import { rampFaces, isRamp, RAMP } from '../src/rampshape.js';
-import { makeFrame, pointInPoly, polyArea } from '../src/geo.js';
+import { makeFrame, pointInPoly, polyArea, poured, pouredFloor, POURED } from '../src/geo.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
 import { assembleLevel } from '../src/place.js';
@@ -20,6 +20,9 @@ const level = (id) => {
   const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url)))), l = assembleLevel({ id: `${d.park.type}/${d.park.id}`, name: id, lat: d.lat, lon: d.lon, ring: ringOf(d.park), parkTags: d.park.tags, around: d.around, terrain: null, lidar: null, radius: d.radius });
   levels.set(id, l); return l;
 };
+
+const ringPoly = (id) => { const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url)))), L = level(id); return ringOf(d.park).map((p) => L.frame.toLocal(p.lat, p.lon)); };
+const edgeTo = (P, p) => Math.min(...P.map((a, i) => { const b = P[(i + 1) % P.length], dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(p.x - a.x - t * dx, p.z - a.z - t * dz); }));
 
 test('a smooth curve goes through every point it was given, in short steps, closed or not', () => {
   const P = pairs('0,0 4,1 6,5 2,7');
@@ -131,7 +134,7 @@ test('every pool has its deck all round, inside the park, also where the line on
       assert.ok(d > ROUND * 0.55, `${P.id}: ${d.toFixed(2)} m of deck at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`);
     }
     for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) if (i || j < n - 1) assert.ok(!cross(R[i], R[i + 1], R[j], R[(j + 1) % n]), `${P.id}: the outline crosses itself`);
-    const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${P.id}.json`, import.meta.url)))), was = ringOf(d.park).map((p) => L.frame.toLocal(p.lat, p.lon)), more = polyArea(R) - polyArea(was); assert.ok(more > -0.5 && more < 60, `${P.id}: ${more} m2 more`); if (more > 1) grew++;
+    const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${P.id}.json`, import.meta.url)))), was = ringOf(d.park).map((p) => L.frame.toLocal(p.lat, p.lon)), more = polyArea(R) - polyArea(was); assert.ok((P.outline || more > -0.5) && more < 60, `${P.id}: ${more} m2 more`); if (more > 1) grew++;
   }
   assert.ok(grew >= 5 && grew <= 12, String(grew)); const sq = [{ x: 0, z: 0 }, { x: 20, z: 0 }, { x: 20, z: 20 }, { x: 0, z: 20 }]; assert.equal(roomRound(sq, { parts: [{ pool: '8,8 12,8 12,12 8,12' }], put: (x, z) => ({ x, z }) }).length, 4);
 });
@@ -143,4 +146,25 @@ test('what is drawn of a deck is the deck: no slab across a bay of its outline, 
   }
   assert.ok(bent >= 6, `${bent} decks bend in`);
   assert.deepEqual(capOf([{ x: 0, z: 0 }, { x: 2, z: 0 }, { x: 2, z: 1 }, { x: 0, z: 1 }]), [[0, 1, 2], [0, 2, 3]], 'a plain ledge is two triangles');
+});
+
+// Denver's crescent, the islands at Lincoln City, the grass round the bowls in Livingston: `outline` and `bed` (groundOf)
+const GROWN = PLACES.filter((p) => p.bed || p.outline), every = (B, step, f) => { const xs = B.map((p) => p.x), zs = B.map((p) => p.z); for (let x = Math.min(...xs); x <= Math.max(...xs); x += step) for (let z = Math.min(...zs); z <= Math.max(...zs); z += step) if (pointInPoly(x, z, B)) f(x, z); };
+test('the lawns inside a park hold nothing you ride, and everything you ride stands on concrete', () => {
+  assert.ok(GROWN.length >= 10); let lawn = 0;
+  for (const P of GROWN) {
+    const L = level(P.id), on = poured(L.poly, L.beds), T = tracedAt(L.frame), raw = ringPoly(P.id); assert.equal(L.beds.length, (P.bed || []).length, P.id);
+    for (const B of L.beds) { assert.ok(polyArea(B) > 30, `${P.id}: a bed of ${polyArea(B)} m2`); every(B, 0.5, (x, z) => { if (!pointInPoly(x, z, raw)) return; lawn += 0.25; assert.ok(!L.spot.features.some((f) => { const h = featureHeight(f, x, z); return h !== null && Math.abs(h) > 0.02; }), `${P.id}: something to ride on the lawn at ${x.toFixed(1)}, ${z.toFixed(1)}`); }); }
+    for (const r of L.spot.rails) for (const [x, , z] of r.pts) if (pointInPoly(x, z, raw)) assert.ok(on(x, z), `${P.id}: a ${r.kind} off the concrete at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+    const s = L.spot.start; for (const d of [0, 2, 4]) assert.ok(on(s.x + Math.sin(s.yaw) * d, s.z + Math.cos(s.yaw) * d), `${P.id}: you start off the concrete`);
+    if (P.outline) { assert.ok(polyArea(L.poly) < polyArea(raw), `${P.id}: its concrete is less than the map's line takes in`); for (const p of T.outline ? L.poly : []) assert.ok(pointInPoly(p.x, p.z, raw) || edgeTo(raw, p) < 1.6, `${P.id}: concrete beyond the map's line at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`); }
+  }
+  assert.ok(lawn > 4000, `${lawn} m2 of lawn`);
+});
+
+test('the floor is poured up to a bed and not in it, straight along its edge', () => {
+  const sq = (a) => [[-a, -a], [a, -a], [a, a], [-a, a]].map(([x, z]) => ({ x, z })), f = pouredFloor(sq(40), [sq(10)]), at = (x, z) => f(Math.floor(x / 5) * 5, Math.floor(z / 5) * 5, 5)(x, z);
+  assert.equal(at(0, 0), 0); near(at(10, 3), POURED / 2, 1e-9, 'its edge'); assert.equal(at(25, 0), POURED); assert.ok(at(11, 0) > POURED / 2 && at(9, 0) < POURED / 2); near(at(40, 0), POURED / 2, 1e-9, 'the edge of the park'); assert.equal(at(60, 0), 0);
+  const plain = pouredFloor(sq(40)); for (const x of [-50, -39, 0, 39, 41]) assert.equal(pouredFloor(sq(40), [])(x, 0, 2)(x + 1, 1), plain(x, 0, 2)(x + 1, 1));
+  const on = poured(sq(40), [sq(10)], 1); assert.ok(on(20, 0) && !on(0, 0) && on(9.5, 0) && !on(8.5, 0) && !on(50, 0));
 });

@@ -68,8 +68,15 @@ export function pointInPoly(x, z, p) {
 // well inside, 0 well outside, half of it on the edge), and the shader cuts it there (render.js kPoured). In or out alone gave teeth
 // as wide as the mesh.
 export const POURED = 0.6, EDGE_REACH = 8;
-/** tile(x0, z0, T) -> (x, z) -> 0..POURED for the points of that square; with no poly, 0 everywhere */
-export function pouredFloor(poly) {
+/** Is there concrete here? In the park's outline and in none of its beds; `pad`: so far into a bed still counts as concrete */
+export function poured(poly, beds = [], pad = 0) {
+  const edge = (B, x, z) => { let d = Infinity; for (let i = 0, j = B.length - 1; i < B.length; j = i++) d = Math.min(d, toSegment(B[j], B[i], x, z)); return d; };
+  return (x, z) => pointInPoly(x, z, poly) && !beds.some((B) => pointInPoly(x, z, B) && (!pad || edge(B, x, z) > pad));
+}
+const toSegment = (a, b, x, z) => { const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - a.x - t * dx, z - a.z - t * dz); };
+/** tile(x0, z0, T) -> (x, z) -> 0..POURED for the points of that square; with no poly, 0 everywhere. beds: what is not poured inside it */
+export function pouredFloor(poly, beds = []) {
+  if (beds.length) { const all = pouredFloor(poly), holes = beds.map((b) => pouredFloor(b)); return (x0, z0, T = 0) => { const f = all(x0, z0, T), h = holes.map((q) => q(x0, z0, T)); return (x, z) => { let v = f(x, z); for (const q of h) v = Math.min(v, POURED - q(x, z)); return v; }; }; }
   if (!poly || poly.length < 3) return () => () => 0;
   const sides = poly.map((a, i) => { const b = poly[(i + 1) % poly.length], dx = b.x - a.x, dz = b.z - a.z; return { a, dx, dz, l2: dx * dx + dz * dz || 1 }; });
   const far = (s, x, z) => { const t = Math.max(0, Math.min(1, ((x - s.a.x) * s.dx + (z - s.a.z) * s.dz) / s.l2)); return Math.hypot(x - s.a.x - t * s.dx, z - s.a.z - t * s.dz); };

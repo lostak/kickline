@@ -70,7 +70,7 @@ import { needleOf } from './fall.js';
 import { PLANT, forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight, polyFeature } from './world.js';
 import { elbowRoom, easeRoom } from './elbowroom.js';
-import { pointInPoly, pouredFloor, POURED as FLOORED, EDGE_REACH } from './geo.js';
+import { pointInPoly, poured, pouredFloor, POURED as FLOORED, EDGE_REACH } from './geo.js';
 import { Post, UPSCALE } from './post.js';
 import { lightRows, shineRows } from './ao.js';
 import { TOWN_EDGE, edgeFrom, hillsMesh, horizon, landOf, layHills } from './hills.js';
@@ -1580,7 +1580,7 @@ export class Scene3D {
     const painted = this.parkPaint(w); concreteMaterial(mat, PARK_FLOOR, 'conc', false, null, null, true, painted); if (painted) mat.addEventListener('dispose', () => painted.tex.dispose());
     if (tex) { const P = (this.pave = this.pavingTex(geo)); groundDetail(mat, P, tier(this.settings, 'ground') !== 'low', geo.pave, grain(geo.roads)); mat.addEventListener('dispose', () => P.tex.dispose()); }
     withWater(mat); withAO(mat, this.ao);
-    const floor = pouredFloor(geo.poly);
+    const floor = pouredFloor(geo.poly, geo.beds);
     const hb = (x, z) => w.under(x, z);
     const nat = (x, z) => w.natural(x, z);
     const raw = { pos: [], nor: [], uv: [], wood: [], idx: [] }, { pos, nor, uv, wood: conc, idx } = raw;
@@ -2161,7 +2161,7 @@ export class Scene3D {
       () => { // the picture, laid over the same square
         const g = paper(), c = geo.imagery.canvas, P = (x, z) => { const t = geo.imagery.uv(x, z); return [t[0] * c.width, (1 - t[1]) * c.height]; }, o = P(-half, -half), a = P(half, -half), b = P(-half, half), A = (a[0] - o[0]) / n, B = (a[1] - o[1]) / n, C = (b[0] - o[0]) / n, D = (b[1] - o[1]) / n, k = A * D - B * C; if (!k) return true;
         g.setTransform(D / k, -B / k, -C / k, A / k, (C * o[1] - D * o[0]) / k, (B * o[0] - A * o[1]) / k); g.drawImage(c, 0, 0); photo = g.getImageData(0, 0, n, n).data; return true; },
-      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: [...geo.roads, ...((geo.carparks && geo.carparks.lanes) || [])], buildings: [...geo.buildings, ...((geo.carparks && geo.carparks.lots) || []), ...((geo.pitches && geo.pitches.courts) || []).filter((c) => c.paint).map((c) => ({ pts: courtFloor(c)[0].q })), ...((geo.pitches && geo.pitches.diamonds) || []).filter((d) => !BALL_KINDS[d.kind].grass).map((d) => ({ pts: infieldOf(d) }))], poly: geo.poly, paths, laid: geo.dressing }); keep = g.getImageData(0, 0, n, n).data; return true; },
+      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: [...geo.roads, ...((geo.carparks && geo.carparks.lanes) || [])], buildings: [...geo.buildings, ...((geo.carparks && geo.carparks.lots) || []), ...((geo.pitches && geo.pitches.courts) || []).filter((c) => c.paint).map((c) => ({ pts: courtFloor(c)[0].q })), ...((geo.pitches && geo.pitches.diamonds) || []).filter((d) => !BALL_KINDS[d.kind].grass).map((d) => ({ pts: infieldOf(d) }))], poly: geo.poly, beds: geo.beds, paths, laid: geo.dressing }); keep = g.getImageData(0, 0, n, n).data; return true; },
       () => { // how high the ground is, and where something was built on it or water stands; a few rows a frame
         for (const end = Math.min(H, row + 24); row < end; row++) for (let i = 0; i < H; i++) { const x = ((i + 0.5) / H) * 2 * half - half, z = ((row + 0.5) / H) * 2 * half - half, y = bare(x, z), k = row * H + i; high[k] = THREE.DataUtils.toHalfFloat(y); rough[k] = Math.abs(w.height(x, z, true) - y) > 0.06 || (w.water && w.water(x, z) > -0.4) || (w.round && Math.hypot(x, z) > half - 2) ? 0 : 1; }
         return row >= H; },
@@ -2890,7 +2890,7 @@ export class Scene3D {
     const w = this.world, geo = this.geoNow; if (this.skatedDue === true) { const at = this.camera.position, far = ({ bounds: b }) => (b ? Math.hypot(at.x - (b[0] + b[1]) / 2, at.z - (b[2] + b[3]) / 2) : 0); this.skatedDue = w ? [...w.spots].sort((a, b) => far(b) - far(a)) : []; this.skating = null; if (w) this.hangPillars(); }
     if (this.skating) { const t = performance.now(); let q; do q = this.skating.next(); while (!q.done && performance.now() - t < ms); if (!q.done) return; this.skating = null; if (q.value.n) this.addLate(skatedMesh(q.value, SNOWY)); if (!this.skatedDue.length) this.skatedDue = null; return; }
     const s = this.skatedDue.pop(), b = s && s.bounds, poly = geo && geo.poly; if (!s || (!b && !poly)) { if (!this.skatedDue.length) this.skatedDue = null; return; }      // (one at a time, the nearest first, a few ms of it a picture)
-    const R = spotRails(s), h = (x, z, y) => w.height(x, z, false, y), ok = poly ? (x, z) => pointInPoly(x, z, poly) : (x, z) => x > b[0] && x < b[1] && z > b[2] && z < b[3];
+    const R = spotRails(s), h = (x, z, y) => w.height(x, z, false, y), ok = poly ? poured(poly, geo.beds, 0) : (x, z) => x > b[0] && x < b[1] && z > b[2] && z < b[3];
     const sides = WOOD_KINDS.has(s.kind) ? [] : s.features.filter((f) => f.type === 'box' && (!f.mat || f.mat === 'concrete')); import('./parkpaint.js').then((M) => { if (this.world === w) this.hangPaint(M, M.paintPark(R, h, { ok, boxes: sides, walls: poly ? M.wallsOf(s.features) : [], tags: s.tags })); }).catch(() => {}); this.skating = skatedSteps(R, h, { ok, ramps: s.features.filter((f) => f.type === 'wedge'), area: poly ? [...'xz'].flatMap((k) => { const v = poly.map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; }) : b });
   }
 
@@ -3428,10 +3428,10 @@ export class Scene3D {
   }
   // how much of the snow stays on the ground at (x, z): swept at the park, plowed on the streets, half clear on sidewalks, all of it on a lawn
   snowKept() {
-    const w = this.world, geo = this.geoNow, roads = ((geo && geo.roads) || this.townWays || []).map((r) => (r.hw ? r : { ...r, hw: (r.width || 7) / 2 })), near = roads.length ? streetNear(roads, 1) : () => null, lots = w.lots, pave = geo && this.pave;
+    const w = this.world, geo = this.geoNow, roads = ((geo && geo.roads) || this.townWays || []).map((r) => (r.hw ? r : { ...r, hw: (r.width || 7) / 2 })), near = roads.length ? streetNear(roads, 1) : () => null, lots = w.lots, pave = geo && this.pave, park = geo && geo.poly && poured(geo.poly, geo.beds);
     const px = (M, n, half, x, z, step) => { const i = Math.floor(((x + half) / (2 * half)) * n), j = Math.floor(((z + half) / (2 * half)) * n); return i < 0 || j < 0 || i >= n || j >= n ? 0 : M[(j * n + i) * step] / 255; };
     return (x, z) => {
-      if (geo && geo.poly ? pointInPoly(x, z, geo.poly) : (w.spots || []).some(({ bounds: b }) => b && x > b[0] && x < b[1] && z > b[2] && z < b[3])) return SNOW.on.swept;
+      if (park ? park(x, z) : (w.spots || []).some(({ bounds: b }) => b && x > b[0] && x < b[1] && z > b[2] && z < b[3])) return SNOW.on.swept;
       const r = near(x, z); if (r && r.d < r.r.hw) return r.r.hw - r.d < 0.7 ? 1 : 0.35;
       if (lots && lots.px) return px(lots.px, lots.n, lots.half, x, z, 4) > 0.5 ? 1 : SNOW.on.walk; if (pave && pave.px && pave.n) return px(pave.px, pave.n, pave.R, x, z, 1) > 0.5 ? SNOW.on.walk : 1; return 1;
     };
