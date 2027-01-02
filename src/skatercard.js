@@ -39,3 +39,10 @@ export function wholeName(h, least = 15) {
   while (h.scrollWidth > h.clientWidth && px > least) h.style.fontSize = `${px = Math.max(least, px - 1)}px`;
   h.classList.toggle('long', h.scrollWidth > h.clientWidth);
 }
+
+// The World Tour on the menu (the passport behind it: tourui.js). S: standing(...) of tour.js
+export function tourCard(S) {
+  const last = S.got && S.got < S.total ? ` · ${S.got} of ${S.total} stamps` : '';
+  return S.next ? `<h2>World Tour</h2><div class="meta">${S.got ? `Next stop: ${S.next.place}${last}` : `${S.total} real parks, one jump at each, and a stamp for every one you make`}</div><div class="row"><button class="btn go" data-stamp="${S.next.id}">${S.got ? 'Next stop' : 'Start the tour'}</button><button class="btn" data-pass>Passport</button></div>`
+    : `<h2>World Tour</h2><div class="meta">Round the world: all ${S.total} stamps are in your passport.</div><div class="row"><button class="btn" data-pass>Passport</button></div>`;
+}

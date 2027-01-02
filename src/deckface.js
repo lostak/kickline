@@ -1,7 +1,8 @@
 // What is on the underside of a board: Kickline's own graphics, the same on the wall of the Locker and under the board you ride, and on yours what your slides have done to it
 // (deckwear.js). One canvas for each kind of deck, shared by all who ride it; one of its own for the board of this device's rider.
 import * as THREE from '../vendor/three.module.min.js';
-import { ownDeck } from './owndeck.js';
+import { ownDeck, stickers, stickOn } from './owndeck.js';
+import { STOPS } from './tour.js';
 import { deckWear, lines } from './deckwear.js';
 
 export const FACE = { w: 128, h: 512 };
@@ -23,6 +24,8 @@ const PAINT = {
   holo(g, w, h) { const q = g.createLinearGradient(0, 0, w, h); for (let i = 0; i <= 6; i++) q.addColorStop(i / 6, `hsla(${i * 60},90%,70%,0.55)`); g.fillStyle = q; g.fillRect(0, 0, w, h); },
   six(g, w, h) { ['#e0301e', '#ff7a2e', '#ffd23f', '#35b257', '#2f7dff', '#8b4fd6'].forEach((q, i) => { g.fillStyle = q; g.fillRect(0, Math.round(i * h / 6), w, Math.ceil(h / 6)); }); },
   film(g, w, h, color) { g.scale(w / 32, h / 128); g.fillStyle = '#17181f'; g.fillRect(0, 0, 32, 128); g.fillStyle = '#e9ecff'; for (let j = 3; j < 128; j += 8) { g.fillRect(2, j, 3, 4); g.fillRect(27, j, 3, 4); } for (let j = 0; j < 4; j++) { g.fillStyle = color; g.fillRect(8, 2 + j * 32, 16, 28); g.fillStyle = 'rgba(20,22,40,.8)'; g.fillRect(8, 20 + j * 32, 16, 10); g.beginPath(); g.arc(12 + j * 2.6, 18 + j * 32 - (j % 3) * 3, 2.4, 0, 7); g.fill(); } },
+  // every city's sticker, one over the other
+  stickers(g, w, h) { let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); STOPS.forEach((q, i) => { const n = STOPS.length, row = Math.floor((i * 16) / n), k = 0.44; g.save(); g.translate(((i * 0.38) % 1) * w, ((row + 0.5) / 16) * h + (r() - 0.5) * 12); g.rotate((r() - 0.5) * 0.9); g.scale(k, k); g.translate(-50, -48); stickOn(g, q.id); g.restore(); }); },
   wave(g, w, h) { g.scale(w / 32, h / 128); [['#f4ead6', 34], ['#c9a97c', 44], ['#8a6a48', 66], ['#5a4632', 92]].forEach(([q, y], i) => { g.fillStyle = q; g.beginPath(); g.moveTo(0, 128); for (let u = 0; u <= 32; u += 2) g.lineTo(u, y + 6 * Math.sin(u / 5.1 + i * 0.5)); g.lineTo(32, 128); g.fill(); }); },
 };
 export const PATTERNS = Object.keys(PAINT);
@@ -42,7 +45,7 @@ export const plainOf = (color) => (Math.imul(parseInt(String(color).slice(1), 16
 /** The picture of a deck ({ color, pattern, holo }, progress.js), w by h, the nose at the top */
 export function faceOn(g, w, h, gr) {
   const c = gr.color, q = g.createLinearGradient(0, 0, 0, h), p = gr.pattern || (gr.holo ? 'holo' : ''), ink = luma(c) > 0.45 ? '#15161c' : '#ffffff'; q.addColorStop(0, c); q.addColorStop(1, shade(c, -0.35)); g.fillStyle = q; g.fillRect(0, 0, w, h);
-  g.save(); if (PAINT[p]) PAINT[p](g, w, h, c); else PLAIN[plainOf(c)](g, w, h, ink, shade(c, luma(c) > 0.02 ? -0.3 : 0.6), shade(c, 0.35)); g.restore(); if (!PAINT[p]) return;
+  g.save(); if (PAINT[p]) PAINT[p](g, w, h, c); else PLAIN[plainOf(c)](g, w, h, ink, shade(c, luma(c) > 0.02 ? -0.3 : 0.6), shade(c, 0.35)); g.restore(); if (!PAINT[p] || p === 'stickers') return;
   g.fillStyle = 'rgba(255,255,255,0.9)'; slash(g, w / 2, h * 0.66, 96, 14); g.fillStyle = 'rgba(15,15,20,0.85)'; slash(g, w / 2 + 6, h * 0.66 + 17, 60, 7);
 }
 /** Lines (deckwear.js) on a picture w by h */
@@ -62,7 +65,7 @@ const faces = new Map(); let mine = null, lettered = false;
 function onLetters(fn) { const F = document.fonts; if (lettered || !F || !F.load) return; F.load('800 26px "Chakra Petch"').then(() => { lettered = true; fn(); }).catch(() => {}); }
 function shared(deck) {
   const key = `${deck.pattern || ''}${deck.holo ? 'holo' : ''}${deck.color}`; let f = faces.get(key); if (f) return f;
-  const c = canvasOf(FACE.w, FACE.h), go = () => faceOn(c.getContext('2d'), FACE.w, FACE.h, deck); go(); f = { c, t: textureOf(c) }; faces.set(key, f); onLetters(() => { go(); f.t.needsUpdate = true; if (mine && mine.of === f) mine.draw(); }); return f;
+  const c = canvasOf(FACE.w, FACE.h), go = () => faceOn(c.getContext('2d'), FACE.w, FACE.h, deck); go(); f = { c, t: textureOf(c) }; faces.set(key, f); const again = () => { go(); f.t.needsUpdate = true; if (mine && mine.of === f) mine.draw(); }; onLetters(again); if (deck.pattern === 'stickers') stickers().then(again).catch(() => {}); return f;
 }
 function ofMine(deck) {
   const own = deck.pattern === 'own', from = own ? null : shared(deck); if (mine && mine.id === deck.id && mine.of === from) return mine;

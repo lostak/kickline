@@ -7,6 +7,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { layout, STATIONS, stationBox, fitView, SKATER_VIEW, clampWalk, lockInfo, skaterBlocks, ROOM, PLINTH } from '../src/garage.js';
 import { GEAR, ACHIEVEMENTS, Progress, xpToNext } from '../src/progress.js';
 
+import { STORY_GEAR } from '../src/story/book.js';
 const lay = layout();
 
 test('every gear item and every achievement trophy hangs exactly once, at its own station', () => {
@@ -18,13 +19,17 @@ test('every gear item and every achievement trophy hangs exactly once, at its ow
   assert.deepEqual(tro.map((l) => l.id), ACHIEVEMENTS.map((a) => a.id));
 });
 
-test('items sit on the walls inside the room, under the ceiling, and never overlap at a station', () => {
+// the app has the story's gear on the walls as well, and its achievements: sixty more things (hats hung through the wall, shoes lay under the floor)
+const LAYS = [['the gear', lay], ["the gear and the story's", layout([...GEAR, ...STORY_GEAR], [...ACHIEVEMENTS, ...STORY_GEAR.map((g) => ({ id: 'story-' + g.id }))])], ['far more of it', layout([...GEAR, ...STORY_GEAR, ...STORY_GEAR.map((g) => ({ ...g, id: g.id + '-2' }))], Array.from({ length: 300 }, (_, i) => ({ id: 'a' + i })))]];
+for (const [what, lay] of LAYS) test(`${what}: items sit on the walls inside the room, under the ceiling, and never overlap at a station`, () => {
   for (const l of lay) {
     const [x, y, z] = l.pos;
     assert.ok(Math.abs(x) <= ROOM.x && Math.abs(z) <= ROOM.z, `${l.id} inside the room`);
     assert.ok(Math.abs(Math.abs(x) - ROOM.x) < 0.1 || Math.abs(Math.abs(z) - ROOM.z) < 0.1, `${l.id} on a wall`);
     const st = STATIONS.find((s) => s.id === l.station);
-    assert.ok(y - st.size[1] / 2 > 0.2 && y + st.size[1] / 2 < ROOM.h - 0.3, `${l.id} at y ${y}`);
+    assert.ok(y - l.k * st.size[1] / 2 > 0.2 && y + l.k * st.size[1] / 2 < ROOM.h - 0.3, `${l.id} at y ${y}`);
+    assert.ok(l.k <= 1 && l.k > (what === 'far more of it' ? 0.4 : 0.6), `${l.id} is ${l.k} of its size`);
+    const along = l.n[0] ? z : x, half = l.k * st.size[0] / 2; assert.ok(Math.abs(along) + half < (l.n[0] ? ROOM.z : ROOM.x), `${l.id} goes through the next wall`);
     // the wall's normal points into the room
     assert.ok(x * l.n[0] + z * l.n[2] < 0, `${l.id} faces the room`);
   }
@@ -33,7 +38,7 @@ test('items sit on the walls inside the room, under the ceiling, and never overl
     for (let i = 0; i < its.length; i++) for (let j = i + 1; j < its.length; j++) {
       const a = its[i].pos, b = its[j].pos;
       const along = Math.hypot(a[0] - b[0], a[2] - b[2]), up = Math.abs(a[1] - b[1]);
-      assert.ok(along >= st.du - 1e-9 || up >= st.dy - 1e-9, `${its[i].id} and ${its[j].id} overlap`);
+      assert.ok(along >= st.du * its[i].k - 1e-9 || up >= st.dy * its[i].k - 1e-9, `${its[i].id} and ${its[j].id} overlap`);
     }
   }
   // stations on the same wall don't overlap each other either
@@ -74,7 +79,7 @@ function camFor(v, scr) {
 const toPx = (cam, scr, p) => { const v = new THREE.Vector3(...p).project(cam); return [(v.x + 1) / 2 * scr.W, (1 - v.y) / 2 * scr.H, v.z]; };
 
 for (const [name, scr] of Object.entries(SCREENS)) {
-  test(`${name}: each station's view shows all of it inside the free area`, () => {
+  for (const [what, lay] of LAYS) test(`${name}, ${what}: each station's view shows all of it inside the free area`, () => {
     const view = { aspect: scr.free.w / scr.free.h, vfov: scr.vfov, frac: scr.free.h / scr.H };
     for (const st of STATIONS.filter((s) => s.wall)) {
       const v = fitView(stationBox(st.id, lay), view);

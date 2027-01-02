@@ -17,17 +17,19 @@ const FLIPS = [['flip', 'n'], ['flip', 'n'], ['flip', 'u'], ['flip', 'd'], ['sho
 const hash = (a, b = 0, c = 0) => { let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 2147483647 ^ 0x5bd1e995)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), flatAt = (W, x, z, r, most) => { const h = W.height(x, z); for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; if (Math.abs(W.height(x + Math.sin(a) * r, z + Math.cos(a) * r) - h) > most) return false; } return true; };
 
+// at the bottom of a bowl or a snake run: walls on most sides
+function pit(W, x, y, z) { let n = 0; for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; for (const r of [2, 4, 6, 8]) if (W.height(x + Math.sin(a) * r, z + Math.cos(a) * r) > y + 0.7) { n++; break; } } return n >= 6; }
 /** Where they stand: flat ground at the edge of the park, side by side, the park in front of them and the start of yours left free. */
-export function hangSpot(world, { bounds, center, start, inside = () => true, n = LC.n }) {
-  const [x0, x1, z0, z1] = bounds; let best = null, top = -1e9;
-  for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) {
-    const x = x0 + ((x1 - x0) * i) / 10, z = z0 + ((z1 - z0) * j) / 10; if (!inside(x, z) || Math.hypot(x - start.x, z - start.z) < (Math.min(x1 - x0, z1 - z0) < 26 ? 4 : 7)) continue;
+export function hangSpot(world, { bounds, center, start, inside = () => true, n = LC.n, grid = 10, clear = 4.5 }) {
+  const [x0, x1, z0, z1] = bounds, y0 = world.height(start.x, start.z); let best = null, top = -1e9;      // (a story below where you start nobody sees them)
+  for (let i = 0; i <= grid; i++) for (let j = 0; j <= grid; j++) {
+    const x = x0 + ((x1 - x0) * i) / grid, z = z0 + ((z1 - z0) * j) / grid; if (!inside(x, z) || Math.hypot(x - start.x, z - start.z) < (Math.min(x1 - x0, z1 - z0) < 26 ? 4 : 7)) continue;
     const dx = center[0] - x, dz = center[1] - z, far = Math.hypot(dx, dz) || 1, yaw = Math.atan2(dx, dz), ux = dz / far, uz = -dx / far, y = world.height(x, z); let ok = far > 4;
     for (let k = 0; k < n && ok; k++) { const e = (k - (n - 1) / 2) * LC.apart, px = x + ux * e, pz = z + uz * e; ok = inside(px, pz) && flatAt(world, px, pz, 0.7, 0.05) && Math.abs(world.height(px, pz) - y) < 0.1; }
-    for (let t = 0.5; t <= 4.5 && ok; t += 0.5) ok = Math.abs(world.height(x + (dx / far) * t, z + (dz / far) * t) - y) < 0.12;
+    for (let t = 0.5; t <= clear && ok; t += 0.5) ok = Math.abs(world.height(x + (dx / far) * t, z + (dz / far) * t) - y) < 0.12;
     if (!ok) continue;
     // near the edge, but not so far away that nobody sees them
-    const score = Math.min(far, 22) - 0.35 * Math.max(0, Math.hypot(x - start.x, z - start.z) - 25); if (score > top) { top = score; best = { x, z, y, yaw, ux, uz }; }
+    const score = Math.min(far, 22) - 0.35 * Math.max(0, Math.hypot(x - start.x, z - start.z) - 25) - (y < y0 - 1 ? 30 : 0); if (score > top && !pit(world, x, y, z)) { top = score; best = { x, z, y, yaw, ux, uz }; }
   }
   return best;
 }
@@ -135,7 +137,7 @@ export class Locals {
   constructor({ world, spot, poly = null, beds = [], seed = 1, n = LC.n }) {
     const b = spot.bounds, on = poly && poured(poly, beds), within = (x, z) => x > b[0] + 0.6 && x < b[1] - 0.6 && z > b[2] + 0.6 && z < b[3] - 0.6 && (!poly || on(x, z));
     Object.assign(this, { world, seed, inside: within, runs: [], tried: 0, go: null, said: new Map(), yaws: [], n });
-    const at = { ...spot, inside: within }; this.hang = hangSpot(world, { ...at, n }) || hangSpot(world, { ...at, n: (this.n = Math.min(2, n)) });
+    const at = { ...spot, inside: within }; this.hang = hangSpot(world, { ...at, n }) || hangSpot(world, { ...at, n: (this.n = Math.min(2, n)) }) || hangSpot(world, { ...at, n: (this.n = 1), grid: 40, clear: 1.5 });      // (an old snake run has next to no room beside it: one of them, then)
     if (!this.hang) { this.n = 0; return; }
     const h = this.hang; this.from = { x: h.x + Math.sin(h.yaw) * LC.ahead, z: h.z + Math.cos(h.yaw) * LC.ahead, yaw: h.yaw }; this.things = thingsToSkate(world, { ...at });
     this.who = [...Array(this.n)].map((_, k) => ({ ...wears(seed, k), ...standing(h, k, this.n) })); this.yaws = this.who.map((w) => w.yaw);

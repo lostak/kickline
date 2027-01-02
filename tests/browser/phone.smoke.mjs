@@ -174,6 +174,7 @@ async function act(page, sel, how) {
   await page.evaluate(() => window.__reset());
   const a = await sig(page);
   await press(page, sel, how);
+  if (sel === '#tTour') await page.waitForSelector('#passport:not(.hide)', { timeout: 60000 });      // (its stamps are fetched when they are wanted)
   await page.waitForTimeout(350);
   // a button that opens a park: what it does is what you see once the park is up, however slow the machine
   if (await page.evaluate(() => !document.getElementById('loading').classList.contains('hide'))) {
