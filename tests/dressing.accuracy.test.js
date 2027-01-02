@@ -18,10 +18,10 @@ const edgePts = (q) => { const C = corners(q); return C.flatMap((a, i) => { cons
 const awayFromLine = (a, b, p) => { const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t); };
 
 test('the streets of the city are dressed, with some of everything', () => {
-  const walk = D.filter((q) => !KIT[q.t].yard); assert.ok(walk.length > 250 && walk.length <= 420 + 80, `${walk.length} things`);
+  const walk = D.filter((q) => !KIT[q.t].yard && !q.park); assert.ok(walk.length > 250 && walk.length <= 420 + 80, `${walk.length} things`);
   // (and a few houses that stand back from their street have a front yard, with a path to the door)
   const yards = D.filter((q) => KIT[q.t].yard && q.t !== 'stoop'); assert.ok(yards.length >= 6 && yards.length < 40 && yards.some((q) => q.t === 'path'), `${yards.length} in front yards`);
-  for (const t of Object.keys(KIT).filter((k) => !KIT[k].yard && !KIT[k].sand && !BACK.includes(k) && k !== 'vend' && k !== 'platform')) assert.ok(D.filter((q) => q.t === t).length >= 12, `${t}: ${D.filter((q) => q.t === t).length}`);
+  for (const t of Object.keys(KIT).filter((k) => !KIT[k].yard && !KIT[k].sand && !KIT[k].spot && !BACK.includes(k) && k !== 'vend' && k !== 'platform')) assert.ok(D.filter((q) => q.t === t).length >= 12, `${t}: ${D.filter((q) => q.t === t).length}`);
 });
 
 test('nothing stands on a road, in a wall, on a park or a street spot, in a crossing or through another thing', () => {
@@ -61,7 +61,7 @@ test('the same map gives the same things, whoever loads it and in whatever order
 });
 
 test('solid as high as it is drawn, on the paving or beside it, on a slope too', () => {
-  for (const q of D) if (!KIT[q.t].flat) assert.ok(Math.abs(W.height(q.x, q.z) - q.up - KIT[q.t].h) < 1e-6, `${q.t}: ${W.height(q.x, q.z)}`);
+  for (const q of D) if (!KIT[q.t].flat && !KIT[q.t].spot) assert.ok(Math.abs(W.height(q.x, q.z) - q.up - KIT[q.t].h) < 1e-6, `${q.t}: ${W.height(q.x, q.z)}`);
   assert.ok(D.some((q) => q.up > 0.1) && D.some((q) => q.up === 0));
   const base = (x, z) => 3 + x * 0.08 - z * 0.03, one = [{ t: 'bench', x: 4, z: 7, yaw: 0.6, k: 0.3 }], S = dressSolids(one, { base }), w = new World([], { base, size: 50, extra: S.features, rails: S.rails });
   assert.ok(Math.abs(w.height(4, 7) - base(4, 7) - KIT.bench.h) < 1e-9);
@@ -100,7 +100,7 @@ test('a bench and a planter can be ground: roll along one, pop, and you are on i
 
 test('cheap: drawn in squares, each a small mesh; the parts add up to the whole', () => {
   const all = dressTiles(D), n = all.reduce((a, q) => a + q.T.idx.length / 3, 0), sum = (part, of) => dressTiles(D, () => 0, part, of).reduce((a, q) => a + q.T.idx.length / 3, 0);
-  assert.ok(n < 86000, `${n} triangles in the city`); assert.ok(Math.max(...all.map((q) => q.T.idx.length / 3)) < 4000);
+  assert.ok(n < 91500, `${n} triangles in the city`); assert.ok(Math.max(...all.map((q) => q.T.idx.length / 3)) < 5200);
   assert.equal([0, 1, 2, 3, 4].reduce((a, i) => a + sum(i, 5), 0), n);
   for (const q of all) for (let i = 0; i < q.T.pos.length; i += 3) assert.ok(Math.hypot(q.T.pos[i] - q.x, q.T.pos[i + 2] - q.z) < TILE * 1.45);
 });

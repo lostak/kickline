@@ -298,6 +298,10 @@ const DRAW = {
     for (let i = 0; i < 5; i++) P.box(0, 0.7, -0.304 + i * 0.152, 1.8, 0.04, 0.138, wood(i), { under: true });
     for (const s of [-1, 1]) { for (let i = 0; i < 2; i++) P.box(0, 0.4, s * (0.565 + i * 0.13), 1.8, 0.04, 0.12, wood(6 + i + s), { under: true }); P.box(s * 0.62, 0.33, 0, 0.05, 0.08, 1.46, c); for (const e of [-1, 1]) P.strut([s * 0.62, 0.02, e * 0.6], [s * 0.62, 0.7, e * 0.22], 0.075, c); }
   },
+  // three rows of boards on a steel frame (outfits.js); +z looks at the park
+  stands(P, k) {
+    const c = pick([[0.5, 0.33, 0.18], [0.1, 0.24, 0.42], [0.5, 0.1, 0.07], [0.42, 0.44, 0.46]], k * 7.3); for (let r = 0; r < 3; r++) { const y = 0.42 * (r + 1), z = 0.73 - r * 0.73; for (const o of [-0.19, 0.11]) P.box(0, y - 0.05, z + o, 5.4, 0.05, 0.27, c.map((v) => v * (0.9 + 0.2 * ((k * 19 * (r * 2 + o + 3)) % 1))), { under: true }); for (const x of [-2.6, 0, 2.6]) P.box(x, 0, z - 0.04, 0.05, y - 0.05, 0.5, STEEL); }
+  },
   // boards round good earth: rows of green things, some in flower, some up a stake
   grow(P, k) {
     const c = k < 0.6 ? WOOD : [0.2, 0.17, 0.14]; for (const s of [-1, 1]) { P.box(0, 0, s * 0.52, 2.4, 0.42, 0.06, c); P.box(s * 1.17, 0, 0, 0.06, 0.42, 0.98, c); } P.face([[-1.14, 0.35, 0.49], [1.14, 0.35, 0.49], [1.14, 0.35, -0.49], [-1.14, 0.35, -0.49]], [0, 1, 0], SOIL);
