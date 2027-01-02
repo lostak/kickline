@@ -10,6 +10,7 @@ import { ringOf } from '../src/geodata.js';
 import '../src/tracings.js';
 import { assembleLevel } from '../src/place.js';
 import { pointInPoly } from '../src/geo.js';
+import { STOPS } from '../src/tour.js';
 import { GEAR, SELF } from '../src/progress.js';
 
 const park = (id) => { const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url)))); return assembleLevel({ id: `way/${d.park ? d.park.id : 0}`, name: id, lat: d.lat, lon: d.lon, ring: d.park ? ringOf(d.park) : [], parkTags: d.park ? d.park.tags : {}, around: d.around, terrain: null, lidar: null, radius: d.radius }); };
@@ -77,3 +78,11 @@ test('the built-in maps have them too, and a go that fails is never shown', () =
   const W = createWorld(), fine = []; for (const id of ['harbor-plaza', 'ledge-row', 'the-flats'].filter((q) => W.spot(q) && W.spot(q).id === q)) { const q = new Locals({ world: W, spot: W.spot(id), seed: 3 }); while (q.work(200)); fine.push([id, q.n, q.runs.length]); } assert.ok(fine.length && fine.every((f) => f[1] >= 2 && f[2] >= 1), JSON.stringify(fine));
   const { L, q } = at('livi'); let bad = 0; for (let s = 1; s < 30; s++) { const g = new Go(L.world, q.from, q.things, s, { inside: q.inside }); while (!g.done) g.tick(); if (g.why) { bad++; assert.equal(g.frames, null); } } assert.ok(bad > 3);
 });
+test('at every park of the World Tour somebody stands there to bet with you: not in a hole, on the ground of the park', () => {
+  for (const { id } of STOPS) {
+    const L = park(id), q = new Locals({ world: L.world, spot: L.spot, poly: L.poly, beds: L.beds || [], seed: Locals.seedOf(id) }), h = q.hang; assert.ok(q.n >= (['derby', 'seylynn'].includes(id) ? 1 : 3), `${id}: ${q.n}`);
+    let walls = 0; for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; walls += [2, 4, 6, 8].some((r) => L.world.height(h.x + Math.sin(a) * r, h.z + Math.cos(a) * r) > h.y + 0.7); } assert.ok(walls < 6, `${id}: walls on ${walls} sides`); assert.ok(h.y > L.world.height(L.spot.start.x, L.spot.start.z) - 1, `${id}: a story down`);
+    for (const w of q.who) { assert.ok(q.inside(w.x, w.z), id); assert.ok(Math.abs(L.world.height(w.x, w.z) - h.y) < 0.11, id); }
+  }
+});
+test('at Etnies and Derby, where there was nobody or nobody who could drop in, they skate now', () => { for (const id of ['etnies', 'derby']) { const { q } = at(id); assert.ok(q.runs.length >= 3, `${id}: ${q.runs.length} runs`); } });
