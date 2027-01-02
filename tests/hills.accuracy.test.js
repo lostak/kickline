@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIP, middles, patches, pointAt } from '../src/clipmap.js';
-import { HEIGHTS, HILLS, landOf, sunk, drawnAt, lines, landColor, horizon } from '../src/hills.js';
+import { HEIGHTS, HILLS, landOf, sunk, drawnAt, lines, winterSnow, landColor, horizon } from '../src/hills.js';
 
 const fromHalf = (h) => { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023; return e ? s * 2 ** (e - 15) * (1 + m / 1024) : s * 2 ** -14 * (m / 1024); };
 const grid = (f) => ({ sample: f }), run = (g) => { let q, n = 0; do { q = g.next(); n++; } while (!q.done); return { out: q.value, n }; };
@@ -40,4 +40,9 @@ test('drawn nearer than it is: in the same order, in front of the sky, the park 
 test('snow and trees: higher toward the equator, snow lower in winter, on both halves of the earth', () => {
   assert.ok(Math.abs(lines(39.7, 7).tree - 3500) < 150, 'Colorado'); assert.ok(Math.abs(lines(46.8, 7).tree - 2150) < 200, 'Mount Rainier'); assert.ok(lines(46.8, 7).snow < 3000 && lines(46.8, 1).snow < 2000); assert.ok(lines(39.7, 7).snow > 3800); assert.ok(lines(-43, 7).snow < lines(-43, 1).snow);
   const L = lines(46.8, 7), low = [0.12, 0.14, 0.07]; assert.deepEqual(landColor(50, 0, L, low), low); const top = landColor(4300, 0.3, L, low); assert.ok(Math.min(...top) > 0.6, 'white'); const cliff = landColor(3000, 1, L, low); assert.ok(Math.max(...cliff) < 0.5, 'too steep for snow');
+});
+test('in the depth of winter snow lies as far down as it does there: the Alps, the Rockies, Lake Wanaka, Vancouver; never lower in summer', () => {
+  for (const [where, lat, month, from, to] of [['the Alps', 46.5, 1, 800, 1400], ['the Front Range', 39.7, 1, 1800, 2500], ['Mount Baldy over Los Angeles', 34.2, 1, 2200, 2900], ['Wanaka in July', -44.7, 7, 900, 1500], ['Vancouver', 49.3, 1, 700, 1200], ['Lapland', 67, 1, 0, 200], ['Santiago in July', -33.4, 7, 2000, 3000]]) { const h = lines(lat, month).snow; assert.ok(h >= from && h <= to, `${where}: ${h.toFixed(0)} m`); }
+  const south = lines(-44.7, 1).tree; assert.ok(south > 1000 && south < 1400, `trees at Wanaka end at ${south}`); assert.ok(lines(-44.7, 1).snow > 1400);
+  for (let lat = -70; lat <= 70; lat += 2.5) for (let m = 1; m <= 12; m++) { const q = lines(lat, m), w = lines(lat, lat >= 0 ? 1.5 : 7.5).snow; assert.ok(q.snow >= w - 1e-6 && q.snow >= 0 && Number.isFinite(q.tree), `${lat} ${m}`); } assert.ok(Math.abs(winterSnow(45) - 1150) < 1e-9);
 });

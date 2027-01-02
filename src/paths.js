@@ -7,6 +7,20 @@ import { SIDEWALK_W } from './streets.js';
 import { streetNear } from './dressing.js';
 
 export const PATH_LIFT = 0.035;                  // above the ground, under the streets
+export const SLAB = 1.83;                        // m (6 ft) from joint to joint of a path poured of concrete
+// How a path is laid, in its shader (q: pathMesh's `laid`): slabs with a joint between, no two poured alike, dirt along the edge; a trodden one is worn pale
+// in the middle and the grass comes in from its sides
+export const LAID_GLSL = `
+vec3 kLaidPath(vec3 c, vec3 q, vec2 p) {
+  float in_ = abs(q.z) - abs(q.x), px = fwidth(q.x) + 0.002;
+  if (q.z > 0.0) {
+    float n = q.y / ${SLAB}, d = (0.5 - abs(fract(n) - 0.5)) * ${SLAB}, pv = fwidth(q.y) + 0.002; c *= 0.95 + 0.1 * kH(vec2(floor(n), floor(q.z * 64.0)));
+    c *= 1.0 - 0.5 * kFine(d, 0.007, pv) + 0.05 * kFine(d, 0.07, pv); return c * (1.0 - 0.28 * kFine(in_, 0.05, px + 0.03));
+  }
+  float r = kN(p * 1.9) * 0.6 + kN(p * 7.0) * 0.4, grown = smoothstep(0.45, 0.0, in_ - 0.4 * r + 0.08); c *= 1.0 + 0.14 * smoothstep(0.1, 0.6, in_);
+  return mix(c, vec3(0.15, 0.185, 0.07) * (0.8 + 0.5 * r), grown * 0.85);
+}
+`;
 // what a tile path becomes: half its width and what it's made of
 export function pathKind(p) {
   if (!p || p.class !== 'path' || p.brunnel || /^(platform|corridor|bridleway)$/.test(p.subclass || '') || (p.subclass === 'steps' && p.layer > 0)) return null;
@@ -108,23 +122,24 @@ export function pathPieces(paths) {
 export const BIKEWAY = { tegels: [0.27, 0.115, 0.095], berlin: [0.30, 0.17, 0.14], '': [0.25, 0.25, 0.26] };
 // Ribbons following the ground: { pos, col, idx }, three points across so they bend with a side slope.
 export function pathMesh(paths, y, pave = null) {
-  const pos = [], col = [], idx = [];
+  const pos = [], col = [], idx = [], laid = [];
   for (const w of paths) {
-    const n = w.pts.length, base = pos.length / 3, c = w.soft ? [0.43, 0.36, 0.265] : w.bike ? BIKEWAY[pave] || BIKEWAY[''] : [0.47, 0.455, 0.43], lift = PATH_LIFT + (w.soft ? 0 : w.bike ? 0.004 : 0.008);
+    const n = w.pts.length, mark = w.soft ? -w.hw : w.bike || w.stair ? 0 : w.hw; let v = 0;
+    const base = pos.length / 3, c = w.soft ? [0.43, 0.36, 0.265] : w.bike ? BIKEWAY[pave] || BIKEWAY[''] : [0.47, 0.455, 0.43], lift = PATH_LIFT + (w.soft ? 0 : w.bike ? 0.004 : 0.008);
     w.pts.forEach((p, i) => {
-      const a = w.pts[Math.max(0, i - 1)], b = w.pts[Math.min(n - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, e0 = Math.hypot(p.x - a.x, p.z - a.z) || 1;
+      const a = w.pts[Math.max(0, i - 1)], b = w.pts[Math.min(n - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, e0 = Math.hypot(p.x - a.x, p.z - a.z) || 1; if (i) v += Math.hypot(p.x - a.x, p.z - a.z);
       const cos = i && i < n - 1 ? Math.max(0.5, Math.abs(((p.x - a.x) * dx + (p.z - a.z) * dz) / (e0 * l))) : 1, k = w.hw / cos;
-      for (const s of [-1, 0, 1]) { const x = p.x - (dz / l) * k * s, z = p.z + (dx / l) * k * s; pos.push(x, y(x, z) + lift, z); col.push(c[0], c[1], c[2]); }
+      for (const s of [-1, 0, 1]) { const x = p.x - (dz / l) * k * s, z = p.z + (dx / l) * k * s; pos.push(x, y(x, z) + lift, z); col.push(c[0], c[1], c[2]); laid.push(w.hw * s, v, mark); }
     });
     for (let i = 0; i < n - 1; i++) for (let s = 0; s < 2; s++) { const a = base + i * 3 + s, b = a + 3; idx.push(a, a + 1, b, a + 1, b + 1, b); }
   }
   // the treads of a flight: a dark line under the nose of each
   for (const w of paths) if (w.stair) for (let i = 1, s = 0, next = TREAD.deep; i < w.pts.length; i++) {
     const a = w.pts[i - 1], b = w.pts[i], l = Math.hypot(b.x - a.x, b.z - a.z) || 1e-9, tx = (b.x - a.x) / l, tz = (b.z - a.z) / l;
-    for (; next < s + l; next += TREAD.deep) { const base = pos.length / 3; for (const e of [-0.5, 0.5]) for (const o of [-1, 1]) { const d = next - s + e * TREAD.edge, x = a.x + tx * d - tz * o * w.hw, z = a.z + tz * d + tx * o * w.hw; pos.push(x, y(x, z) + PATH_LIFT + 0.008 + TREAD.up, z); col.push(0.2, 0.19, 0.18); } idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2); }
+    for (; next < s + l; next += TREAD.deep) { const base = pos.length / 3; for (const e of [-0.5, 0.5]) for (const o of [-1, 1]) { const d = next - s + e * TREAD.edge, x = a.x + tx * d - tz * o * w.hw, z = a.z + tz * d + tx * o * w.hw; pos.push(x, y(x, z) + PATH_LIFT + 0.008 + TREAD.up, z); col.push(0.2, 0.19, 0.18); laid.push(0, 0, 0); } idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2); }
     s += l;
   }
-  return { pos, col, idx };
+  return { pos, col, idx, laid };
 }
 
 // Where a tree (or anything standing) goes when the paving runs through it: out to the path's edge, on the

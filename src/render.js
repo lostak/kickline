@@ -16,7 +16,7 @@ import { SCOOTER, MOPED } from './scooters.js';
 import { astride, withMates } from './moped.js';
 import { scooterGeometry, scooterMaterial, scooterAt, ScooterView } from './scooterview.js';
 import { RIDES, mounted } from './cyclists.js';
-import { pathMesh, besidePaths } from './paths.js';
+import { pathMesh, besidePaths, LAID_GLSL } from './paths.js';
 import { makeBlocker } from './canopy.js';
 import { asphalt, linesOf } from './carparks.js';
 import { dirtOf, chalkOf, infieldOf, KINDS as BALL_KINDS } from './diamonds.js';
@@ -242,26 +242,28 @@ function asphaltTex() {
   });
 }
 // Poured concrete in the shader: world-space so it never stretches, with trowel mottling, aggregate
-// specks, faint stains and 4 m expansion joints. `mixAttr` blends it over the map per vertex (terrain).
+// specks, faint stains and joints sawn every 4 m. `mixAttr` blends it over the map per vertex (terrain).
 // Lines, screws and specks are as wide as the pixel they fall in, and as faint as that makes them: sharper, they break into dashes far off
 // and flicker when you move (tests/finelines.accuracy.test.js). kFine: how much of a pixel w wide is within h of a line d away.
 const NOISE_GLSL = NOISE2 + GRIT + `
 float kFine(float d, float h, float w) { return clamp((h - d) / w + 0.5, 0.0, min(1.0, 2.0 * h / w)); }
+// A wall is poured with the floor it stands in: the shades run on round the bend between them (the noise laid both ways there, and mixed), the bay
+// is the same one, and a joint climbs the wall as wide as it ran on the floor. Chosen by which way the vertex faced, each ended at the foot of the wall in teeth as wide as the mesh.
+float kSaw(float x, float n, float w) { float g = sqrt(max(1.0 - n * n, 0.0025)), d = (0.5 - abs(fract(x / 4.0) - 0.5)) * 4.0 / g, p = w / g + 0.003; return 0.62 * kFine(d, 0.008, p) + 0.16 * kFine(d, 0.05, p + 0.06); }
+vec2 kTrowel(vec2 p) { return vec2(kN(p * 0.09 + 3.1), kN(p * 2.7) * 0.4 + kN(p * 0.6) * 0.45); }
 vec3 kConcrete(vec3 base, vec3 wp, vec3 wn) {
-  vec2 p = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);
-  float wide = kN(p * 0.09 + 3.1), m = kN(p * 2.7) * 0.5 + kN(p * 0.6) * 0.35 + (1.0 - wide) * 0.15;      // (the widest shades and the stains are one read)
-  vec2 px = fwidth(p) + 0.0005; float few = kFew(55.0, sqrt(px.x * px.y));
-  vec3 c = base * (0.78 + 0.38 * m);
+  vec3 q = fwidth(wp) + 0.0005, a = abs(wn); float lies = smoothstep(0.45, 0.8, a.y), east = smoothstep(-0.2, 0.2, a.x - a.z);
+  vec2 p = lies > 0.5 ? wp.xz : east > 0.5 ? wp.zy : wp.xy, px = lies > 0.5 ? q.xz : east > 0.5 ? q.zy : q.xy, t = vec2(0.0);      // (p: the way most of it is laid)
+  if (lies > 0.0) t += lies * kTrowel(wp.xz);
+  if (lies < 1.0) { if (east > 0.0) t += (1.0 - lies) * east * kTrowel(wp.zy); if (east < 1.0) t += (1.0 - lies) * (1.0 - east) * kTrowel(wp.xy); }
+  float few = kFew(55.0, sqrt(px.x * px.y)), m = t.y + (1.0 - t.x) * 0.15;      // (the widest shades and the stains are one read)
+  vec3 c = base * (0.84 + 0.27 * m);
   if (few > 0.0) { vec2 sp = kGrain(p * 55.0); c += (step(sp.x, 0.02) * 0.07 - step(0.95, sp.x) * 0.12) * sp.y * few; }      // (a few steps away there is none of it to see)
-  c *= 1.0 - smoothstep(0.55, 0.85, wide) * 0.10;
-  vec2 f = (0.5 - abs(fract(p / 4.0) - 0.5)) * 4.0;
-  float j = 0.0; if (abs(wn.y) > 0.6) {
-    j = max(kFine(f.x, 0.03, px.x + 0.03), kFine(f.y, 0.03, px.y + 0.03));
-    // poured bay by bay, on other days and out of other trucks; one in seven has cracked
-    vec2 bay = floor(p / 4.0); float pour = kH(bay + 17.0) * 0.6 + kH(floor(p / 12.0) + 5.0) * 0.4; c *= mix(vec3(0.74, 0.755, 0.78), vec3(1.14, 1.115, 1.07), pour);
-    if (few > 0.0 && kH(bay + 41.0) > 0.86) c *= 1.0 - 0.45 * few * kFine(abs(kN(p * 0.75 + bay * 3.7) * 0.8 + kN(p * 4.0) * 0.12 - 0.46), 0.006, max(px.x, px.y) * 0.9);
-  }
-  return c * (1.0 - j * 0.35);
+  c *= 1.0 - smoothstep(0.55, 0.85, t.x) * 0.10;
+  // poured bay by bay, on other days and out of other trucks; one in seven has cracked. (A hand inside the face: one that stands right on a joint belongs to its own bay)
+  vec2 at = wp.xz - wn.xz * 0.05, bay = floor(at / 4.0); float pour = kH(bay + 17.0) * 0.6 + kH(floor(at / 12.0) + 5.0) * 0.4; c *= mix(vec3(0.84, 0.85, 0.865), vec3(1.085, 1.07, 1.045), pour);
+  if (lies > 0.5 && few > 0.0 && kH(bay + 41.0) > 0.86) c *= 1.0 - 0.5 * few * kFine(abs(kN(p * 0.55 + bay * 3.7) * 0.9 + kN(p * 5.0) * 0.08 + kN(p * 17.0) * 0.025 - 0.5), 0.0028, max(px.x, px.y) * 0.7);
+  return c * (1.0 - max(kSaw(wp.x, wn.x, q.x), kSaw(wp.z, wn.z, q.z)));
 }
 // Skatelite / ramp ply: 4x8 ft sheets (1.22 x 2.44 m) with dark seams, screw rows along the seams,
 // a slight tint per sheet, fine grain and lighter wheel wear in the middle of the run.
@@ -284,6 +286,10 @@ vec3 kSkatelite(vec3 wp, vec3 wn) {
 `;
 // (the edge as sharp as a pixel, or 10 cm; what is built stands over that)
 const POURED_GLSL = `float kPoured = vConc; if (vConc < ${FLOORED.toFixed(3)}) { float kw = max(fwidth(vConc) * 0.7, ${(FLOORED * 0.05 / EDGE_REACH).toFixed(5)}); kPoured = ${FLOORED.toFixed(3)} * smoothstep(${(FLOORED / 2).toFixed(3)} - kw, ${(FLOORED / 2).toFixed(3)} + kw, vConc); }\n`;
+// where the floor ends: a smooth rim a hand or two wide, a joint inside it, and earth against its outside. (Until Jan 2027 a bright line lay round every real park)
+const PARK_RIM = 0.3, RIM_GLSL = `{ float km = (vConc / ${FLOORED.toFixed(3)} - 0.5) * ${(EDGE_REACH * 2).toFixed(1)}, kw = fwidth(vConc) * ${(EDGE_REACH * 2 / FLOORED).toFixed(2)} + 0.004; if (km > -0.3 && km < 0.6) diffuseColor.rgb *= 1.0 - 0.45 * kFine(abs(km - ${PARK_RIM}), 0.01, kw) + 0.05 * smoothstep(-0.02, 0.02, km) * smoothstep(${(PARK_RIM + 0.02).toFixed(2)}, ${(PARK_RIM - 0.02).toFixed(2)}, km) - 0.4 * kFine(abs(km + 0.05), 0.05, kw + 0.04); }`;
+// a painted bowl is painted up to its coping: a wall takes the color that lies this far (m) in front of it. Its own place is on the rim, where the paint ends, in steps
+const PAINT_IN = '0.4', PAINT_DOT = '0.08';      // (dot: about one of the picture's, m. At an edge the color is read a dot and a half further in: between paint and nothing it comes out darker than either)
 const PARK_FLOOR = [0.6, 0.575, 0.53];      // (years of wheels and rain: darker than what was built on it, which stands out then)
 function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk = false, pave = null, verge = null, floor = false, paint = null) {      // (pave: how the sidewalks are laid here, localpave.js; floor: the share of concrete is a park's floor, geo.js pouredFloor)
   const share = floor ? 'kPoured' : 'vConc';
@@ -293,10 +299,10 @@ function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk =
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
     sh.vertexShader = (mixAttr ? `attribute float ${mixAttr};\nvarying float vConc;\n` : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${mixAttr ? `vConc = ${mixAttr};` : ''}\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);`);
-    sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\n${mixAttr ? `if (${share} > 0.001) ` : ''}diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? share : '1.0'});`);
+    sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\n${mixAttr ? `if (${share} > 0.001) ` : ''}diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? share : '1.0'});${floor ? '\n' + RIM_GLSL : ''}`);
     if (floor) sh.fragmentShader = sh.fragmentShader.replace('void main() {', `void main() {\n${POURED_GLSL}`);
     // what the park is painted (traced.js), worn as the concrete under it is
-    if (paint) { sh.uniforms.uPaint = { value: paint.tex }; sh.uniforms.uPaintAt = { value: paint.at }; sh.fragmentShader = 'uniform sampler2D uPaint;\nuniform vec4 uPaintAt;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n//paint').replace(/(\/\/paint[^\n]*\n[^\n]*\n)/, `$1{ vec2 kq = (vWp.xz - uPaintAt.xy) * uPaintAt.zw; if (kPoured > 0.5 && kq.x > 0.0 && kq.y > 0.0 && kq.x < 1.0 && kq.y < 1.0) { vec4 kp = texture2D(uPaint, kq); if (kp.a > 0.01) { float kw = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / 0.56; diffuseColor.rgb = mix(diffuseColor.rgb, kp.rgb / max(kp.a, 0.01) * mix(0.9, kw, 0.75), kp.a * 0.92); } } }\n`); }
+    if (paint) { sh.uniforms.uPaint = { value: paint.tex }; sh.uniforms.uPaintAt = { value: paint.at }; sh.fragmentShader = 'uniform sampler2D uPaint;\nuniform vec4 uPaintAt;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n//paint').replace(/(\/\/paint[^\n]*\n[^\n]*\n)/, `$1{ vec2 kq = (vWp.xz + vWn.xz * ${PAINT_IN} - uPaintAt.xy) * uPaintAt.zw; if (kPoured > 0.5 && kq.x > 0.0 && kq.y > 0.0 && kq.x < 1.0 && kq.y < 1.0) { vec4 kp = texture2D(uPaint, kq); float ke = clamp((kp.a - 0.5) / clamp(fwidth(kp.a) * 1.5, 0.12, 1.0) + 0.5, 0.0, 1.0); if (ke > 0.01 && kp.a > 0.01) { if (kp.a < 0.98) { vec2 kt = uPaintAt.zw * ${PAINT_DOT}, kg = vec2(textureLod(uPaint, kq + vec2(kt.x, 0.0), 0.0).a - textureLod(uPaint, kq - vec2(kt.x, 0.0), 0.0).a, textureLod(uPaint, kq + vec2(0.0, kt.y), 0.0).a - textureLod(uPaint, kq - vec2(0.0, kt.y), 0.0).a); vec4 kc = textureLod(uPaint, kq + kg / max(length(kg), 0.01) * kt * 1.5, 0.0); if (kc.a > kp.a) kp.rgb = kc.rgb / kc.a * kp.a; } float kw = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / 0.56; diffuseColor.rgb = mix(diffuseColor.rgb, kp.rgb / max(kp.a, 0.01) * mix(0.9, kw, 0.75), ke * 0.92); } } }\n`); }
     if (walk) { sh.vertexShader = 'attribute vec3 walk;\nvarying vec3 vWalk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWalk = walk;'); sh.fragmentShader = 'varying vec3 vWalk;\n' + sh.fragmentShader.replace('diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(', `if (vWalk.z > 0.5) { diffuseColor.rgb = kSidewalk(vec3(0.72, 0.71, 0.68), vWp, vWalk.xy);${verge === null ? '' : ' if (vWalk.z > 1.5) { vec3 kWas = diffuseColor.rgb; diffuseColor.rgb = kVerge(kWas, vWp.xz, vWalk.xy); kLawn = step(0.004, distance(kWas, diffuseColor.rgb)); }'} } else diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(`).replace('if (vConc > 0.001) if', 'if').replace('#include <map_fragment>', '#include <map_fragment>').replace('void main() {', curbGLSL(pave) + (verge === null ? '' : 'float kLawn = 0.0;\n' + lawnGLSL(verge)) + '\nvoid main() {'); }
   };
   return mat;
@@ -1222,7 +1228,6 @@ export class Scene3D {
       if (this.byHand) this.townSteps.push(() => this.setLamps(this.lampBase));        // (the light of a made map was set before its lamps stood, and no sun goes down to ask for theirs)
       if (level.geo.surround) this.buildPaths(level.geo.surround.paths, level.geo.pave);
       this.land = null; if (level.geo.surround) { this.lieOfLand(level.geo.surround); this.reach = seenFrom(level.geo.surround); } else this.buildSkyline(level.geo);      // (how far you see is part of the light, which is set before the houses out there stand)
-      this.buildFootprint(level.geo);
       this.buildEdge();
       if (level.made) this.buildView(level);
     } else {
@@ -1643,6 +1648,7 @@ export class Scene3D {
   /** What a park is painted, seen from above: { tex, at: (x, z of its corner, one over its size) } or null. */
   parkPaint(w) {
     const list = (w.spots[0] || {}).paint; if (!list) return null; const xs = list.flatMap((q) => q.pts.map((p) => p.x)), zs = list.flatMap((q) => q.pts.map((p) => p.z)), x0 = Math.min(...xs) - 0.5, z0 = Math.min(...zs) - 0.5, W = Math.max(...xs) + 0.5 - x0, D = Math.max(...zs) + 0.5 - z0;
+    // (8 cm a dot, and the shader draws the edge between two dots as sharp as the pixel: blown up it was blurred, in steps)
     const k = Math.min(18, 1024 / Math.max(W, D)), c = document.createElement('canvas'); c.width = Math.ceil(W * k); c.height = Math.ceil(D * k); const g = c.getContext('2d');
     for (const q of list) { g.globalCompositeOperation = q.c ? 'source-over' : 'destination-out'; g.fillStyle = q.c || '#000'; g.beginPath(); q.pts.forEach((p, i) => (i ? g.lineTo((p.x - x0) * k, (p.z - z0) * k) : g.moveTo((p.x - x0) * k, (p.z - z0) * k))); g.fill(); }
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.premultiplyAlpha = true; tex.anisotropy = Math.min(4, this.maxAniso || 4); return { tex, at: new THREE.Vector4(x0, z0, k / c.width, k / c.height) };
@@ -2920,15 +2926,15 @@ export class Scene3D {
   }
 
   // what is laid in one color: a path, a court. lift: how far before what lies under it
-  laidMaterial(lift) {
+  laidMaterial(lift, path = false) {      // (path: it knows how it is laid, paths.js LAID_GLSL)
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: lift, polygonOffsetUnits: lift });
     mat.onBeforeCompile = (sh) => {
       withNoise(sh);
-      sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = 'varying vec3 vWp;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <color_fragment>', `#include <color_fragment>
-        { vec2 p = vWp.xz; diffuseColor.rgb *= 0.8 + 0.3 * (kN(p * 2.9) * 0.5 + kN(p * 0.5) * 0.5) + (kGrit(p, 60.0, kWide(p)) - 0.5) * 0.1; }`);
+      sh.vertexShader = (path ? 'attribute vec3 laid;\nvarying vec3 vLaid;\n' : '') + 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${path ? 'vLaid = laid; ' : ''}vWp = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+      sh.fragmentShader = (path ? 'varying vec3 vLaid;\n' : '') + 'varying vec3 vWp;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + (path ? LAID_GLSL : '') + '\n').replace('#include <color_fragment>', `#include <color_fragment>
+        { vec2 p = vWp.xz; diffuseColor.rgb *= 0.86 + 0.18 * (kN(p * 2.9) * 0.5 + kN(p * 0.5) * 0.5) + (kGrit(p, 60.0, kWide(p)) - 0.5) * 0.1;${path ? ' if (vLaid.z != 0.0) diffuseColor.rgb = kLaidPath(diffuseColor.rgb, vLaid, p);' : ''} }`);
     };
-    mat.customProgramCacheKey = () => 'paths'; return withAO(mat, this.ao, true) || mat;
+    mat.customProgramCacheKey = () => 'laid' + path; return withAO(mat, this.ao, true) || mat;
   }
 
   // Footpaths and promenades (paths.js): one mesh, paving, tarmac or trodden gravel by colour
@@ -2936,18 +2942,10 @@ export class Scene3D {
     if (!paths || !paths.length) return;
     // (on the ground as it is drawn, where that is higher than the land: under it you don't see them)
     const w = this.world, drawn = w.base && this.landCut ? (this.lying ||= drawnLand({ ...this.landCut, base: w.base })) : null;
-    const { pos, col, idx } = pathMesh(paths.filter((p) => !p.steps), (x, z) => (drawn ? Math.max(w.base(x, z), drawn(x, z)) : w.base ? w.base(x, z) : 0), pave);
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-    const mat = this.laidMaterial(-1);
+    const { pos, col, idx, laid } = pathMesh(paths.filter((p) => !p.steps), (x, z) => (drawn ? Math.max(w.base(x, z), drawn(x, z)) : w.base ? w.base(x, z) : 0), pave);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('laid', new THREE.Float32BufferAttribute(laid, 3)); g.setIndex(idx); g.computeVertexNormals();
+    const mat = this.laidMaterial(-1, true);
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 1; m.name = 'paths'; this.L.add(m); (this.skins || (this.skins = [])).push(m);
-  }
-
-  buildFootprint(geo) {
-    if (!geo.poly) return;
-    const pts = geo.poly.map((p) => new THREE.Vector3(p.x, this.world.height(p.x, p.z, true) + 0.06, p.z));
-    pts.push(pts[0].clone());
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: COLORS.lime, transparent: true, opacity: 0.8 }));
-    this.L.add(line);
   }
 
   build() {

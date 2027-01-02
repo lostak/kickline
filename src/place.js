@@ -584,7 +584,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   // no photo of it (the app's own parks, packs.js; a build without photos; or none came): the ground as the map has it, and trees where they are likely
   if (!imagery && tilesP && canPaint) {
     let tt; const tiles = await Promise.race([tilesP, new Promise((r) => { tt = setTimeout(() => r(null), SHOP_GRACE); })]); clearTimeout(tt); if (signal && signal.aborted) throw new Error('aborted');
-    if (hasMap(tiles)) try { const P = await import('./landpaint.js'), climate = climateOf(c.lat, c.lon); imagery = P.paintLand({ tiles, frame: lvl.frame, buildings: lvl.buildings, climate, half: radius + 10, n: Math.min(maxTexture, 4096), canvas: sheetOf }); imagery.trees = P.likelyTrees(tiles, lvl.frame, lvl.roads, radius, climate); } catch (e) { console.error('ground', e.stack || e); }
+    if (hasMap(tiles)) try { const P = await import('./landpaint.js'), climate = climateOf(c.lat, c.lon); imagery = P.paintLand({ tiles, frame: lvl.frame, buildings: lvl.buildings, floor: lvl.poly, climate, half: radius + 10, n: Math.min(maxTexture, 4096), canvas: sheetOf }); imagery.trees = P.likelyTrees(tiles, lvl.frame, lvl.roads, radius, climate); } catch (e) { console.error('ground', e.stack || e); }
   }
   const mapped = atCurb(lvl.trees.map((p) => ({ x: p.x, z: p.z, r: crownRadius(p, treeHash(p.x, p.z)), sp: p.sp, h: p.h, habit: p.habit, fixed: p.fixed, ...(p.girth && { girth: p.girth }) })), lvl.roads);
   const sharp = imagery && !imagery.quick;

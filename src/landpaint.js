@@ -31,6 +31,8 @@ export function clouds() {
 const rgbOf = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 const PAVED = { commercial: '#a39d92', retail: '#a8a297', industrial: '#8f8b83', railway: '#83796c', hospital: '#a49e92', library: '#a8a297', garages: '#8c8982', bus_station: '#8c8982', military: '#98907e' };
 
+export const UNDER_PARK = '#a09b91';
+
 /** What the map says lies on the ground: [{ kind: 'lawn' | 'wood' | 'sand' | 'farm' | 'rock' | 'paved' | 'homes', c (its color, if it has one), rings (local m, holes too) }], in the order it is painted */
 export function coversOf(tiles, frame, R) {
   const out = { homes: [], paved: [], farm: [], lawn: [], rock: [], sand: [], wood: [] };
@@ -51,7 +53,7 @@ export function coversOf(tiles, frame, R) {
  * The picture: as loadImagery gives one ({ canvas, uv, mpp, zoom, made }). tiles: decoded vector tiles; buildings: [{ pts }]; half: m from the middle
  * to its edge; n: px across; canvas(w, h): makes one; far: the one for the view beyond (coarser).
  */
-export function paintLand({ tiles, frame, buildings = [], climate = 'mixed', half, n = 2048, canvas, far = false }) {
+export function paintLand({ tiles, frame, buildings = [], floor = null, climate = 'mixed', half, n = 2048, canvas, far = false }) {
   const S = sheet(half, n, canvas), { g, at, k } = S, look = lookOf(climate, frame.lon0), roofs = look === LOOK.med || look === LOOK.desert ? ROOFS.med : ROOFS.mixed, covers = coversOf(tiles, frame, half), cloud = clouds();
   const trace = (rings) => { g.beginPath(); for (const r of rings) { r.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](at(p.x), at(p.z))); g.closePath(); } };
   // a color laid over it in soft patches: size (m) of the pattern, and how much of the ground it takes (0..1)
@@ -72,6 +74,8 @@ export function paintLand({ tiles, frame, buildings = [], climate = 'mixed', hal
   cover('lawn', look.lawn[0], () => { const [, b, c, d] = look.lawn; wash(b, 46, 0.45, 0.5); wash(c, 70, 0.42, 0.45); if (d) wash(d, 23, 0.4, 0.4); wash(look.grit[0], 90, 0.16, 0.35); });
   cover('sand', '#d3bd94', () => { wash('#e0cea8', 64, 0.5, 0.6); wash('#bfa67c', 88, 0.36, 0.4); wash('#c9b288', 21, 0.45, 0.35); });
   cover('wood', look.wood[0], () => { wash(look.wood[1], 24, 0.5, 0.6); wash(look.wood[2], 41, 0.4, 0.5); });
+  // under the park lies what it was poured on, not the lawn round it, which gave its concrete a green cast (the floor's own shade lets four tenths of this through, geo.js POURED)
+  if (floor && floor.length > 2) { g.fillStyle = UNDER_PARK; trace([floor]); g.fill(); }
   // the strip round a house: paving and worn ground; and its roof, for the places it is only seen from above
   if (!far) { g.lineJoin = 'round'; g.strokeStyle = 'rgba(158,151,139,.8)'; g.lineWidth = 3.2 * k; for (const b of buildings) { if (b.far) continue; trace([b.pts]); g.stroke(); } }
   for (const b of buildings) {
