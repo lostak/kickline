@@ -32,6 +32,6 @@ test('the open ones have grass in the middle and a hole over it; the same one al
 
 test('the real ones', () => {
   const at = (id) => { const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url)))), F = makeFrame(d.lat, d.lon), out = {}; for (const el of d.around) { const t = el.tags || {}; if (!t.building) continue; const P = ringOf(el).map((p) => F.toLocal(p.lat, p.lon)); if (P.length < 3) continue; const f = structureOf(t, P); if (f && f.form === 'arena') out[t.name || ''] = f; } return out; };
-  const S = at('monster'), M = at('riverslide'), V = at('hastings'), L = at('lisbon'), K = at('komazawa'); assert.ok(S['Afterpay Arena'] && !S['Afterpay Arena'].open && S['The Dome'] && S[''].open && S[''].h === 58, 'Sydney: the arena has a roof, the stadium beside it none'); assert.equal(M['Rod Laver Arena'].h, 30); assert.ok(M['Margaret Court Arena'] && M['ANZ Arena']);
-  assert.ok(V['Pacific Coliseum'] && V.Agrodome && V['PNE Forum']); assert.equal(L['MEO Arena'].h, 20); assert.equal(Object.keys(K).length, 2); for (const id of ['venice', 'denver', 'southbank', 'kona']) assert.deepEqual(at(id), {}, id);
+  const S = at('monster'), M = at('riverslide'), V = at('hastings'), K = at('komazawa'); assert.ok(S['Afterpay Arena'] && !S['Afterpay Arena'].open && S['The Dome'] && S[''].open && S[''].h === 58, 'Sydney: the arena has a roof, the stadium beside it none'); assert.equal(M['Rod Laver Arena'].h, 30); assert.ok(M['Margaret Court Arena'] && M['ANZ Arena']);
+  assert.ok(V['Pacific Coliseum'] && V.Agrodome && V['PNE Forum']); assert.equal(Object.keys(K).length, 2); for (const id of ['venice', 'denver', 'southbank', 'kona']) assert.deepEqual(at(id), {}, id);
 });

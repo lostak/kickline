@@ -7,7 +7,7 @@ const text = readFileSync(new URL('../data/usual.json', import.meta.url), 'utf8'
 const year = (id) => { const lon = lonOf(id), off = Math.round(lon / 15) * 3600e3, out = []; for (let h = 0; h < 365 * 24; h += BLOCK) { const d = new Date(Date.UTC(2027, 0, 1) + h * 3600e3 - off); out.push({ m: new Date(d.getTime() + off).getUTCMonth(), day: Math.floor(h / 24), ...usualWeather(A[id], d, lon) }); } return out; };
 
 test('every real park in the app has its year, whole and small', () => {
-  assert.deepEqual(Object.keys(A).sort(), [...PARKS].sort()); assert.ok(text.length < 30000, `${text.length}`);
+  assert.deepEqual(Object.keys(A).sort(), [...PARKS].sort()); assert.ok(text.length < 1150 * PARKS.length, `${text.length}`);
   for (const id of PARKS) assert.match(A[id], /^([bcdefg][a-j][a-z]){366}$/, id);
 });
 
