@@ -182,6 +182,11 @@ export class Sound {
   bank() { this.tone(660, 0.12, 0.12); setTimeout(() => this.tone(990, 0.16, 0.1), 70); }
   flutter(k = 1) { for (let i = 0; i < 9; i++) this.burst(900 + 90 * (i % 3), 'bandpass', 0.05, k * 0.3 * (1 - i / 11), i * 0.052 + 0.012 * (i % 2)); }     // a flock goes up
   tails(n = 1, k = 1) { for (let p = 0; p < n; p++) for (let i = 0; i < 4; i++) { const at = 0.1 + p * 0.09 + i * (0.16 + p * 0.013), v = k * (0.5 - i * 0.07); this.burst(1500 - p * 180, 'bandpass', 0.035, v, at); this.burst(330 + p * 40, 'lowpass', 0.07, v * 1.1, at); } }     // skaters banging their boards on the ground: that one was good
+  // people round a contest: clapping, and above it a few voices. k: 0..1
+  crowd(k = 0.5) {
+    const n = Math.round(10 + 34 * k), long = 0.5 + 1.5 * k; for (let i = 0; i < n; i++) { const at = 0.12 + long * Math.random() ** 1.3; this.burst(900 + Math.random() * 1500, 'bandpass', 0.03 + Math.random() * 0.03, (0.1 + 0.16 * k) * (1 - at / (long + 0.5)), at); }
+    if (k > 0.35) for (let i = 0; i < 1 + Math.round(k * 3); i++) { const f = 330 + Math.random() * 260, at = 0.15 + Math.random() * 0.35; this.tone(f, 0.3 + 0.3 * k, 0.018 + 0.02 * k, 'sawtooth', at); this.tone(f * 1.25, 0.25 + 0.3 * k, 0.014 + 0.018 * k, 'triangle', at + 0.1); }
+  }
   slap() { this.burst(1500, 'bandpass', 0.06, 0.9); this.burst(3400, 'highpass', 0.035, 0.5); }       // a high five
   gate() { this.tone(880, 0.1, 0.1, 'sine'); }
   count(last) { this.tone(last ? 880 : 520, last ? 0.35 : 0.08, 0.09, 'square'); }      // the last seconds of a clock

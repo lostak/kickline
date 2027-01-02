@@ -2398,6 +2398,12 @@ export class Scene3D {
   }
   groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => { const h = this.world.height(x, z), S = this.world.skin; return S ? h + S.over(x, z, h) : h; }, (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
   drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
+  /** The judges' table of a contest (deskview.js), or none. o: { desk, name, foot, tone } */
+  async setDesk(o = null) {
+    const L = this.L, n = (this.deskN = (this.deskN || 0) + 1); if (this.desk) { const m = this.desk; this.desk = null; if (m.parent) m.parent.remove(m); m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); }
+    if (!o || !L) return; const { deskMesh } = await import('./deskview.js'); if (this.L !== L || this.deskN !== n) return; const m = deskMesh(o.desk, o.name, o.foot, o.tone); lampAll(m); await this.compileLate([m]).catch(() => {});
+    if (this.L !== L || this.deskN !== n) { m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); return; } this.desk = m; L.add(m);
+  }
   drawPeople(folk, balls = []) { this.stirFolk = folk; if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.temp = this.airTemp; if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); this.breathOut(folk); }
   // Breath in the cold (breath.js), fetched the first time it is
   breathOut(folk) {
