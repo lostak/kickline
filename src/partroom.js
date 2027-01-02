@@ -16,7 +16,7 @@ const CSS = `
 #prOver{position:absolute;left:50%;top:50%;pointer-events:none;z-index:2}#prShade{position:absolute;inset:0;pointer-events:none;display:flex;justify-content:center;align-items:center;overflow:hidden}#prShade i{flex:none;box-shadow:0 0 0 2000px rgba(0,0,0,.62)}#prOver.hide,#prShade.hide{display:none}body.filming #prShade{visibility:hidden}
 @media (orientation:landscape) and (max-height:500px){#partRoom{gap:6px;padding-top:8px;padding-bottom:calc(6px + var(--sab))}#prLines,#prRow{grid-template-columns:repeat(6,minmax(0,1fr))}#partRoom button{font-size:13px;padding:0 4px}#prLines b{font-size:12px}#prLines small{font-size:11px}}
 @media (min-width:900px) and (min-height:501px){#partRoom{left:50%;right:auto;transform:translateX(-50%);width:min(920px,96vw);border:1px solid rgba(200,255,46,.35);border-radius:16px;bottom:14px}#prLines,#prRow{grid-template-columns:repeat(6,minmax(0,1fr))}}
-body.parting #rBars,body.parting #rTag,body.parting:not(.filming) #rSave,body.parting #rEdit,body.parting #rPart,body.parting #tools,body.parting #unlock{display:none!important}`;
+body.parting #rBars,body.parting #rTag,body.parting:not(.filming) #rSave,body.parting #rEdit,body.parting #rPart,body.parting #rCover,body.parting #tools,body.parting #unlock{display:none!important}`;
 const el = (tag, o = {}, ...kids) => { const e = Object.assign(document.createElement(tag), o); for (const k of kids) e.append(k); return e; };
 const WAIT = 6;      // s a song has to begin; then it goes on without
 

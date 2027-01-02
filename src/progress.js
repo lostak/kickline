@@ -208,8 +208,8 @@ export const SELF = [
 export const DEFAULT_LOOK = { deck: 'deck-lime', wheels: 'wheels-white', hoodie: 'hoodie-red', pants: 'pants-dark', hat: 'hat-beanie', shoes: 'shoes-white', skin: 'skin-4', hair: 'hair-short', dye: 'dye-black' };
 export const gearById = (id) => GEAR.find((g) => g.id === id) || SELF.find((g) => g.id === id);
 
-const COUNTERS = ['fives', 'doubles', 'flats', 'spotBeaten', 'lineBeaten', 'distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'built', 'combos', 'points', 'overs', 'cars'];
-const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive', 'hillDrop', 'hillTop', 'riverStage'];
+const COUNTERS = ['fives', 'doubles', 'flats', 'spotBeaten', 'lineBeaten', 'distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'built', 'combos', 'points', 'overs', 'cars', 'covers'];
+const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive', 'hillDrop', 'hillTop', 'riverStage', 'coverMonth'];
 
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;
@@ -321,7 +321,7 @@ export class Progress {
     return this.d.stats[k] || 0;
   }
   // a magazine cover (covers.js): of every month, '2027-01', only the first that went on the front counts
-  cover(month, front) { if (!front) return false; const m = +month.replace('-', ''); if (!(m > (this.d.stats.coverMonth || 0))) return false; this.best('coverMonth', m); this.add('covers'); return true; }
+  cover(month) { const m = +month.replace('-', ''); if (!(m > (this.d.stats.coverMonth || 0))) return false; this.best('coverMonth', m); this.add('covers'); return true; }
   // a street spot found (1), or made yours (2): true the first time
   pocket(id, own = false) {
     const was = this.d.pockets[id] || 0, now = own ? 2 : 1; if (was >= now) return false;

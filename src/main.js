@@ -687,7 +687,7 @@ function renderPanel() {
   const prev = stats.daily[today];
   const dp = dailyAt();
   $('circuitCard').innerHTML = cardHTML(circuitNow(), (n) => prog.d.circuit[n]);
-  $('rivalCard').innerHTML = rivalCard(rivalsNow()); $('gapCard').innerHTML = gapCard(gapsNow()); $('tourCard').innerHTML = tourCard(tourNow()); $('overCard').innerHTML = overCard(overNow()); $('openCard').innerHTML = openCard(openNow(), finalIs()); coverCard().catch(() => { /* no shelf: no card */ });
+  $('rivalCard').innerHTML = rivalCard(rivalsNow()); $('gapCard').innerHTML = gapCard(gapsNow()); $('tourCard').innerHTML = tourCard(tourNow()); $('overCard').innerHTML = overCard(overNow()); $('openCard').innerHTML = openCard(openNow(), finalIs()); soon(() => magazine().then((D) => D.card()).catch(() => { /* no card, then */ }));
   $('dailyCard').innerHTML = `
     <h2>Daily #${daily.number}</h2>
     <div class="meta">${esc(dp.name)}${dp.city ? `, ${esc(dp.city)}` : ''} · ${SESSION_SECONDS} s${st ? ` · ${st}-day streak` : ''}</div>
@@ -1182,7 +1182,7 @@ function banked(res) {
   if (tour) owned(tour.bank(res));
   if (story && story.on) story.bank(res);
   if (res.mult >= 3) toast(`+${fmt(res.value)}`, 'good');
-  if (res.mult >= 3 && worthIt(res.value)) offerReplay(); if (first) coverShot(first.t);
+  if (res.mult >= 3 && worthIt(res.value)) offerReplay(); if (first) magazine().then((D) => D.landed(first.t)).catch(() => { /* not this time */ });
 }
 
 // ---------------- lines ----------------
@@ -1794,7 +1794,7 @@ function stopReplay(done = false) {
   if (!g.replay) return;
   if (clipper && clipper.on) clipper.stop(done === true);
   if (studio) studio.close();
-  if (room && room.on) { room.close(); tuneRadio(); } if (desk && desk.on) desk.close();
+  if (room && room.on) { room.close(); tuneRadio(); } if (desk) desk.close();
   g.replay = null; scene.ago = 0; film.reset(); sound.grind(false); sound.scrape(false); $('rSave').textContent = 'Save video'; document.body.classList.remove('filming');
   document.body.classList.remove('replaying'); $('tReplay').setAttribute('aria-pressed', 'false');
   edges.clear(); stepClock.reset(); prevPose = stillView = null;
@@ -1831,12 +1831,6 @@ function offerReplay(cover = false) {
   const C = $('clipChip'); C.textContent = cover ? 'Cover shot' : 'Replay that'; cover ? (C.dataset.shot = 1) : delete C.dataset.shot; C.classList.remove('hide'); clearTimeout(chipT); chipT = setTimeout(() => $('clipChip').classList.add('hide'), 6000);
 }
 $('clipChip').onclick = () => { const C = $('clipChip'); C.classList.add('hide'); startReplay(); if (C.dataset.shot) openCover(); };
-// a line with the very trick this month's cover is to show, and you are not on it yet: says so, now and then
-let coverSaid = -1e9;
-async function coverShot(from) {
-  const now = new Date(), m = now.getFullYear() * 100 + now.getMonth() + 1, t = g.time; if ((prog.d.stats.coverMonth || 0) >= m || t - coverSaid < 150) return;
-  try { const { briefOf, momentsOf, COVER } = await import('./covers.js'), b = briefOf(now), f = replays.f.filter((q) => q.t >= from - 1.5 && q.t <= t); if (f.length < 2 || !momentsOf(f, sheet.c).some((q) => b.ok(q) && q.points >= COVER.hint)) return; coverSaid = t; offerReplay(true); } catch { /* not this time */ }
-}
 let stood = null;      // where on the tape the rider was shown last: { f: frames, t }
 let replayWas = null;                                 // the frame before, for what a replay sounds like
 // ---- a replay as a video (clipper.js, fetched with the first replay)
@@ -1897,35 +1891,18 @@ async function openPart() {
   if (g.replay !== clip) return; replayWas = null; if (radio) radio.tune(null); g.replay = await room.open();
 }
 $('rPart').onclick = openPart;
-// ---- a trick of it on the cover of a magazine (covers.js, coverpage.js, coverroom.js, fetched then), and the shelf they stand on (coverbox.js)
-let desk = null, deskAt = null, coverBox = null, coverList = [], coverURLs = [];
-const coverMod = () => (deskAt = deskAt || Promise.all([import('./covers.js'), import('./coverroom.js'), import('./tape.js')]).catch((e) => { deskAt = null; throw e; }));
+// ---- a trick of it on the cover of a magazine (coverdesk.js, fetched after the start)
+let desk = null, deskAt = null;
+function soon(f) { (window.requestIdleCallback || ((q) => setTimeout(q, 300)))(f, { timeout: 4000 }); }
+const magazine = () => (deskAt = deskAt || import('./coverdesk.js').then((m) => (desk = m.coverDesk({
+  g, scene, level: () => level, replays, sheet, takes, toast, open, closeAll, goTo, stop: () => stopReplay(), me: () => crew.me().name, last: () => store.get('last', '') || 'harbor-plaza', offer: () => offerReplay(true), save: savePhoto,
+  front: (month) => { prog.cover(month); saveProgress(); }, done: () => prog.d.stats.coverMonth || 0,
+}))).catch((e) => { deskAt = null; throw e; }));
 async function openCover() {
-  if (!g.replay || (clipper && clipper.on) || cutter()) return; const clip = g.replay, old = takes.list.find((t) => t.frames === clip.f); let M;
-  try { M = await coverMod(); } catch { return toast('The cover did not load', 'bad'); } const [C, R, T] = M;
-  if (g.replay !== clip) return; const frames = old && clip.f !== replays.f ? clip.f : T.wholeTape(replays.f, clip.f.at(-1).t), moments = C.momentsOf(frames, old ? old.sheet.c : sheet.c); if (!moments.length) return toast('Land a trick first: then there is something to put on it');
-  desk = desk || new R.CoverRoom({ root: $('hud'), scene, world: () => level.world, sun: () => (scene.dark || !scene.sky ? null : scene.sky.material.uniforms.sunDir.value), brief: () => C.briefOf(), who: () => ({ who: crew.me().name, park: (level.spot && level.spot.name) || level.name || 'Kickline', city: level.key === 'city' ? 'Kickline City' : (level.spot && level.spot.city) || '', no: coverList.length + 1, credit: level.geo && level.key !== 'city' ? $('attrib').textContent.split(' · Terrain')[0].trim() : '' }), stop: () => stopReplay(), took: coverTaken, say: (t) => toast(t) });
-  replayWas = null; g.replay = desk.open(frames, moments);
+  if (!g.replay || (clipper && clipper.on) || cutter()) return; const clip = g.replay;
+  try { const p = await (await magazine()).edit(clip); if (p) { replayWas = null; g.replay = p; } } catch { toast('The cover did not load', 'bad'); }
 }
 $('rCover').onclick = openCover;
-function coverTaken({ canvas, moment, grade }) {
-  canvas.toBlob(async (blob) => {
-    if (!blob) return toast('The picture didn\'t work out. Try once more', 'bad'); const now = new Date(), month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`; prog.cover(month, grade.cover); saveProgress(); showCover({ blob, name: moment.name });
-    await coverShelf().then((B) => B.put({ when: +now, month, name: moment.name, park: (level.spot && level.spot.name) || level.name || '', sum: grade.sum, cover: grade.cover, blob })); coverCard();
-  }, 'image/jpeg', 0.93);
-}
-function showCover(c) { if (clipUrl) URL.revokeObjectURL(clipUrl); clipUrl = URL.createObjectURL(c.blob); $('photoImg').src = clipUrl; $('photoImg').alt = `Magazine cover: ${c.name}`; $('photo').querySelector('h2').textContent = 'Your cover'; open('photo'); import('./clip.js').then((m) => mediaRow('photo', () => ({ blob: c.blob, name: m.clipName(`Cover ${c.name}`, 'jpg') }))); }
-const coverShelf = async () => (coverBox = coverBox || new (await import('./coverbox.js')).CoverBox());
-/** The month's card on the first page, and the shelf behind it */
-async function coverCard() {
-  const B = await coverShelf(), { frontOf } = await import('./coverbox.js'), { briefOf } = await import('./covers.js'), b = briefOf(); coverList = await B.all(); const top = frontOf(coverList, b.key); for (const u of coverURLs) URL.revokeObjectURL(u); coverURLs = coverList.map((c) => URL.createObjectURL(c.blob));
-  $('coverCard').innerHTML = `<h2>Cover of the month</h2>${top ? `<img class="cvTop" src="${coverURLs[coverList.indexOf(top)]}" alt="Your cover of ${esc(b.name)}: ${esc(top.name)}">` : ''}<div class="meta"><b>${esc(b.name)}:</b> ${top ? `you are on it with a ${esc(top.name)}, ${top.sum.toFixed(1)} of 10. A better one takes its place.` : `${esc(b.ask)}. ${esc(b.how)}. Then open the replay and choose Cover.`}</div><div class="row"><button class="btn go" data-cover="go">${top ? 'Skate for a better one' : 'Skate for it'}</button>${coverList.length ? `<button class="btn" data-cover="all">Your covers · ${coverList.length}</button>` : ''}</div>`;
-  $('cvMonth').textContent = `${b.name}: ${b.ask.toLowerCase()}. ${b.how}.`; $('cvShelf').innerHTML = coverList.map((c, i) => `<figure><button type="button" data-cover="${i}"><img src="${coverURLs[i]}" alt="Cover: ${esc(c.name)}"></button><figcaption><b>${esc(c.name)}</b><small>${esc(c.park)} · ${c.sum.toFixed(1)}${c.cover ? ' · Cover' : ''}</small><button type="button" class="btn" data-drop="${c.id}">Remove</button></figcaption></figure>`).join('') || '<p class="meta">None yet. Land a trick, open the replay and choose Cover.</p>';
-}
-document.addEventListener('click', async (e) => {
-  const b = e.target.closest && e.target.closest('[data-cover],[data-drop]'); if (!b) return; if (b.dataset.drop) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Sure?'; return; } await (await coverShelf()).drop(+b.dataset.drop); return coverCard(); }
-  const w = b.dataset.cover; if (w === 'all') return open('covers'); if (w === 'go') { closeAll(); const at = store.get('last', '') || 'harbor-plaza'; return goTo(at); } showCover(coverList[+w]);
-});
 let clipUrl = null;
 function videoCard(v) {
   if (clipUrl) URL.revokeObjectURL(clipUrl); clipUrl = URL.createObjectURL(v.blob); const el = $('clipV'); el.src = clipUrl; el.style.aspectRatio = `${v.w} / ${v.h}`; el.muted = false; closeAll(); open('clip'); el.play().catch(() => { /* its own play button is there */ });
@@ -1937,8 +1914,9 @@ async function mediaRow(id, what) {
   const m = await import('./clipper.js'), f = what(), ways = m.mediaWays(new File([f.blob], f.name, { type: f.blob.type })), box = $(id), share = box.querySelector('[data-out=share]'), save = box.querySelector('[data-out=save]');
   share.classList.toggle('hide', !ways.share); for (const b of [share, save]) b.onclick = async () => { b.disabled = true; try { const r = await m.mediaOut(f.blob, f.name, b.dataset.out); if (r === 'saved') toast(ways.app ? 'Saved to your gallery' : 'Saved', 'good'); if (r === 'failed') toast('Saving didn\'t work', 'bad'); } finally { b.disabled = false; } };
 }
+const savePhoto = (blob, what) => import('./clip.js').then((c) => mediaRow('photo', () => ({ blob, name: c.clipName(what, 'jpg') })));
 function photo() {
-  try { const url = scene.snapshot(); $('photoImg').src = url; $('photoImg').alt = 'Snapshot of the skater in the city'; $('photo').querySelector('h2').textContent = 'Photo'; open('photo'); fetch(url).then((r) => r.blob()).then((blob) => import('./clip.js').then((c) => mediaRow('photo', () => ({ blob, name: c.clipName(level.spot.name || level.name, 'jpg') })))); } catch { toast('Photo failed', 'bad'); }
+  try { const url = scene.snapshot(), P = $('photoImg'); P.src = url; P.alt = 'Snapshot of the skater in the city'; $('photo').querySelector('h2').textContent = 'Photo'; open('photo'); fetch(url).then((r) => r.blob()).then((blob) => savePhoto(blob, level.spot.name || level.name)); } catch { toast('Photo failed', 'bad'); }
 }
 // share (phone share sheet) or copy (desktop), and say so on the button for a moment
 async function copy(text, btn, data = null) {
@@ -2306,7 +2284,7 @@ function updateHUD() {
   else if (sp.gates.length && g.line.done) { timer = clock(g.line.t); prog = 1; }
   else { timer = clock(g.sessionT); prog = 0; }
   $('timer').textContent = timer;
-  const mini = isTouch && !goalCard.open(performance.now());
+  const mini = isTouch && (!goalCard.open(performance.now()) || (!!tut && !tut.done && innerWidth > innerHeight));      // (on its side there is no room for the goals and a lesson, and a combo between them)
   if (mini !== $('hCenter').classList.contains('mini')) $('hCenter').classList.toggle('mini', mini);
   $('prog').style.width = (prog * 100).toFixed(1) + '%';
   let lbl = combo.label, val = combo.tricks.length ? `${fmt(combo.base)} × ${combo.mult}` : '';

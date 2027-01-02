@@ -6,7 +6,7 @@ import { fitBlock } from '../src/coverpage.js';
 import { frontOf, toDrop } from '../src/coverbox.js';
 import { runUp, frameAt } from '../src/tape.js';
 import { bookNames } from '../src/tricks.js';
-import { Progress } from '../src/progress.js';
+import { Progress, mergeProgress } from '../src/progress.js';
 
 const flat = { height: () => 0 };
 /** A line along z at 4 m/s: [{ from, long, high, kind, grab: [from, to] of the air, flip, name, points }] */
@@ -73,7 +73,7 @@ test('a name of any length is on the page whole, as large as it can be', () => {
 test('what is kept: the covers of a month last, the best of them on the front; a month counts once', () => {
   const L = [{ id: 1, when: 1, cover: true, month: '2027-01', sum: 7 }, { id: 2, when: 2, cover: false, month: '2027-01', sum: 9 }, { id: 3, when: 3, cover: true, month: '2027-01', sum: 8 }, { id: 4, when: 4, cover: false, month: '2027-02', sum: 5 }];
   assert.deepEqual(toDrop(L, 4), []); assert.deepEqual(toDrop(L, 3), [2]); assert.deepEqual(toDrop(L, 1), [2, 4, 1]); assert.equal(frontOf(L, '2027-01').id, 3); assert.equal(frontOf(L, '2027-02'), null);
-  const P = new Progress(null); assert.equal(P.cover('2027-01', false), false); assert.equal(P.stat('covers'), 0); assert.equal(P.cover('2027-01', true), true); assert.equal(P.cover('2027-01', true), false); assert.equal(P.cover('2026-12', true), false); assert.equal(P.cover('2027-02', true), true); assert.equal(P.stat('covers'), 2); P.check(); assert.ok(P.has('cover-1') && !P.has('cover-4'));
+  const P = new Progress(null); assert.equal(P.stat('covers'), 0); assert.equal(P.cover('2027-01'), true); assert.equal(P.cover('2027-01'), false); assert.equal(P.cover('2026-12'), false); assert.equal(P.cover('2027-02'), true); assert.equal(P.stat('covers'), 2); assert.deepEqual([mergeProgress(P.d, new Progress(null).d).stats.covers, mergeProgress(new Progress(null).d, P.d).stats.coverMonth], [2, 202702], 'another device brings it along'); P.check(); assert.ok(P.has('cover-1') && !P.has('cover-4'));
 });
 
 test('a picture that stands still has been led up to: in steps, to the very moment', () => {
