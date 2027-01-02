@@ -311,6 +311,14 @@ function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk =
   return mat;
 }
 
+// The concrete of a real park in its own color (traced.js toneOf): Denver's is the red of its sandstone. where: GLSL, which of a mesh's concrete is the park's
+const PARK_TONE = { value: new THREE.Vector3(1, 1, 1) };
+function toned(mat, where = '') {
+  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (sh, r) => { prev(sh, r); sh.uniforms.uTone = PARK_TONE; sh.fragmentShader = 'uniform vec3 uTone;\n' + sh.fragmentShader.replaceAll('kConcrete(vec3(', `kConcrete(${where ? `(${where} ? uTone : vec3(1.0))` : 'uTone'} * vec3(`); };
+  mat.customProgramCacheKey = () => key() + 'tone' + where; return mat;
+}
+
 // Baked ambient occlusion (ao.js) sampled in world space: darkens ground at ramp bottoms, beside
 // ledges and inside bowls. Chains any onBeforeCompile already on the material (concrete). Only
 // upward-facing surfaces take it (walls would sample the cell they stand on).
@@ -1201,7 +1209,7 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear(); this.builtWith = mixNow(this.settings);      // (what of the graphics waits for the next place)
-    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; platesHere.value = (level.geo && level.geo.plates) || 0; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
+    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; PARK_TONE.value.set(...((level.geo && level.geo.tone) || [1, 1, 1])); platesHere.value = (level.geo && level.geo.plates) || 0; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.townMust = 0; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.trains = null; this.boats = this.boatWork = null; this.boatsDue = !!(level.geo && level.geo.surround && level.geo.surround.water && Number.isFinite(level.lat)); this.trainClock = CLOCK; this.trainsDue = (level.geo && level.geo.view !== 'ward' && level.geo.trains) || null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.skatedDue = true; this.paveKind = (level.geo && level.geo.pave) || null;
@@ -1577,7 +1585,7 @@ export class Scene3D {
       tex = this.imageryTex(geo.imagery.canvas, 8);
     }
     const mat = new THREE.MeshStandardMaterial({ map: tex || concreteTex(), color: tex ? 0xffffff : 0x9a968c, roughness: 0.95 });
-    const painted = this.parkPaint(w); concreteMaterial(mat, PARK_FLOOR, 'conc', false, null, null, true, painted); if (painted) mat.addEventListener('dispose', () => painted.tex.dispose());
+    const painted = this.parkPaint(w); toned(concreteMaterial(mat, PARK_FLOOR, 'conc', false, null, null, true, painted)); if (painted) mat.addEventListener('dispose', () => painted.tex.dispose());
     if (tex) { const P = (this.pave = this.pavingTex(geo)); groundDetail(mat, P, tier(this.settings, 'ground') !== 'low', geo.pave, grain(geo.roads)); mat.addEventListener('dispose', () => P.tex.dispose()); }
     withWater(mat); withAO(mat, this.ao);
     const floor = pouredFloor(geo.poly, geo.beds);
@@ -3184,7 +3192,7 @@ export class Scene3D {
     const along = (p, L) => { const x = p[0] - L.x, z = p[2] - L.z; return [x * L.nx + z * L.nz, x * L.dx + z * L.dz + L.s, L.lawn ? 2 : 1]; };
     const tri = (a, b, c, cl) => (lie ? to.tri(a, b, c, cl, cc, along(a, lie), along(b, lie), along(c, lie)) : to.tri(a, b, c, cl, cc));
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {
-      const pts = sb.pts, n = pts.length, cl = sb.floor ? shade.floor : shade[sb.kind] || shade.ledge;
+      const pts = sb.pts, n = pts.length, plain = sb.floor ? shade.floor : shade[sb.kind] || shade.ledge, cl = sb.own && geo.tone ? plain.map((v, i) => v * geo.tone[i]) : plain;
       cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' || sb.kind === 'flare' || sb.kind === 'drop' || sb.kind === 'slope' || sb.floor ? 1 : 0;      // poured concrete, with joints
       to = cc && !sb.floor || sb.kind === 'tactile' ? flat : tall;
       // curb ramps (and their warning pads) slope: a height per corner
@@ -3219,7 +3227,7 @@ export class Scene3D {
         if (far(p, q) < 1e-4) put(A, B, [y(p), far(a, p), (a.v + b.v) / 2]); else { put(A, B, [y(q), far(b, q), b.v]); put(A, [y(q), far(b, q), b.v], [y(p), far(a, p), a.v]); }
       }
     }
-    const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true, geo.pave, geo.verge ?? null), this.ao);
+    const mat = withAO(toned(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true, geo.pave, geo.verge ?? null), 'vWalk.z < 0.5'), this.ao);
     for (const q of [flat, tall, climb]) {
       if (!q.n) continue; const g = new THREE.BufferGeometry(); for (const [k, [a, size]] of Object.entries(q.done())) g.setAttribute(k, new THREE.BufferAttribute(a, size));
       const m = new THREE.Mesh(g, mat); m.name = q === flat ? 'sidewalks' : q === climb ? 'stairs' : 'ledges'; m.castShadow = q === tall; m.receiveShadow = true; if (q === tall) solidShadow(m); this.L.add(m);

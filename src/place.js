@@ -51,7 +51,7 @@ import { searchTrees, pixelReader, makeBlocker } from './canopy.js';
 import { drivesLeft } from './drive.js';
 import { crossingsOf, gatesOf, keepsLeft, trainsAt, waitsOf } from './trainlines.js';
 import { findStart, goodStart } from './startspot.js';
-import { groundOf, roomRound, tracedAt } from './traced.js';
+import { groundOf, roomRound, toneOf, tracedAt } from './traced.js';
 import { styleAt } from './plaza.js';
 import { mixAt } from './carkinds.js';
 import { nearWay } from './townways.js';
@@ -425,7 +425,7 @@ const lookIn = (inside) => findStart(world, park.start, { bounds: [park.bounds[0
     const near = items.filter((q) => !KIT[q.t].flat), put = list.flatMap((d) => d.stands).filter((q) => !trees.some((t) => Math.hypot(t.x - q.x, t.z - q.z) < 1.2) && !near.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < 2)); items.push(...put);
     const S = dressSolids(put, { base, lift: (x, z) => world.height(x, z) - (base ? base(x, z) : 0) }); for (const f of S.features) world.add(f); world.addRails(S.rails); pitches.wire = put.filter((q) => q.t === 'chainlink'); return list;
   };
-  return { world, tracks, carparks: { lots, lanes, bays }, pitches, sandlots, onLane: (x, z) => laneHit(x, z) || bayHit(x, z) || courtHit(x, z) || onInfield(x, z), spot, frame, verge, poly, beds, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count, ceiling: bridges.ceiling }, rails, trains, junctions: js, lamps, sconces, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, tracks, carparks: { lots, lanes, bays }, pitches, sandlots, onLane: (x, z) => laneHit(x, z) || bayHit(x, z) || courtHit(x, z) || onInfield(x, z), spot, frame, verge, poly, beds, tone: toneOf(traced && traced.stone), buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count, ceiling: bridges.ceiling }, rails, trains, junctions: js, lamps, sconces, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.
@@ -594,7 +594,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   // no photo of it (the app's own parks, packs.js; a build without photos; or none came): the ground as the map has it, and trees where they are likely
   if (!imagery && tilesP && canPaint) {
     let tt; const tiles = await Promise.race([tilesP, new Promise((r) => { tt = setTimeout(() => r(null), SHOP_GRACE); })]); clearTimeout(tt); if (signal && signal.aborted) throw new Error('aborted');
-    if (hasMap(tiles)) try { const P = await import('./landpaint.js'), climate = climateOf(c.lat, c.lon); imagery = P.paintLand({ tiles, frame: lvl.frame, buildings: lvl.buildings, floor: lvl.poly, beds: lvl.beds, climate, half: radius + 10, n: Math.min(maxTexture, 4096), canvas: sheetOf }); imagery.trees = P.likelyTrees(tiles, lvl.frame, lvl.roads, radius, climate); } catch (e) { console.error('ground', e.stack || e); }
+    if (hasMap(tiles)) try { const P = await import('./landpaint.js'), climate = climateOf(c.lat, c.lon); imagery = P.paintLand({ tiles, frame: lvl.frame, buildings: lvl.buildings, floor: lvl.poly, beds: lvl.beds, tone: lvl.tone, climate, half: radius + 10, n: Math.min(maxTexture, 4096), canvas: sheetOf }); imagery.trees = P.likelyTrees(tiles, lvl.frame, lvl.roads, radius, climate); } catch (e) { console.error('ground', e.stack || e); }
   }
   const mapped = atCurb(lvl.trees.map((p) => ({ x: p.x, z: p.z, r: crownRadius(p, treeHash(p.x, p.z)), sp: p.sp, h: p.h, habit: p.habit, fixed: p.fixed, ...(p.girth && { girth: p.girth }) })), lvl.roads);
   const sharp = imagery && !imagery.quick;

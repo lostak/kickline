@@ -13,6 +13,7 @@
 //   { check: 'x,z x,z' (two corners), from: 'x,z', tile: m, c }; c null takes it off again
 // `outline`: where its concrete really ends, when the map's line takes in the lawns round it; `bed`: ['x,z …', …] what is grown over inside that
 //   line (an island, a strip of trees); `trees`: 'x,z,r …' the trees on those lawns, r m of crown. They only say what the ground IS: all of the map's outline stays level, and nothing you ride lies on them
+// `stone`: what its concrete looks like in that photo, out of the shade (toneOf)
 // `tags`: 'full': every wall of it is painted, 'none': a park that is kept clean (parkpaint.js)
 // `ramps`: what is on the map as a building and is one of its ramps.
 import { polyFeature, pool, polyPart, rim, turned, wedge } from './world.js';
@@ -71,6 +72,15 @@ export function groundOf(T, ring) {
   const place = (s) => pairs(s).map((p) => T.put(p.x, p.z)); return { poly: T.outline ? roomRound(place(T.outline), T) : ring, beds: (T.bed || []).map(place), trees: (T.trees || '').split(' ').filter(Boolean).map((s) => { const [x, z, r] = nums(s); return { ...T.put(x, z), r }; }) };
 }
 
+// the concrete of 38 parks in their photos, taken together; how much of its shade to believe (one photo is taken brighter than another, its hue hardly differs)
+const PLAIN = [195, 187, 175], SHADE = { trust: 0.5, least: 0.74, most: 1.14, hue: 0.8, over: [1.22, 1.1, 1.1] };
+const lin = (v) => (v / 255) ** 2.2, light = ([r, g, b]) => 0.25 * r + 0.65 * g + 0.1 * b;
+/** What a park's own concrete does to the plain one: three factors for the light it throws back. No stone: [1, 1, 1] */
+export function toneOf(stone) {
+  if (!stone) return [1, 1, 1]; const c = [1, 3, 5].map((i) => lin(parseInt(stone.slice(i, i + 2), 16))), o = PLAIN.map(lin), C = light(c), O = light(o), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), k = clamp((C / O) ** SHADE.trust, SHADE.least, SHADE.most);
+  return c.map((v, i) => k * clamp(v / C / (o[i] / O), SHADE.hue, SHADE.over[i]));
+}
+
 /** The paint of a traced park as shapes in its frame: [{ c, pts }], one over the other. */
 export function paintOf(T) {
   const { put = (x, z) => ({ x, z }) } = T, out = [], pools = T.parts.filter((q) => q.pool), add = (c, pts) => out.push({ c, pts: pts.map((p) => put(p.x, p.z)) });
@@ -95,7 +105,7 @@ const wide = (P) => Math.abs(P.reduce((s, p, i) => { const q = P[(i + 1) % P.len
 export function buildTraced(T) {
   const features = [], rails = [], solids = [], placed = [], { turn = 0, put = (x, z) => ({ x, z }) } = T, move = (p) => put(p.x, p.z), way = (deg) => deg * rad + turn;
   const note = (kind, pts) => { const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z); placed.push({ kind, src: 'traced', x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 }); };
-  const prism = (pts, h, kind, edges) => { features.push(polyFeature(pts, h, kind)); solids.push({ pts, h, kind, ...(wide(pts) && { floor: true }) }); for (const i of edges) { const a = pts[i], b = pts[(i + 1) % pts.length]; rails.push({ kind: 'ledge', pts: [[a.x, h, a.z], [b.x, h, b.z]] }); } };
+  const prism = (pts, h, kind, edges) => { features.push(polyFeature(pts, h, kind)); solids.push({ pts, h, kind, own: true, ...(wide(pts) && { floor: true }) }); for (const i of edges) { const a = pts[i], b = pts[(i + 1) % pts.length]; rails.push({ kind: 'ledge', pts: [[a.x, h, a.z], [b.x, h, b.z]] }); } };
   const sides = (g, n) => (g === 'all' ? Array.from({ length: n }, (_, i) => i) : g === undefined || g === '' ? [] : nums(g));
   const make = {
     pool(q) {

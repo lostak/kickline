@@ -5,13 +5,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { capOf } from '../src/soup.js';
 import { PLACES } from '../src/tracings.js';
-import { smooth, pairs, tracedAt, buildTraced, paintOf, roomRound, RISE, ROUND } from '../src/traced.js';
+import { smooth, pairs, tracedAt, buildTraced, groundOf, paintOf, roomRound, toneOf, RISE, ROUND } from '../src/traced.js';
 import { featureBox, featureHeight, polySdf, poolSdf, rim, rimSide, World } from '../src/world.js';
 import { rampFaces, isRamp, RAMP } from '../src/rampshape.js';
 import { makeFrame, pointInPoly, polyArea, poured, pouredFloor, POURED } from '../src/geo.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
 import { assembleLevel } from '../src/place.js';
+import { UNDER_PARK, underOf } from '../src/landpaint.js';
 import { goodStart } from '../src/startspot.js';
 
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a}, not ${b}`), levels = new Map();
@@ -156,6 +157,7 @@ test('the lawns inside a park hold nothing you ride, and everything you ride sta
     const L = level(P.id), on = poured(L.poly, L.beds), T = tracedAt(L.frame), raw = ringPoly(P.id); assert.equal(L.beds.length, (P.bed || []).length, P.id);
     for (const B of L.beds) { assert.ok(polyArea(B) > 30, `${P.id}: a bed of ${polyArea(B)} m2`); every(B, 0.5, (x, z) => { if (!pointInPoly(x, z, raw)) return; lawn += 0.25; assert.ok(!L.spot.features.some((f) => { const h = featureHeight(f, x, z); return h !== null && Math.abs(h) > 0.02; }), `${P.id}: something to ride on the lawn at ${x.toFixed(1)}, ${z.toFixed(1)}`); }); }
     for (const r of L.spot.rails) for (const [x, , z] of r.pts) if (pointInPoly(x, z, raw)) assert.ok(on(x, z), `${P.id}: a ${r.kind} off the concrete at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+    for (const q of groundOf(T, L.poly).trees) { assert.ok(!on(q.x, q.z) || edgeTo(L.poly, q) < 0.6, `${P.id}: a tree in the concrete at ${q.x.toFixed(1)}, ${q.z.toFixed(1)}`); assert.ok(q.r >= 1 && q.r < 8); }
     const s = L.spot.start; for (const d of [0, 2, 4]) assert.ok(on(s.x + Math.sin(s.yaw) * d, s.z + Math.cos(s.yaw) * d), `${P.id}: you start off the concrete`);
     if (P.outline) { assert.ok(polyArea(L.poly) < polyArea(raw), `${P.id}: its concrete is less than the map's line takes in`); for (const p of T.outline ? L.poly : []) assert.ok(pointInPoly(p.x, p.z, raw) || edgeTo(raw, p) < 1.6, `${P.id}: concrete beyond the map's line at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`); }
   }
@@ -167,4 +169,13 @@ test('the floor is poured up to a bed and not in it, straight along its edge', (
   assert.equal(at(0, 0), 0); near(at(10, 3), POURED / 2, 1e-9, 'its edge'); assert.equal(at(25, 0), POURED); assert.ok(at(11, 0) > POURED / 2 && at(9, 0) < POURED / 2); near(at(40, 0), POURED / 2, 1e-9, 'the edge of the park'); assert.equal(at(60, 0), 0);
   const plain = pouredFloor(sq(40)); for (const x of [-50, -39, 0, 39, 41]) assert.equal(pouredFloor(sq(40), [])(x, 0, 2)(x + 1, 1), plain(x, 0, 2)(x + 1, 1));
   const on = poured(sq(40), [sq(10)], 1); assert.ok(on(20, 0) && !on(0, 0) && on(9.5, 0) && !on(8.5, 0) && !on(50, 0));
+});
+
+test('the concrete of a park has the color it has in its photo: a hue, not a stain', () => {
+  const at = (id) => toneOf(PLACES.find((p) => p.id === id).stone); assert.deepEqual(toneOf(), [1, 1, 1]); for (const v of toneOf('#c3bbaf')) near(v, 1, 0.01, 'the plain one');
+  for (const P of PLACES) { assert.match(P.stone || '', /^#[0-9a-f]{6}$/, P.id); const t = toneOf(P.stone); assert.deepEqual(level(P.id).tone, t); for (const v of t) assert.ok(v > 0.5 && v < 1.3, `${P.id}: ${t}`); assert.ok(Math.max(...t) / Math.min(...t) < 1.6, `${P.id}: ${t}`); }
+  // Denver's and Singapore's are red and yellow, Kimberley's is brick, Auckland's is gray; Livingston's is old and dark
+  for (const id of ['denver', 'eastcoast', 'maloof', 'louisville']) { const [r, g, b] = at(id); assert.ok(r / b > 1.25 && r > g, id); } { const [r, , b] = at('vicpark'); near(r / b, 1, 0.15, 'vicpark'); } assert.ok(at('livi')[1] < 0.8 && at('ballard')[1] > 1);
+  // and the ground painted under it is that color too
+  const px = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), [r, g, b] = px(underOf(at('denver'))), o = px(UNDER_PARK); assert.equal(underOf([1, 1, 1]), UNDER_PARK); assert.ok(r - o[0] > b - o[2] + 15 && r > g && g > b);
 });
