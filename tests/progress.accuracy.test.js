@@ -85,6 +85,8 @@ test('achievement boundaries: goal − 1 does not earn it, the goal does (every 
     else if (k === 'overtime') { let n = v; for (const m of OVER_MAPS) { const k3 = Math.min(3, n); n -= k3; if (k3 > 0) p.d.overtime[m] = STARS[k3 - 1]; } }
     else if (k === 'stamps') for (const q of STOPS.slice(0, v)) p.d.tour[q.id] = '2027-01-02';
     else if (k === 'medals') for (const q of STOPS.slice(0, v)) p.d.opens[q.id] = [3, 70];
+    else if (k === 'rankTop') p.d.opens = Object.fromEntries(STOPS.slice(0, v > 4 ? (v > 10 ? 10 : 9) : v > 3 ? 8 : 1).map((q) => [q.id, [v > 4 ? 1 : 4, 70]]));
+    else if (k === 'titles') p.d.finals = v ? { '2027-01': [1, 80] } : {};
     else if (k === 'golds') for (const q of STOPS.slice(0, v)) p.d.opens[q.id] = [1, 80];
     else if (k === 'gaps') { let n = v; for (const m of GAP_MAPS) for (const q of GAPS[m]) if (n-- > 0) (p.d.gaps[m] = p.d.gaps[m] || []).push(q.id); }
     else if (k === 'rivals') p.d.rivals = Object.fromEntries(RIVALS.slice(0, v).map((r) => [r.id, 1]));
@@ -192,6 +194,6 @@ test('gear catalogue: every slot has a starter, level gear sits within 1..40, de
   for (const slot of SLOTS) assert.ok(GEAR.some((g) => g.slot === slot && g.unlock.level === 1), slot);
   for (const g of GEAR) if (g.unlock.level) assert.ok(g.unlock.level >= 1 && g.unlock.level <= MAX_LEVEL, g.id);
   for (const slot of SLOTS) assert.equal(gearById(DEFAULT_LOOK[slot]).unlock.level, 1, slot);
-  const stats = new Set([...Object.keys(freshProgress().stats), 'parks', 'stars', 'fullParks', 'pockets', 'owned', 'book', 'circuit', 'rivals', 'gaps', 'overtime', 'stamps', 'medals', 'golds']);
+  const stats = new Set([...Object.keys(freshProgress().stats), 'parks', 'stars', 'fullParks', 'pockets', 'owned', 'book', 'circuit', 'rivals', 'gaps', 'overtime', 'stamps', 'medals', 'golds', 'rankTop', 'titles']);
   for (const a of ACHIEVEMENTS) assert.ok(stats.has(a.stat), `${a.id} tracks unknown stat ${a.stat}`);
 });

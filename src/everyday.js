@@ -39,6 +39,14 @@ export const TRICKS = {
   'bondi': ['360', '180 Kickflip', '5-0 Grind', 'Pop Shove-it', 'Kickflip'],
   'riverslide': ['Manual', 'Impossible', 'Air 180', 'Nosegrind', 'Smith Grind'],
   'vicpark': ['360', 'Stalefish Grab', 'Indy Grab', 'Melon Grab', '180 Kickflip'],
+  'potrero': ['Kickflip', 'Melon Grab', '50-50 Grind', 'Air 180', 'Hardflip'],
+  'encinitas': ['Kickflip', 'Tre Flip', 'Manual', 'Nosegrind', 'Heelflip'],
+  'marbella': ['360', 'Stalefish Grab', 'Pop Shove-it', 'Smith Grind', 'Kickflip'],
+  'maroubra': ['Method Air', '180 Kickflip', '5-0 Grind', 'Varial Kickflip', 'Indy Grab'],
+  'eastcoast': ['Impossible', 'Melon Grab', 'Double Kickflip', '50-50 Grind', '360'],
+  'wanaka': ['Nosegrind', 'Indy Grab', 'Heelflip', 'Air 180', 'Tre Flip'],
+  'reyes': ['Stalefish Grab', 'Hardflip', 'Manual', 'Smith Grind', 'Pop Shove-it'],
+  'maloof': ['Heelflip', '180 Kickflip', 'Impossible', 'Kickflip', '5-0 Grind'],
 };
 export const SCORE = [6000, 14000], COMBO = [3, 5];
 export const PLACES = [...MAPS, ...STOPS.map((q) => q.id)];

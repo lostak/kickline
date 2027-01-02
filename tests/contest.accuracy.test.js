@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FALL, FIELD, FINAL, FIRST, JUDGES, LAST, Open, QUIET, RUNS, Run, SECS, SWING, dropped, fieldOf, joined, kindsOf, nameOf, nth, rivalRun, scoreOf, standing, verdict } from '../src/contest.js';
+import { FALL, FIELD, FINAL, FIRST, JUDGES, LAST, Open, QUIET, RUNS, Run, SECS, SWING, dropped, fieldOf, joined, kindsOf, nameOf, nth, rivalRun, Runs, scoreOf, standing, verdict } from '../src/contest.js';
 import { openCard, openClock, openLines, openList, openMini, openResult } from '../src/contestui.js';
 import { STOPS } from '../src/tour.js';
 import { RIVALS } from '../src/rivals.js';
@@ -69,10 +69,21 @@ test('what you have: the best place and the best run at each, merged from two de
 });
 test('what it says', () => {
   assert.equal(nameOf('venice'), 'Venice Open'); assert.equal(nameOf('prado'), 'Marseille Open'); assert.deepEqual([1, 2, 3, 4, 8].map(nth), ['1st', '2nd', '3rd', '4th', '8th']);
-  assert.match(openCard(standing({})), /Five judges, 3 runs of 45 seconds.*data-open="venice">Venice Open/); assert.match(openCard(standing({ venice: [1, 70] })), /1 of 30 medals, 1 gold.*data-open="stoner"/); const L = openList(standing({ venice: [2, 70], stoner: [6, 31] })); assert.equal(L.match(/data-open=/g).length, STOPS.length); assert.match(L, /op-m2/); assert.match(L, /6th/);
+  assert.match(openCard(standing({})), /Five judges, 3 runs of 45 seconds.*data-open="venice">Venice Open/); assert.match(openCard(standing({ venice: [1, 70] })), new RegExp(`1 of ${STOPS.length} medals, 1 gold.*data-open="stoner"`)); const L = openList(standing({ venice: [2, 70], stoner: [6, 31] })); assert.equal(L.match(/data-open=/g).length, STOPS.length); assert.match(L, /op-m2/); assert.match(L, /6th/);
   const O = new Open('venice', rng(1)); for (const [i, n] of ['Kickflip', 'Heelflip', 'Tre Flip'].entries()) O.run.trick({ name: n, points: 500, height: 1 }, i * 9, 0); assert.match(openLines(O), /Run 1 of 3<\/li>(<li class="op-j">.*){5}$/); assert.match(openMini(O), /^Run 1\/3 <i>\d+\.\d<\/i>$/); O.run.left = 3.01; assert.deepEqual(openClock(O.run), { text: '3.1', cls: 'ot-low' });
   ride(O.run, 50); O.close(); const H = openResult(O); assert.equal(H.match(/<li class="off"/g).length, 2); assert.equal(H.match(/<em>\d<\/em>/g).length, 8); assert.match(H, /class="you"/); assert.ok(!/op-end/.test(H)); O.next(); assert.match(openLines(O), /Run 2 of 3 · your best .*To beat: /); ride(O.run, 50); O.close(); O.next(); ride(O.run, 50); O.close(); assert.match(openResult(O, [1, 90]), /op-end.*Your 1st place here stays yours/); assert.match(verdict(O.run), /Nothing landed/);
   const S = new Run(); S.trick({ name: 'Kickflip', points: 500 }); for (let i = 0; i < 4; i++) S.fall(); assert.match(verdict(S), /4 slams cost you 24 points/); assert.match(verdict(S), / was the best of it\./, 'no praise for a poor mark');
+});
+
+test('with friends, one run follows another: each starts with its first trick, lasts as long as at an Open, and the best one stays', () => {
+  const R = new Runs('r1'), go = (secs, riding = false) => { for (let t = 0; t < secs - 1e-9; t += 0.05) { const e = R.tick(0.05, riding); if (e) return e; } return null; };
+  assert.equal(go(60), null, 'nothing starts by itself'); assert.equal(R.says, 'a trick starts your run'); R.fall(); assert.equal(R.n, 0);
+  R.trick({ name: 'Kickflip', points: 400, height: 1.2 }, 0, 0); assert.match(R.says, /^run 1: 45 s, \d/); assert.equal(go(20), null); R.trick({ name: 'Heelflip', points: 400, height: 1 }, 20, 0); const one = go(30); assert.ok(one && one.n === 1 && one.best && one.score > 0 && one.score === R.best, JSON.stringify(one));
+  // (the same run, seen by the Run an Open has)
+  const S = new Run(); S.trick({ name: 'Kickflip', points: 400, height: 1.2 }, 0, 0); ride(S, 20, false, 0.05); S.trick({ name: 'Heelflip', points: 400, height: 1 }, 20, 0); ride(S, 30, false, 0.05); near(one.score, S.score);
+  R.trick({ name: 'Ollie', points: 50, height: 0.4 }, 0, 0); R.fall(); R.fall(); const two = go(50); assert.ok(two.n === 2 && !two.best && R.best === one.score && JUDGES.some((j) => j.low === two.say), JSON.stringify(two));
+  // the round's clock runs out in the middle of one: what it has is what counts
+  for (const n of ['Tre Flip', '360', 'Indy Grab', '50-50 Grind', 'Manual', 'Hardflip']) { R.trick({ name: n, points: 900, height: 2, time: 1 }, R.n * 9, 9 * n.length); go(2); } const so = R.run.score, three = R.close(); near(three.score, so); assert.ok(three.best && R.close() === null && R.run === null);
 });
 
 test("in the app's menu every card of the day goes under the story, the Opens too", () => {

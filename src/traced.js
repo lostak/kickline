@@ -3,7 +3,7 @@
 // (tests/traced.accuracy.test.js). Heights are not on any map: they are judged from the shadows and from what is known of the park.
 //   pool:  the coping's outline (a smooth curve through the points), then `deep`: x,z,depth,transition at a few places
 //   rim:   a quarter pipe along a curve. Its lip; the deck is on the left going along it. h, R; deck m wide
-//   bank:  the same with a straight slope, `run` m long
+//   bank:  the same with a straight slope, `run` m long; `loop`: all the way round (a pyramid, a volcano)
 //   deck:  a raised floor with straight sides, h high; `grind` picks the sides that take a board ('all', or '0 2')
 //   block: a ledge or pad, x z length width angle(degrees) h
 //   steps: x z of the middle of the top edge, the way down (degrees), how many, width; h is its drop; rails at so far across
@@ -93,7 +93,7 @@ export function buildTraced(T) {
       const f = pool([polyPart(line)], { k: 0.01, shape: 'traced', nodes }); features.push(f); rails.push({ kind: 'coping', pts: line.map((p) => [p.x, 0, p.z]), loop: true }); note('bowl', line);
     },
     rim(q) { const line = smooth(pairs(q.rim).map(move), !!q.loop), f = rim(line, { H: q.h, R: q.R || Math.max(q.h * 1.15, 1.8), deck: q.deck ?? 1, loop: !!q.loop }); features.push(f); rails.push({ kind: 'coping', pts: line.map((p) => [p.x, q.h, p.z]), ...(q.loop && { loop: true }) }); note('quarter', line); },
-    bank(q) { const line = (q.sharp ? pairs(q.bank) : smooth(pairs(q.bank))).map(move), f = rim(line, { H: q.h, run: q.run, deck: q.deck ?? 1 }); features.push(f); if (q.grind) rails.push({ kind: 'ledge', pts: line.map((p) => [p.x, q.h, p.z]) }); note('ramp', line); },
+    bank(q) { const line = (q.sharp ? pairs(q.bank) : smooth(pairs(q.bank), !!q.loop)).map(move), f = rim(line, { H: q.h, run: q.run, deck: q.deck ?? 1, loop: !!q.loop }); features.push(f); if (q.grind) rails.push({ kind: 'ledge', pts: line.map((p) => [p.x, q.h, p.z]) }); note('ramp', line); },
     deck(q) { const pts = pairs(q.deck).map(move); prism(pts, q.h, 'ledge', sides(q.grind, pts.length)); note('funbox', pts); },
     block(q) { const [x, z, len, wid, ang, h] = nums(q.block), m = put(x, z), pts = quad(m.x, m.z, len, wid, way(ang)); prism(pts, h, 'ledge', wid < 2.5 ? [0, 2] : [0, 1, 2, 3]); note(wid < 2.5 ? 'ledge' : 'funbox', pts); },
     ramp(q) { const [x, z, len, wid, ang, h0, h1] = nums(q.ramp), m = put(x, z); features.push(turned(wedge(-len / 2, len / 2, -wid / 2, wid / 2, 'x', h0, h1), m.x, m.z, way(ang))); note('ramp', [m]); },

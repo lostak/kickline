@@ -52,6 +52,17 @@ export class Run {
   get marks() { const S = this.seen; return JUDGES.map((j) => tenth(this.tricks ? Math.max(0, mark(S[j.id], j.half) - FALL * this.falls) : 0)); }
   get score() { return scoreOf(this.marks); }
 }
+/** One run after another for as long as a round lasts (Judged runs, with friends): each starts with a trick, and the best one counts */
+export class Runs {
+  constructor(id = '') { this.id = id; this.run = null; this.n = 0; this.best = 0; }
+  /** -> null, or what the run that is over got: { n, score, best: whether it is your best yet, say } */
+  tick(dt, riding = false) { return this.run && this.run.tick(dt, riding) === 'over' ? this.close() : null; }
+  trick(t, x, z) { if (!this.run) this.run = new Run(); this.run.trick(t, x, z); }
+  fall() { if (this.run) this.run.fall(); }
+  /** the run so far is the run: its clock, or the round's, is out */
+  close() { const R = this.run; if (!R) return null; this.run = null; const score = R.score, best = score > this.best; this.best = Math.max(this.best, score); return { n: ++this.n, score, best, say: JUDGES[dropped(R.marks)[0]].low }; }
+  get says() { const R = this.run; return R ? `run ${this.n + 1}: ${Math.ceil(R.left)} s, ${R.score.toFixed(1)} so far` : 'a trick starts your run'; }
+}
 /** Which two of the five don't count: [the lowest, the highest] */
 export function dropped(marks) { let lo = 0, hi = 0; marks.forEach((m, i) => { if (m < marks[lo]) lo = i; if (m >= marks[hi]) hi = i; }); if (lo === hi) hi = lo ? 0 : 1; return [lo, hi]; }
 export const scoreOf = (marks) => { const off = dropped(marks); return tenth(marks.reduce((n, m, i) => (off.includes(i) ? n : n + m), 0) / (marks.length - 2)); };
@@ -65,7 +76,7 @@ export function verdict(run) {
 }
 
 // ---------- the other seven ----------
-const dice = (key) => { let h = 2166136261; for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; }; };
+export const dice = (key) => { let h = 2166136261; for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; }; };
 export const FIRST = 56, FINAL = 74, STEP = 3.4, SWING = 5;      // what the best of them usually gets at the first stop of the tour and at the last; each of the others so much less; how far a run is off that
 const SKILL = RIVALS.slice().sort((a, b) => a.level * a.sure - b.level * b.sure).map((r) => r.id);
 /** Who skates at a park's Open, best first: [{ id, name, color, mean, sure }]. The same ones every time */
@@ -78,7 +89,7 @@ export const rivalRun = (q, rnd = Math.random) => tenth(rnd() > q.sure ? q.mean 
 
 /** A contest: eight skaters, three runs each, the best one counts */
 export class Open {
-  constructor(id, rnd = Math.random) { this.id = id; this.rnd = rnd; this.n = 0; this.run = new Run(); this.all = [{ id: 'you', name: 'You', you: true, runs: [] }, ...fieldOf(id).map((q) => ({ ...q, runs: [] }))]; }
+  constructor(id, rnd = Math.random) { this.id = id; this.month = ''; this.title = nameOf(id); this.rnd = rnd; this.n = 0; this.run = new Run(); this.all = [{ id: 'you', name: 'You', you: true, runs: [] }, ...fieldOf(id).map((q) => ({ ...q, runs: [] }))]; }
   get done() { return this.n >= RUNS; }
   /** your run is over: everybody has had theirs -> the standings */
   close() { if (this.done || !this.run.over || this.run.judged) return this.table; const mine = this.run.score; this.run.judged = true; this.n++; for (const q of this.all) q.runs.push(q.you ? mine : rivalRun(q, this.rnd)); return this.table; }

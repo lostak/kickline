@@ -30,4 +30,12 @@ export const SEEDS = {
   'bondi': {"360":[1,2],"180 Kickflip":[1],"5-0 Grind":[5,10],"Pop Shove-it":[1],"Kickflip":[1]},
   'riverslide': {"Manual":[1,2],"Impossible":[1],"Air 180":[1,2,3],"Nosegrind":[1,2],"Smith Grind":[1,2]},
   'vicpark': {"360":[1,4],"Stalefish Grab":[1,3],"Indy Grab":[1,3],"Melon Grab":[1,3],"180 Kickflip":[1,2]},
+  'potrero': {"Kickflip":[1,2,3],"Melon Grab":[1,2],"50-50 Grind":[1,4],"Air 180":[1,4],"Hardflip":[1,2,4]},
+  'encinitas': {"Kickflip":[1],"Tre Flip":[1],"Manual":[1,3],"Nosegrind":[1,4],"Heelflip":[1]},
+  'marbella': {"360":[1,2],"Stalefish Grab":[1,2,10],"Pop Shove-it":[1,2,6],"Smith Grind":[2,3],"Kickflip":[1,6]},
+  'maroubra': {"Method Air":[1,4],"180 Kickflip":[1],"5-0 Grind":[1,4],"Varial Kickflip":[1,3],"Indy Grab":[1]},
+  'eastcoast': {"360":[1],"Impossible":[1],"Melon Grab":[1],"Double Kickflip":[1],"50-50 Grind":[1]},
+  'wanaka': {"Nosegrind":[2,3,6],"Indy Grab":[1],"Heelflip":[1],"Air 180":[2,4],"Tre Flip":[1]},
+  'reyes': {"Stalefish Grab":[1,4,7],"Hardflip":[1,2],"Manual":[1,4],"Smith Grind":[1,2],"Pop Shove-it":[1,2,7]},
+  'maloof': {"Heelflip":[1],"180 Kickflip":[1,2],"Impossible":[1],"Kickflip":[1],"5-0 Grind":[1,3]},
 };

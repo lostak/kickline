@@ -298,6 +298,17 @@ try {
   for (const p of [A, B]) await k(p, async () => { Object.assign((await import('./src/net/keep.js')).KEEP, window.__keep); });
   await k(B, () => document.getElementById('crew').classList.add('hide')); await k(A, () => window.__kickline.crew.open());
 
+  // Judged runs: the judges of the Opens watch both; a trick starts a run, and the one that is still on when the round's clock runs out counts as it is
+  await A.selectOption('#ptyMode', 'judged'); await A.selectOption('#ptyLen', '1'); await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'judged', null, { timeout: 300000 }); for (const p of [A, B]) await k(p, () => { window.__said.length = 0; });
+  for (const p of [A, B]) await k(p, async (n) => {
+    const { flipFor } = await import('/src/tricks.js'), K = window.__kickline, D = ['n', 'u', 'd'], saw = window.__saw = {}; document.getElementById('crew').classList.add('hide'); let i = 0;
+    window.__up = setInterval(() => { const r = K.crew.party.roundState(); if (!r || r.mode !== 'judged' || r.phase !== 'live') return; if (i < n) K.handle([{ type: 'land', height: 1 + n * 0.1, impact: 2, perfect: false, sloppy: false, air: { t: 0.8, spin: 0, flips: [flipFor('flip', D[i++ % 3], null)], grabs: [], popped: true, startY: 0, endY: 0 } }]); if (/^Judged \d+:\d\d · you \d\w\w · [\d.]+ · run \d: \d+ s, [\d.]+ so far$/.test(document.getElementById('crewTag').textContent)) saw.tag = true; }, 300);
+  }, p === A ? 6 : 1);
+  await k(A, () => window.__kickline.crew.open()); await A.click('#ptyStart'); await k(A, () => document.getElementById('crew').classList.add('hide')); for (const p of [A, B]) await p.waitForFunction(() => window.__saw.tag, null, { timeout: 300000 }); if (process.env.JUDGE_SHOT) await A.screenshot({ path: process.env.JUDGE_SHOT });
+  for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over', null, { timeout: 300000 }); for (const p of [A, B]) await k(p, () => clearInterval(window.__up));
+  const judged = await Promise.all([A, B].map((p) => k(p, () => window.__kickline.crew.party.results('judged').map((r) => [r.id, r.value])))); assert.deepEqual(judged[0], judged[1], 'the same table in both'); assert.ok(judged[0][0][1] > judged[0][1][1] && judged[0][1][1] > 0, JSON.stringify(judged)); assert.ok((await k(A, () => window.__said)).some((t) => /^Run 1: [\d.]+, your best yet\. /.test(t)), 'what the judges say'); assert.ok((await k(A, () => window.__said)).some((t) => /^You won Judged runs · \d+\.\d$/.test(t)));
+  await k(A, () => window.__kickline.crew.open());
+
   // Bingo: one card on both screens, a square lights up when a line with it is banked, a dot shows what the other one has, and three in a row ends it
   await A.selectOption('#ptyMode', 'bingo'); await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'bingo', null, { timeout: 300000 }); await A.selectOption('#ptyLen', '10');      // (a minute was over before the slowest machine had looked at both screens)
   for (const p of [A, B]) await k(p, () => { window.__said.length = 0; });

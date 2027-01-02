@@ -38,8 +38,9 @@ import { GAPS, CITY_GAPS, cleared as gapsOver, gapAt, standing as gapStanding } 
 import { gapCard, gapList, gapSays, gapsOnMap } from './gapui.js';
 import { Overtime, standing as overStanding, nameOf as overName, MAPS as OVER_MAPS, clockText, CAP } from './overtime.js';
 import { overCard, overList, overResult, clockFace, runLines, runMini } from './overtimeui.js';
-import { Open, RUNS, SECS, nameOf as openName, standing as openStanding } from './contest.js';
-import { openCard, openClock, openLines, openList, openMini, openResult } from './contestui.js';
+import { Open, RUNS, Runs, SECS, nameOf as openName, standing as openStanding } from './contest.js';
+import { openCard, openClock, openLines, openList, openMini, openResult, rankTable } from './contestui.js';
+import { Final, climbed, finalAt, finalNow, rankOf } from './ranking.js';
 import { cardHTML, listHTML, resultText, starRow, goalsHTML } from './circuitui.js';
 import { RIVALS, rivalAt, standing as rivalStanding } from './rivals.js';
 import { rivalCard, rivalList, rivalResult, rivalTitle, rivalScore, howTo } from './rivalui.js';
@@ -547,7 +548,7 @@ function showOvers() { $('overList').innerHTML = overList(overNow()); open('over
 document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-over],[data-overs]'); if (!b) return; if (b.dataset.over) playOver(b.dataset.over); else showOvers(); });
 $('tOver').onclick = () => { const no = notNow(); if (g.view !== 'play' || !level || no) return no ? toast(no) : undefined; toolSheet(false); if (watch.on) endWatch(); startSpot(level.spot, 'over'); };
 // what you can't be interrupted in, in words, or ''
-const notNow = () => (story && story.on ? 'Not during the story' : { daily: 'Not during the daily session', duel: 'Not during a game of S.K.A.T.E.', over: 'Not during Overtime', open: 'Not during a contest' }[g.mode] || (tut && !tut.done ? 'Finish the tutorial first' : ''));
+const notNow = () => (story && story.on ? 'Not during the story' : { daily: 'Not during the daily session', duel: 'Not during a game of S.K.A.T.E.', over: 'Not during Overtime', open: g.open && g.open.done ? '' : 'Not during a contest' }[g.mode] || (tut && !tut.done ? 'Finish the tutorial first' : ''));
 function overTick(dt) {
   const R = g.over.run; if (R.over) return;
   const sec = Math.ceil(R.left), what = R.tick(dt, combo.tricks.length > 0 || !s.grounded || !!s.grind || !!s.lip || !!s.manual);
@@ -577,24 +578,33 @@ function endOver() {
   open('result'); portalBreak();
 }
 // The Opens (contest.js): three judged runs against seven rivals, at the parks of the World Tour
-const openNow = () => openStanding(prog.d.opens);
-function playOpen(id) { const no = g.view === 'play' && notNow(); if (!stopOf(id)) return; if (no) return toast(no); closeAll(); g.hunt = null; if (g.view === 'play' && level && level.key === id) return startSpot(level.spot, 'open'); return skatePlace(trip(featured(id)), 'open'); }
-function showOpens() { $('openList').innerHTML = openList(openNow()); open('opens'); }
-document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-open],[data-opens]'); if (!b) return; if (b.dataset.open) playOpen(b.dataset.open); else showOpens(); });
+const openNow = () => openStanding(prog.d.opens), finalIs = () => finalNow(prog.d.opens, prog.d.finals, dayKey());
+function playOpen(id, month = '') { const no = g.view === 'play' && notNow(); if (!stopOf(id)) return; if (no) return toast(no); closeAll(); g.hunt = null; g.finale = month; if (g.view === 'play' && level && level.key === id) return startSpot(level.spot, 'open'); return skatePlace(trip(featured(id)), 'open'); }
+// The Final of the month (ranking.js): in its city, for the best eight of the ranking
+function playFinal() { const F = finalIs(); if (!F.month || !F.in) return showOpens(); playOpen(F.park, F.month); }
+function showOpens() { $('openList').innerHTML = rankTable(finalIs()) + openList(openNow()); open('opens'); }
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-open],[data-opens],[data-final]'); if (!b) return; if ('final' in b.dataset) playFinal(); else if (b.dataset.open) playOpen(b.dataset.open); else showOpens(); });
 $('tOpen').onclick = () => { toolSheet(false); if (watch.on) endWatch(); if (g.view === 'play' && tourHere()) playOpen(level.key); else showOpens(); };
 function openTick(dt) {
   const O = g.open, R = O.run; if (R.over) return; const sec = Math.ceil(R.left), what = R.tick(dt, combo.tricks.length > 0 || !s.grounded || !!s.grind || !!s.lip || !!s.manual);
   if (what === 'over') return endRun(); if (what === 'horn') { toast('Time! Land it', 'bad', 2400); sound.count(true); } else if (R.left > 0 && R.left < 5 && Math.ceil(R.left) < sec) sound.count(false);
   openHUD();
 }
+// Judged runs, with the party: the same judges, one run after another until the round's clock is out
+let judged = null;
+function judgedTick(dt) {
+  const p = crew.party, on = p && p.round && p.round.mode === 'judged' && !p.round.ended ? p.roundState() : null; if (!on || on.phase !== 'live') { judged = null; crew.runSays = ''; return; }
+  if (!judged || judged.id !== on.id) judged = new Runs(on.id); const out = on.left !== null && on.left < 400 ? judged.close() : judged.tick(dt, combo.tricks.length > 0 || !s.grounded || !!s.grind || !!s.lip || !!s.manual); crew.runSays = judged.says; if (!out) return;
+  crew.note('judged', out.score); sound.count(true); wowed(out.score * 30, true); crew.toast(`Run ${out.n}: ${out.score.toFixed(1)}${out.best ? ', your best yet' : ''}. ${out.say}`, out.best ? 'good' : '', 4200);
+}
 function openHUD() {
   const O = g.open, f = openClock(O.run), set = (el, k, v) => { if (O[k] !== v) { O[k] = v; el.innerHTML = v; } };
   if (O.cls !== f.cls) { O.cls = f.cls; $('timer').className = `num ${f.cls}`; } set($('hMini'), 'mini', openMini(O)); set($('dgoals'), 'lines', openLines(O));
 }
 function endRun() {
-  const O = g.open, had = openNow().at(O.id); banked(combo.bank()); O.close(); sound.count(true);
-  if (O.done) { const first = prog.opened(O.id, O.place, O.best); saveProgress(); syncProgress(); progTick(0); if (O.place === 1) sound.goal(); if (first && O.place <= 3) cg.happytime(); }
-  $('rTitle').textContent = `${openName(O.id)} · ${O.done ? 'final' : `run ${O.n} of ${RUNS}`}`; $('rScore').textContent = O.run.score.toFixed(1); $('rBody').innerHTML = openResult(O, had); $('rShare').classList.add('hide'); $('rCopy').classList.add('hide');
+  const O = g.open, had = O.month ? finalIs().mine : openNow().at(O.id), was = rankOf(prog.d.opens); banked(combo.bank()); O.close(); sound.count(true);
+  if (O.done) { const first = O.month ? prog.finaled(O.month, O.place, O.best) : prog.opened(O.id, O.place, O.best); saveProgress(); syncProgress(); progTick(0); if (O.place === 1) sound.goal(); if (first && O.place <= 3) cg.happytime(); }
+  const rose = O.done && !O.month ? climbed(was, rankOf(prog.d.opens)) : ''; $('rTitle').textContent = `${O.title} · ${O.done ? (O.month ? stopOf(O.id).place : 'final') : `run ${O.n} of ${RUNS}`}`; $('rScore').textContent = O.run.score.toFixed(1); $('rBody').innerHTML = openResult(O, had, rose); $('rShare').classList.add('hide'); $('rCopy').classList.add('hide');
   if (fans) { const k = Math.min(1, O.run.score / 80); if (k > 0.15) { fans.cheer(k, s.pos); sound.crowd(k); } }
   const S = openNow(), to = O.done && O.place <= 3 && S.next !== O.id ? S.next : ''; resultNext('open', to, to && openName(to)); if (!O.done) { $('rAgain').textContent = `Start run ${O.n + 1}`; $('rAgain').classList.add('go'); } open('result'); if (O.done) portalBreak();
 }
@@ -643,7 +653,7 @@ function renderPanel() {
   const prev = stats.daily[today];
   const dp = dailyAt();
   $('circuitCard').innerHTML = cardHTML(circuitNow(), (n) => prog.d.circuit[n]);
-  $('rivalCard').innerHTML = rivalCard(rivalsNow()); $('gapCard').innerHTML = gapCard(gapsNow()); $('tourCard').innerHTML = tourCard(tourNow()); $('overCard').innerHTML = overCard(overNow()); $('openCard').innerHTML = openCard(openNow());
+  $('rivalCard').innerHTML = rivalCard(rivalsNow()); $('gapCard').innerHTML = gapCard(gapsNow()); $('tourCard').innerHTML = tourCard(tourNow()); $('overCard').innerHTML = overCard(overNow()); $('openCard').innerHTML = openCard(openNow(), finalIs());
   $('dailyCard').innerHTML = `
     <h2>Daily #${daily.number}</h2>
     <div class="meta">${esc(dp.name)}${dp.city ? `, ${esc(dp.city)}` : ''} · ${SESSION_SECONDS} s${st ? ` · ${st}-day streak` : ''}</div>
@@ -910,7 +920,7 @@ function startSpot(sp, mode) {
   if (mode !== 'daily') g.stop = 0;
   const stop = g.stop ? stopAt(g.stop) : null, got = stop ? prog.d.circuit[stop.stop] || [] : [];
   g.daily = mode === 'daily' ? { ch: stop || daily, stop, had: got.length, done: Object.fromEntries(got.map((id) => [id, true])), t: SESSION_SECONDS, over: false } : null;
-  g.over = mode === 'over' ? { run: new Overtime(), had: prog.d.overtime[placeKey()] || 0 } : null; if (mode === 'open') { if (g.open && g.open.id === level.key && !g.open.done && g.open.run.over) g.open.next(); else g.open = new Open(level.key); g.open.cls = g.open.lines = g.open.mini = null; } else g.open = null;
+  g.over = mode === 'over' ? { run: new Overtime(), had: prog.d.overtime[placeKey()] || 0 } : null; if (mode === 'open') { if (g.open && g.open.id === level.key && !g.open.done && g.open.run.over) g.open.next(); else g.open = g.finale && finalAt(g.finale) === level.key ? new Final(g.finale, prog.d.opens) : new Open(level.key); if (!g.open.month) g.finale = ''; g.open.cls = g.open.lines = g.open.mini = null; } else g.open = null;
   $('timer').className = 'num'; $('otPop').className = ''; $('hCenter').classList.toggle('ot', !!g.over || !!g.open);
   g.recap = { t0: performance.now(), xp: prog.xp, stars: prog.stat('stars'), name: sp.name || level.name };
   g.park = null;
@@ -922,7 +932,7 @@ function startSpot(sp, mode) {
   }
   scene.setGates(sp.id, mode === 'free' && !hunt ? 0 : 999); scene.setGap(hunt ? hunt.marks(hunt.line) : null); startDuel(sp);
   const q = level.quality;
-  $('hMode').innerHTML = mode === 'daily' ? (stop ? `Circuit · stop ${stop.stop}` : `Daily #${daily.number}`) : hunt && hunt.tour ? `World Tour · ${tourNow().got} of ${tourNow().total} stamps` : hunt ? `Gap hunt · ${gapsNow().at(sp.id).length} found here` : mode === 'duel' ? `S.K.A.T.E. · ${esc(g.rival.name)}` : mode === 'over' ? 'Overtime' : mode === 'open' ? openName(level.key) : byHand() ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
+  $('hMode').innerHTML = mode === 'daily' ? (stop ? `Circuit · stop ${stop.stop}` : `Daily #${daily.number}`) : hunt && hunt.tour ? `World Tour · ${tourNow().got} of ${tourNow().total} stamps` : hunt ? `Gap hunt · ${gapsNow().at(sp.id).length} found here` : mode === 'duel' ? `S.K.A.T.E. · ${esc(g.rival.name)}` : mode === 'over' ? 'Overtime' : mode === 'open' ? g.open.title : byHand() ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
   $('hSpot').textContent = byHand() ? sp.name : level.spot.name;
   $('hNotes').textContent = byHand() ? blurbFor(sp.blurb, CTL) : (level.notes || []).join(' · ');
   $('dgoals').classList.toggle('hide', !g.daily && !g.park && !g.over && !g.open);
@@ -935,8 +945,8 @@ function startSpot(sp, mode) {
   $('touch').classList.toggle('hide', !isTouch);
   chase.reset(); edges.clear(); stepClock.reset(); prevPose = stillView = null;
   sound.wake(settings.sound);
-  setHash(stop ? 'stop-' + stop.stop : mode === 'duel' ? 'vs-' + g.rival.id : mode === 'over' && OVER_MAPS.includes(placeKey()) ? 'overtime-' + placeKey() : mode === 'open' ? 'open-' + level.key : mode === 'daily' || mode === 'story' ? mode : byHand() ? sp.id : featured(level.key) ? level.key : '');
-  if (mode === 'duel') toast('Your set: land any trick', 'good', 2600); else if (mode === 'over') toast('Every trick winds the clock up. New ones are worth the most', 'good', 3200); else if (mode === 'open') toast(`Run ${g.open.n + 1} of ${RUNS} · ${SECS} seconds`, 'good', 2400); else if (hunt) toast(hunt.tour ? `${hunt.q.name}: ${hunt.q.hint.charAt(0).toLowerCase()}${hunt.q.hint.slice(1)}` : said(hunt.q.hint), 'good', 3600); else if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
+  setHash(stop ? 'stop-' + stop.stop : mode === 'duel' ? 'vs-' + g.rival.id : mode === 'over' && OVER_MAPS.includes(placeKey()) ? 'overtime-' + placeKey() : mode === 'open' ? (g.open.month ? 'final' : 'open-' + level.key) : mode === 'daily' || mode === 'story' ? mode : byHand() ? sp.id : featured(level.key) ? level.key : '');
+  if (mode === 'duel') toast('Your set: land any trick', 'good', 2600); else if (mode === 'over') toast('Every trick winds the clock up. New ones are worth the most', 'good', 3200); else if (mode === 'open') toast(`${g.open.month ? `${g.open.title} · ` : ''}Run ${g.open.n + 1} of ${RUNS} · ${SECS} seconds`, 'good', 2400); else if (hunt) toast(hunt.tour ? `${hunt.q.name}: ${hunt.q.hint.charAt(0).toLowerCase()}${hunt.q.hint.slice(1)}` : said(hunt.q.hint), 'good', 3600); else if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
 }
 
 function restart() { if (story && story.on) return story.restart(); if (liner.run) return liner.again(); if (river.again()) return; if (duel && !duel.over) return putAt(level.spot.start); if (level) startSpot(level.spot, g.mode); }
@@ -1080,7 +1090,7 @@ function handle(evs) {
         flight.stop();
         crew.note('slam', ev.speed); skated('miss', '', { tried: ev.tried });
         sound.bail(); chase.kick(ev.speed || 0, true); g.live = null; combo.hold = false; sound.grind(false);
-        const lost = combo.bail(); if (g.open) g.open.run.fall();
+        const lost = combo.bail(); if (g.open) g.open.run.fall(); if (judged) judged.fall();
         toast(`Bail · ${ev.reason}${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad');
         if (navigator.vibrate) try { navigator.vibrate(60); } catch { /* not allowed */ }
         break;
@@ -1104,7 +1114,7 @@ function addTrick(t, opts) {
   if (!(opts && opts.ground)) { skated('land', t.name, opts); if (added && !opts?.once) crew.land(t.name, s.pos); }
   if (t.landing) landTag(t.landing);
   learned(prog.learn(t.name));
-  runGoal({ kind: 'trick', name: t.name, spin: t.spin }); if (g.over && added) { const w = g.over.run.trick(t.name, added.points); if (w) overPop(w.secs, w.saved); } if (g.open && added) { g.open.run.trick(added, s.pos.x, s.pos.z); wowed(added.points); }
+  runGoal({ kind: 'trick', name: t.name, spin: t.spin }); if (g.over && added) { const w = g.over.run.trick(t.name, added.points); if (w) overPop(w.secs, w.saved); } if (g.open && added) { g.open.run.trick(added, s.pos.x, s.pos.z); wowed(added.points); } if (added) judgedTick(0); if (judged && added) judged.trick(added, s.pos.x, s.pos.z);
   parkGoal({ kind: 'trick', name: t.name, spin: t.spin });
   if (story && story.on) story.trick(t);
   return added;
@@ -1440,12 +1450,12 @@ let fans = null, fansMod = null;
 function fansTick(dt) {
   const L = level, geo = L && L.geo, want = g.mode === 'open' && g.open && settings.traffic !== false && geo && geo.poly;
   if (!want) { if (fans) { fans = null; scene.setDesk(null); } return null; }
-  if (!fans || fans.of !== L) {
+  if (!fans || fans.of !== L || fans.title !== g.open.title) {
     if (!fansMod) { fansMod = import('./crowd.js').then((m) => { fansMod = m; }).catch(() => {}); return null; } if (fansMod.then) return null;
     const W = L.world, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).concat(geo.sites || []).map((b) => b.pts), ...(geo.dressing || []).filter((q) => q.t !== 'path').map(footprint)], segs: (geo.roads || []).flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.5 }))) }), trees = [...(geo.trees || []), ...(geo.lamps || [])];
     const free = (x, z) => !solid(x, z) && !(W.water && W.water(x, z) > -1) && Math.abs(W.height(x + 0.5, z) - W.height(x - 0.5, z)) < 0.3 && Math.abs(W.height(x, z + 0.5) - W.height(x, z - 0.5)) < 0.3 && !trees.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 0.8);
-    fans = new fansMod.Crowd({ id: L.key, poly: geo.poly, start: L.spot.start, free, ground: (x, z) => W.height(x, z), quality: tier(settings, 'life') }); fans.of = L;
-    if (fans.desk) scene.setDesk({ desk: fans.desk, name: openName(L.key), foot: (x, z) => W.height(x, z), tone: fans.all.length });
+    fans = new fansMod.Crowd({ id: L.key, poly: geo.poly, start: L.spot.start, free, ground: (x, z) => W.height(x, z), quality: tier(settings, 'life') }); fans.of = L; fans.title = g.open.title;
+    if (fans.desk) scene.setDesk({ desk: fans.desk, name: g.open.title, foot: (x, z) => W.height(x, z), tone: fans.all.length });
   }
   return fans.step(dt, s.pos);
 }
@@ -2295,6 +2305,7 @@ function fromHash(e) {
   if (h === 'daily') return playDaily();
   if (/^stop-\d{1,2}$/.test(h)) return playStop(+h.slice(5));
   if (/^overtime-[\w-]+$/.test(h)) return playOver(h.slice(9));
+  if (h === 'final') return playFinal();
   if (/^open-[\w-]+$/.test(h) && stopOf(h.slice(5))) return playOpen(h.slice(5));
   if (/^vs-[a-z]+$/.test(h)) return playRival(RIVALS.findIndex((r) => r.id === h.slice(3)) + 1 || 1);
   const sk = parseSkaterHash('#' + h);
@@ -2471,7 +2482,7 @@ function frame(now) {
         runGoal(null);
         if (g.daily.t <= 0) endDaily();
       }
-      if (g.over) overTick(dt); if (g.open) openTick(dt);
+      if (g.over) overTick(dt); if (g.open) openTick(dt); judgedTick(dt);
       sound.roll(!held && !s.walk && ((s.grounded && !s.grind && s.bail <= 0) || s.wallride) ? Math.hypot(s.vel.x, s.vel.z) : 0);
       // concrete joints go clack-clack under the wheels on flat ground (feel.js)
       if (!s.walk && s.grounded && !s.grind && s.bail <= 0 && jointsCrossed(jx, jz, s.pos.x, s.pos.z) && level.world.as(s.pos.y, () => level.world.normal(s.pos.x, s.pos.z)).y > 0.95) sound.joint(Math.hypot(s.vel.x, s.vel.z), WHEELBASE);

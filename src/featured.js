@@ -13,6 +13,8 @@ export const FEATURED = [
   P('denver', 'Denver Skatepark', 'Denver, USA', 39.7593, -105.0028, 'na'),
   P('venice', 'Venice Beach Skatepark', 'Los Angeles, USA', 33.9853, -118.4729, 'na'),
   P('cunningham', 'Lake Cunningham', 'San Jose, USA', 37.33617, -121.80326, 'na', 'way/563977277'),
+  P('potrero', 'Potrero del Sol', 'San Francisco, USA', 37.75035, -122.40524, 'na', 'way/274870978'),
+  P('encinitas', 'Encinitas Skate Plaza', 'Encinitas, USA', 33.03398, -117.28272, 'na', 'way/392680716'),
   P('burnside', 'Burnside', 'Portland, USA', 45.5231, -122.6644, 'na'),
   P('fdr', 'FDR Skatepark', 'Philadelphia, USA', 39.89873, -75.18008, 'na'),
   P('kona', 'Kona Skatepark', 'Jacksonville, USA', 30.32358, -81.56481, 'na'),
@@ -39,6 +41,7 @@ export const FEATURED = [
   P('deanlane', 'Dean Lane Skatepark', 'Bristol, UK', 51.4445, -2.5990, 'eu'),
   P('macba', 'MACBA', 'Barcelona, Spain', 41.3831, 2.1667, 'eu'),
   P('madridrio', 'Madrid Río Skatepark', 'Madrid, Spain', 40.39547, -3.70352, 'eu', 'way/179397401'),
+  P('marbella', 'Skatepark Mar Bella', 'Barcelona, Spain', 41.39808, 2.21036, 'eu', 'way/240502594'),
   P('lisbon', 'Parque das Nações Skatepark', 'Lisbon, Portugal', 38.78705, -9.09164, 'eu', 'way/174997053'),
   P('prado', 'Bowl du Prado', 'Marseille, France', 43.25188, 5.37463, 'eu', 'way/127298335'),
   P('bordeaux', 'Skatepark des Chartrons', 'Bordeaux, France', 44.85353, -0.56607, 'eu', 'way/193291541'),
@@ -54,6 +57,9 @@ export const FEATURED = [
   P('oslo', 'Voldsløkka Skatepark', 'Oslo, Norway', 59.92930, 10.75684, 'eu', 'way/845591015'),
 
   P('bondi', 'Bondi Skatepark', 'Sydney, Australia', -33.8912, 151.2768, 'ap'),
+  P('maroubra', 'Maroubra Skate Park', 'Sydney, Australia', -33.94888, 151.25571, 'ap', 'way/406334400'),
+  P('eastcoast', 'East Coast Skatepark', 'Singapore', 1.30835, 103.93901, 'ap', 'way/116577103'),
+  P('wanaka', 'Wanaka Skate Park', 'Wanaka, New Zealand', -44.69685, 169.13274, 'ap', 'way/386765607'),
   P('monster', 'Monster Skatepark', 'Sydney, Australia', -33.8470, 151.0640, 'ap'),
   P('riverslide', 'Riverslide Skatepark', 'Melbourne, Australia', -37.8195, 144.9740, 'ap'),
   P('vicpark', 'Victoria Park Skatepark', 'Auckland, New Zealand', -36.8480, 174.7550, 'ap'),
@@ -63,9 +69,11 @@ export const FEATURED = [
 
   P('blackpearl', 'Black Pearl Skate Park', 'Grand Cayman, Cayman Islands', 19.28289, -81.34552, 'la'),
   P('roosevelt', 'Praça Roosevelt', 'São Paulo, Brazil', -23.5490, -46.6468, 'la'),
+  P('reyes', 'Parque de los Reyes', 'Santiago, Chile', -33.42869, -70.66892, 'la', 'way/118792722'),
   P('madureira', 'Madureira Skatepark', 'Rio de Janeiro, Brazil', -22.8700, -43.3390, 'la'),
 
   P('xdubai', 'XDubai Skatepark', 'Dubai, UAE', 25.16435, 55.20890, 'af', 'node/4039658480'),
+  P('maloof', 'Kimberley Skate Park', 'Kimberley, South Africa', -28.74142, 24.75089, 'af', 'way/418070054'),
   P('7hills', '7Hills Skatepark', 'Amman, Jordan', 31.95463, 35.92271, 'af'),
   P('millstreet', 'Mill Street Bridge Skatepark', 'Cape Town, South Africa', -33.9342, 18.4203, 'af'),
   P('taghazout', 'Taghazout Skatepark', 'Taghazout, Morocco', 30.5440, -9.7090, 'af'),
