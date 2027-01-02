@@ -1,0 +1,1 @@
+import{n as s}from"./chunk-Q3QOXUVX.js";import"./chunk-PHM3LRY6.js";import"./chunk-WOT6VMZA.js";self.onmessage=f=>{for(let a of f.data){let e=s[a]();self.postMessage({name:a,made:e},[].concat(e).map(o=>(o.data||o).buffer))}};
