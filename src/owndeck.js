@@ -1,7 +1,7 @@
 // A deck of your own: a color, and on it your photos, your words and stickers, each put where you want it, as big as you want it and turned as you like.
 // What it is made of is kept on this device and goes nowhere: others see a plain deck of a color like it. The page it is made on: deckroom.js.
 // The picture stands as the board does: u across, the nose at the top. Places are in parts of the board: x 0..1 across, y 0..1 from the nose down, sizes in widths of the board.
-import { paintSticker, partsOfSticker } from './citystick.js';
+import { paintSticker, partsOfSticker } from './tourui.js';
 
 export const SIZE = { w: 280, h: 1018 }, TALL = SIZE.h / SIZE.w;
 export const MOST = { items: 14, photos: 4, text: 24, src: 90000, all: 1.2e6 };      // pieces on a deck, photos among them; letters in a piece of text; bytes of a photo as kept, and of all of it

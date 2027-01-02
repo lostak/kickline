@@ -1,10 +1,10 @@
-// Bets with the locals (src/bets.js), their stickers (src/citystick.js) and what is kept of them (src/progress.js): every bet can be won at its park on the real physics,
+// Bets with the locals (src/bets.js), their stickers (src/tourui.js) and what is kept of them (src/progress.js): every bet can be won at its park on the real physics,
 // three tries are three, a win counts once, and a sticker is only yours with all three.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { betsOf, betStanding, nextBet, Bet, Bets, betCard, betsHTML, betSlip, tries, TRIES, EACH, LONG } from '../src/bets.js';
-import { partsOfSticker, stickerSVG, paintSticker } from '../src/citystick.js';
+import { partsOfSticker, stickerSVG, paintSticker } from '../src/tourui.js';
 import { Progress, mergeProgress, joinedBets, ACHIEVEMENTS, GEAR } from '../src/progress.js';
 import { STOPS } from '../src/tour.js';
 import { TRICKS } from '../src/everyday.js';

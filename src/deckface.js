@@ -2,7 +2,7 @@
 // (deckwear.js). One canvas for each kind of deck, shared by all who ride it; one of its own for the board of this device's rider.
 import * as THREE from '../vendor/three.module.min.js';
 import { ownDeck } from './owndeck.js';
-import { paintSticker } from './citystick.js';
+import { paintSticker } from './tourui.js';
 import { STOPS } from './tour.js';
 import { deckWear, lines } from './deckwear.js';
 
@@ -46,7 +46,7 @@ export const plainOf = (color) => (Math.imul(parseInt(String(color).slice(1), 16
 /** The picture of a deck ({ color, pattern, holo }, progress.js), w by h, the nose at the top */
 export function faceOn(g, w, h, gr) {
   const c = gr.color, q = g.createLinearGradient(0, 0, 0, h), p = gr.pattern || (gr.holo ? 'holo' : ''), ink = luma(c) > 0.45 ? '#15161c' : '#ffffff'; q.addColorStop(0, c); q.addColorStop(1, shade(c, -0.35)); g.fillStyle = q; g.fillRect(0, 0, w, h);
-  g.save(); if (PAINT[p]) PAINT[p](g, w, h, c); else PLAIN[plainOf(c)](g, w, h, ink, shade(c, luma(c) > 0.02 ? -0.3 : 0.6), shade(c, 0.35)); g.restore(); if (!PAINT[p]) return;
+  g.save(); if (PAINT[p]) PAINT[p](g, w, h, c); else PLAIN[plainOf(c)](g, w, h, ink, shade(c, luma(c) > 0.02 ? -0.3 : 0.6), shade(c, 0.35)); g.restore(); if (!PAINT[p] || p === 'stickers') return;
   g.fillStyle = 'rgba(255,255,255,0.9)'; slash(g, w / 2, h * 0.66, 96, 14); g.fillStyle = 'rgba(15,15,20,0.85)'; slash(g, w / 2 + 6, h * 0.66 + 17, 60, 7);
 }
 /** Lines (deckwear.js) on a picture w by h */

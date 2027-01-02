@@ -1,6 +1,6 @@
 // The page where you make a deck of your own (owndeck.js): the board, and on it photos, words and stickers to push about with a finger, two fingers to make
 // them bigger and turn them. Fetched when it is opened, from the Locker. Everything stays on this device. tests/browser/deckroom.smoke.mjs.
-import { stickerSVG } from './citystick.js';
+import { stickerSVG } from './tourui.js';
 import { SIZE, TALL, MOST, COLORS, FONTS, FONT_NAMES, ART, ART_NAMES, clean, fresh, boxOf, hit, pinch, paint, wideBy, ownDeck } from './owndeck.js';
 
 const CSS = `#deckRoom{padding:0!important;background:#0b0e24;z-index:70}#deckRoom .glass{position:absolute;inset:0;width:auto;max-width:none;max-height:none;height:auto;margin:0;border:0;border-radius:0;background:radial-gradient(90% 60% at 50% 35%,#2b3468,#0b0e24);display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);gap:8px;padding:calc(10px + var(--sat)) calc(12px + var(--sar)) calc(12px + var(--sab)) calc(12px + var(--sal));overflow:hidden}

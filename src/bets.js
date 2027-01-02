@@ -3,7 +3,7 @@
 // Fetched once the locals stand there, or when you open the page of it. Every bet was made by a rider on the real physics at its park (tests/bets.accuracy.test.js).
 import { trickMatches } from './daily.js';
 import { STOPS, stopOf } from './tour.js';
-import { stickerSVG } from './citystick.js';
+import { stickerSVG } from './tourui.js';
 
 export const TRIES = 3, LONG = 5, EACH = 3;
 // the first bet | both in one line
@@ -105,7 +105,7 @@ export function betSlip(what, id, k, who, mask = 0) {
   return mask === 7 ? `${stickerSVG(id)}<div><p>The ${esc(place)} sticker is yours!</p><button class="btn" type="button" data-bet="deck">Put it on a deck</button></div>` : `<div><p>Bet won! ${EACH - [0, 1, 2].filter((i) => mask >> i & 1).length} more for the ${esc(place)} sticker.</p></div>`;
 }
 
-const CSS = `.stk{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;margin:10px 0}.stk button{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;padding:10px 6px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);text-align:center}.stk button:hover,.stk button:focus-visible{background:rgba(255,255,255,.1)}
+const CSS = `.stk{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;margin:10px 0}.stk button{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;padding:10px 6px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);text-align:center}.stk button:focus-visible{background:rgba(255,255,255,.1)}
 .stk svg{width:92px;height:92px;filter:grayscale(1) brightness(.62);opacity:.5}.stk .got svg{filter:drop-shadow(0 3px 5px rgba(0,0,0,.5));opacity:1}.stk b{font-size:14px;line-height:1.2}.stk small{color:var(--dim);font-size:13px;line-height:1.25}.stk .got small{color:var(--lime)}.dots{display:flex;gap:5px;padding:2px 0}.dots i{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--dim)}.dots .on{background:var(--lime);border-color:var(--lime)}#stampPop svg.stick{width:80px;height:74px;flex:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}`;
 export const NEAR = 4.6, SLOW = 3.2, STAY = 0.45, AGAIN = 20;
 /** The bets of this device's rider. h: what main.js lends: { have(): progress's bets, win(id, k), pop(html), say(text), line(), page(html), nameOf(id), go(id), deck() } */
