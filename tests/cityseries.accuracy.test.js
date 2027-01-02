@@ -38,8 +38,8 @@ test('medals of their own: nothing of the World Tour or its ranking moves', () =
 });
 test('what the menu offers: a city one first, the World Tour once you have a medal', () => {
   assert.equal(standing({}).offer, 'harbor-plaza'); assert.equal(standing({ 'harbor-plaza': [5, 20] }).offer, 'harbor-plaza'); assert.equal(standing({ 'harbor-plaza': [2, 40] }).offer, 'venice'); assert.equal(standing({ venice: [6, 30] }).offer, 'venice');
-  assert.match(openCard(standing({})), /data-open="harbor-plaza">Harbor Plaza Open</); assert.match(openCard(standing({ spillway: [1, 50] })), /City Series 1 of 11, 1 gold\. The World Tour is waiting/); assert.match(openCard(standing({ spillway: [2, 50], venice: [1, 70] })), /1 of 38 medals, 1 gold · City Series 1 of 11</);
-  const L = openList(standing({ spillway: [2, 50] })); assert.equal((L.match(/data-open=/g) || []).length, 11 + STOPS.length); assert.ok(L.indexOf('City Series') < L.indexOf('World Tour')); assert.match(L, /City Series<\/h3><span>1 of 11 medals/); assert.match(L, /World Tour<\/h3><span>0 of 38 medals/);
+  assert.match(openCard(standing({})), /data-open="harbor-plaza">Harbor Plaza Open</); assert.match(openCard(standing({ spillway: [1, 50] })), /City Series 1 of 11, 1 gold\. The World Tour is waiting/); assert.match(openCard(standing({ spillway: [2, 50], venice: [1, 70] })), new RegExp(`1 of ${STOPS.length} medals, 1 gold · City Series 1 of 11<`));
+  const L = openList(standing({ spillway: [2, 50] })); assert.equal((L.match(/data-open=/g) || []).length, 11 + STOPS.length); assert.ok(L.indexOf('City Series') < L.indexOf('World Tour')); assert.match(L, /City Series<\/h3><span>1 of 11 medals/); assert.match(L, new RegExp(`World Tour</h3><span>0 of ${STOPS.length} medals`));
   const O = new Open('superpipe'); assert.equal(O.title, 'Superpipe Open'); assert.equal(O.all.length, FIELD);
 });
 test('the stands are full at a contest, nobody on somebody\'s lap, and they put their hands up', () => {

@@ -17,12 +17,12 @@ export const PIC = { w: 480, h: 300, q: 0.74 };
 /** Where the camera stands: how many degrees off the sun (0: it is right behind you), how far off for the size of the place, how high. What looks better from elsewhere says so */
 export const VIEW = { turn: 38, far: 0.84, up: 0.46 };
 export const VIEWS = {
-  lincoln: { turn: 200, far: 0.8 }, lanternward: { turn: 150, far: 0.8, up: 0.3 }, 'mega-ramp': { turn: 230, far: 1, up: 0.6 }, 'mini-ramp': { turn: 150, far: 0.8 }, 'titan-mega': { turn: 200, far: 1, up: 0.5 }, town: { turn: 150, up: 0.5 },
+  lincoln: { turn: 200, far: 0.8 }, seylynn: { turn: 250, up: 0.5 }, mellow: { turn: 290 }, garvanza: { turn: 120, up: 0.5 }, etnies: { turn: 300, far: 0.9, up: 0.5 }, lanternward: { turn: 150, far: 0.8, up: 0.3 }, 'mega-ramp': { turn: 230, far: 1, up: 0.6 }, 'mini-ramp': { turn: 150, far: 0.8 }, 'titan-mega': { turn: 200, far: 1, up: 0.5 }, town: { turn: 150, up: 0.5 },
 };
 export const PLACES = [...PARKS, ...MADE.map((q) => q.id), ...buildSpots().map((q) => q.id)];
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url)), TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
-async function take(ids) {
+export async function take(ids) {
   const { chromium } = createRequire(import.meta.url)('playwright');
   const srv = createServer(async (q, r) => { let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0]))); if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); } if (p.endsWith('/')) p += 'index.html'; try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); } catch { r.writeHead(404); r.end(); } });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok)); const origin = `http://127.0.0.1:${srv.address().port}`; mkdirSync(join(ROOT, 'data/pics'), { recursive: true });

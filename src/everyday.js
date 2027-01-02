@@ -46,6 +46,13 @@ export const TRICKS = {
   'eastcoast': ['Impossible', 'Melon Grab', 'Double Kickflip', '50-50 Grind', '360'],
   'wanaka': ['Nosegrind', 'Indy Grab', 'Heelflip', 'Air 180', 'Tre Flip'],
   'reyes': ['Stalefish Grab', 'Hardflip', 'Manual', 'Smith Grind', 'Pop Shove-it'],
+  'etnies': ['50-50 Grind', 'Kickflip', 'Varial Kickflip', 'Manual', 'Indy Grab'],
+  'garvanza': ['Heelflip', 'Melon Grab', '180 Kickflip', 'Pop Shove-it', 'Tre Flip'],
+  'derby': ['Air 180', 'Kickflip', 'Stalefish Grab', 'Heelflip', 'Pop Shove-it'],
+  'stockwell': ['Hardflip', '180 Kickflip', 'Indy Grab', 'Impossible', '360'],
+  'saughton': ['Method Air', 'Tre Flip', '5-0 Grind', 'Double Kickflip', 'Air 180'],
+  'seylynn': ['Kickflip', 'Melon Grab', 'Varial Kickflip', '360', 'Impossible'],
+  'mellow': ['Smith Grind', 'Heelflip', 'Method Air', 'Hardflip', 'Pop Shove-it'],
   'maloof': ['Heelflip', '180 Kickflip', 'Impossible', 'Kickflip', '5-0 Grind'],
 };
 export const SCORE = [6000, 14000], COMBO = [3, 5];

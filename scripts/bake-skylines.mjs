@@ -10,7 +10,7 @@ import { makeFrame } from '../src/geo.js';
 import { LANDMARKS, LOW, TALL } from '../src/landmarks.js';
 
 const DIR = new URL('../data/skylines/', import.meta.url), Z = 14, only = process.argv.slice(2);
-const get = (u, n = 3) => new Promise((ok) => execFile('curl', ['-s', '-f', '-m', '40', '--compressed', '-A', 'kickline-tools', u], { maxBuffer: 1e8, encoding: 'buffer' }, (e, b) => (e ? (n > 1 ? setTimeout(() => ok(get(u, n - 1)), 800) : ok(null)) : ok(b))));
+const get = (u, n = 3) => new Promise((ok) => execFile('curl', ['-s', '-f', '-m', '40', '--compressed', '-A', 'park-tools', u], { maxBuffer: 1e8, encoding: 'buffer' }, (e, b) => (e ? (n > 1 ? setTimeout(() => ok(get(u, n - 1)), 800) : ok(null)) : ok(b))));
 const lonOf = (x) => (x / 2 ** Z) * 360 - 180, latOf = (y) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** Z))) * 180) / Math.PI;
 const tileOf = (lat, lon) => { const s = Math.sin((lat * Math.PI) / 180); return [((lon + 180) / 360) * 2 ** Z, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 2 ** Z]; };
 /** The smallest block round a footprint: [x, z, half as wide, half as deep, turn] */

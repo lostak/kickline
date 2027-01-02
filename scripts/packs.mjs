@@ -11,7 +11,7 @@ import { unpackPlace } from '../src/baked.js';
 import { fetchSurroundTiles } from '../src/surround.js';
 
 // (node's own fetch doesn't know this machine's proxy; curl does)
-const get = (u, n = 3) => new Promise((ok, no) => execFile('curl', ['-s', '-f', '-m', '40', '--compressed', '-A', 'kickline-tools', u], { maxBuffer: 1e8, encoding: 'buffer' }, (e, b) => (e ? (n > 1 ? setTimeout(() => get(u, n - 1).then(ok, no), 800) : no(e)) : ok(b))));
+const get = (u, n = 3) => new Promise((ok, no) => execFile('curl', ['-s', '-f', '-m', '40', '--compressed', '-A', 'park-tools', u], { maxBuffer: 1e8, encoding: 'buffer' }, (e, b) => (e ? (n > 1 ? setTimeout(() => get(u, n - 1).then(ok, no), 800) : no(e)) : ok(b))));
 globalThis.fetch = async (u) => { const b = await get(String(u)); return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length), json: async () => JSON.parse(b.toString()) }; };
 
 const root = new URL('../data/', import.meta.url), DIR = new URL('packs/', root), only = process.argv.slice(2); mkdirSync(DIR, { recursive: true });
