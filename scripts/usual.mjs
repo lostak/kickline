@@ -10,7 +10,7 @@ import { DEPTHS } from '../src/usual.js';
 const FROM = {
   venice: ['USC00049152', 2024], stoner: ['USC00049152', 2024], vanshb: ['USW00093184', 2020], lincoln: ['USC00356366', 2022], ballard: ['USW00094290', 2024], hastings: ['CAN01108824', 2024], denver: ['USC00052223', 2025], jamail: ['USW00012918', 2024],
   louisville: ['USW00093821', 2024], kona: ['USW00053860', 2024], pier62: ['USW00094728', 2024], livi: ['UKE00105888', 2024], bordeaux: ['FR000007510', 2021], malmo: ['SWE00137494', 2023], suvilahti: ['FIE00142080', 2024], taghazout: ['MOM00060220', 2020, ['MOM00060220', 2025]],
-  '7hills': ['JOM00040265', 2019], komazawa: ['JA000047662', 2019, ['JA000047670', 2025]], monster: ['ASN00066124', 2024], bondi: ['ASN00066037', 2023], riverslide: ['ASN00086038', 2020], prado: ['FR000007650', 2023], faelled: ['SWE00137534', 2023], madridrio: ['SPE00120296', 2023], lauridsen: ['USW00014933', 2024], vicpark: ['NZM00093110', 2022, ['NZM00093110', 2025]],
+  '7hills': ['JOM00040265', 2019], komazawa: ['JA000047662', 2019, ['JA000047670', 2025]], monster: ['ASN00066124', 2024], bondi: ['ASN00066037', 2023], riverslide: ['ASN00086038', 2020], prado: ['FR000007650', 2023], faelled: ['SWE00137534', 2023], madridrio: ['SPE00120296', 2023], lauridsen: ['USW00014933', 2024], rom: ['UKE00107650', 2024], plainpalais: ['SZ000008440', 2024], petrusse: ['GME00127246', 2024], cunningham: ['USW00023293', 2024], vicpark: ['NZM00093110', 2022, ['NZM00093110', 2025]],
 };
 const TMP = process.env.GHCN || '/tmp/ghcn'; mkdirSync(TMP, { recursive: true });
 const days = Array.from({ length: 366 }, (_, i) => new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(5, 10).replace('-', ''));

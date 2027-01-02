@@ -30,8 +30,9 @@ test('walls face out: on a plain tower every one of them, and the roof looks up'
 });
 
 test('known views: which towers, how far and which way', () => {
-  const see = (id, name) => { const q = from(id).find((v) => v.name === name); assert.ok(q, `${name} from ${id}`); return q; }, near = (a, b, by) => assert.ok(Math.abs(a - b) < by, `${a} for ${b}`);
-  let q = see('xdubai', 'Burj Khalifa'); near(q.d, 9020, 120); near(bearing(q), 62, 2); q = see('xdubai', 'Burj Al Arab'); near(q.d, 2200, 60); near(bearing(q), 206, 3);
+  const see = (id, name, r) => { const q = from(id, r).find((v) => v.name === name); assert.ok(q, `${name} from ${id}`); return q; }, near = (a, b, by) => assert.ok(Math.abs(a - b) < by, `${a} for ${b}`);
+  let q = see('xdubai', 'Burj Khalifa'); near(q.d, 7506, 120); near(bearing(q), 61, 2); q = see('xdubai', 'Burj Al Arab'); near(q.d, 3494, 60); near(bearing(q), 223, 3);
+  q = see('plainpalais', 'Jet d’Eau'); near(q.d, 1470, 60); near(bearing(q), 54, 3); q = see('lauridsen', 'Iowa State Capitol', 1000); near(q.d, 1317, 60); near(bearing(q), 102, 3); q = see('faelled', 'Københavns Rådhus'); near(bearing(q), 171, 3);
   q = see('southbank', 'The Shard'); near(q.d, 2100, 60); near(bearing(q), 96, 3); q = see('southbank', 'St Paul\'s Cathedral'); near(bearing(q), 58, 4);
   q = see('bercy', 'Eiffel Tower'); near(q.d, 6750, 120); near(bearing(q), 292, 3); q = see('miyashita', 'Tokyo Skytree'); near(q.d, 11200, 200); near(bearing(q), 61, 3); q = see('pier62', 'Empire State Building'); near(bearing(q), 91, 3);
   assert.deepEqual(from('lincoln'), []); assert.deepEqual(from('livi'), []);
