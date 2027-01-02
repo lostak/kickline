@@ -16,6 +16,7 @@ import { pocketSpots } from './pocketspots.js';
 import { cityLots, bays } from './lots.js';
 import { avenueTrees } from './avenue.js';
 import { KIT, corners, dressStreets, dressSolids } from './dressing.js';
+import { HARBOR, harborPlaza } from './harbor.js';
 import { courtyards } from './courtyards.js';
 import { frontYards } from './gardens.js';
 import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './works.js';
@@ -108,6 +109,8 @@ export function createCity() {
   // cars along the curbs, but nobody parks at a bus stop
   const poles = dressing.filter((q) => q.t === 'busstop'), cars = parkedCars(roads, js, { mix: 'cab', max: 150, cuts: streets.cuts, ok: curbside }).filter((c) => !inBay(c, poles));
   for (const c of cars) extra.push(polyFeature(carFootprint(c), c.h, 'car'));
+  // the first park's plaza (harbor.js)
+  const ride = new World(spots, { size: SIZE }), harbor = harborPlaza((x, z) => ride.height(x, z)); dressing.push(...harbor.items); extra.push(...harbor.features);
   const put = dressSolids(dressing, { lift: (x, z) => paved.height(x, z) });
   extra.push(...put.features);
 
@@ -116,14 +119,14 @@ export function createCity() {
   const yard = makeBlocker({ polys: [], segs: roads.flatMap((w) => w.pts.slice(1).map((b, i) => ({ a: w.pts[i], b, pad: corridor(w) + 1 }))) });
   const wall = (x, z, pad) => blocks.near.some((b) => Math.abs(x - b.x) < b.sx / 2 + pad && Math.abs(z - b.z) < b.sz / 2 + pad);
   for (let x = -228; x <= 228; x += 12) for (let z = -228; z <= 228; z += 12) {
-    const p = { x: x + (r() - 0.5) * 5, z: z + (r() - 0.5) * 5, r: 1.9 + r() * 1.1 }, skip = r() < 0.4;
+    const p = { x: x + (r() - 0.5) * 5, z: z + (r() - 0.5) * 5, r: 1.9 + r() * 1.1 }, skip = r() < 0.4 || Math.hypot(p.x - HARBOR.anchor.x, p.z - HARBOR.anchor.z) < 9;
     if (!skip && !onPad(p.x, p.z, 2) && !pockets.some(({ bounds: b }) => p.x > b[0] - 2 && p.x < b[1] + 2 && p.z > b[2] - 2 && p.z < b[3] + 2) && !inSpot(p.x, p.z, 5) && !yard(p.x, p.z) && !wall(p.x, p.z, 3.4)) trees.push(p);
   }
 
-  for (const p of pockets) trees.push(...p.trees);
+  for (const p of [...pockets, harbor]) trees.push(...p.trees);
 
   // what's on the ground between it all, and a few cars in the car parks
-  const lots = cityLots({ size: SIZE, roads, buildings: blocks.near, spots, pockets, trees }); lots.bare(...STATION.pad);
+  const lots = cityLots({ size: SIZE, roads, buildings: blocks.near, spots, pockets, trees }); lots.bare(...STATION.pad); for (const q of harbor.bare) lots.bare(...q);
   for (const b of bays(lots)) if (b.r < 0.34) {
     const kind = pick('na', b.r / 0.34, (b.r * 9973) % 1), c = { x: b.x, z: b.z, dx: b.dx, dz: b.dz, len: kind.kind === 'sedan' ? 4.3 : 4.7, wid: CAR.wid, ...kind, lot: true };
     cars.push(c); extra.push(polyFeature(carFootprint(c), c.h, 'car'));
@@ -136,7 +139,7 @@ export function createCity() {
   const yards = courtyards({ parcels: lots.parcels, buildings: blocks.near, roads, spots, pockets: [...pockets, { bounds: STATION.pad }], trees, size: SIZE, keep: dressing.map((q) => ({ x: q.x, z: q.z, r: Math.hypot(q.w || KIT[q.t].w, q.d || KIT[q.t].d) / 2 + 0.9 })) }), stood = dressSolids(yards); dressing.push(...yards); extra.push(...stood.features);
   for (const q of yards) if (q.t === 'chips' || q.t === 'grow') { const C = corners(q), X = C.map((p) => p.x), Z = C.map((p) => p.z), m = 0.3; lots.bare(Math.min(...X) + m, Math.max(...X) - m, Math.min(...Z) + m, Math.max(...Z) - m); }      // (no blades through them)
 
-  const world = new World(spots, { size: SIZE, extra, rails: [...pockets.flatMap((p) => p.rails), ...streets.rails, ...put.rails, ...stood.rails] });
+  const world = new World(spots, { size: SIZE, extra, rails: [...pockets.flatMap((p) => p.rails), ...streets.rails, ...harbor.ledges, ...put.rails, ...stood.rails] });
   const plain = new World(spots, { size: SIZE, extra: pockets.flatMap((p) => p.features) });
   world.bare = (x, z) => plain.height(x, z);       // for the light bake: a curb or a hydrant casts nothing worth a million lookups
   world.pockets = pockets; world.lots = lots; world.ceiling = roofCeiling(open, worksCeiling(works, world.ceiling));
@@ -144,7 +147,7 @@ export function createCity() {
   trees.push(...avenueTrees({ solids: streets.solids, ok, wall, taken: [...keep, ...stand(stops, 3), ...dressing.map((q) => ({ x: q.x, z: q.z, r: Math.hypot(q.w || KIT[q.t].w, q.d || KIT[q.t].d) / 2 }))] }));
   // (the quiet streets have their strip of grass)
   const verge = layLawns(streets.solids, roads.filter((r) => r.tags.highway === 'residential'), blocks.near, dressing) ? 0 : null;
-  const town = { roads, trees, verge, treeMix: { broad: 1, leafy: localTrees(40.7, -74) }, junctions: js, streets: streets.solids, lamps, traffic, nameplates, cars, furniture, dressing, buildings: blocks.near, open, out: { ...blocks.out, ...outerLife(roads, blocks.out, SIZE), blocks: blocks.ring, shops: blocks.ring.filter((b) => b.kind === 'shop') }, region: 'na', settled: true };
+  const town = { roads, trees, harbor, verge, treeMix: { broad: 1, leafy: localTrees(40.7, -74) }, junctions: js, streets: streets.solids, lamps, traffic, nameplates, cars, furniture, dressing, buildings: blocks.near, open, out: { ...blocks.out, ...outerLife(roads, blocks.out, SIZE), blocks: blocks.ring, shops: blocks.ring.filter((b) => b.kind === 'shop') }, region: 'na', settled: true };
   return { world, blocks, town };
 }
 

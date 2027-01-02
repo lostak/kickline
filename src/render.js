@@ -2588,7 +2588,7 @@ export class Scene3D {
     this.beach = items.length ? dressMeshes(items, (x, z) => (w.base ? w.base(x, z) : 0), ofParts(litTrim()), 0, 1, null, w.base && this.landCut ? (this.lying ||= drawnLand({ ...this.landCut, base: w.base })) : undefined) : []; for (const m of this.beach) { m.name = 'beach'; this.L.add(m); }
   }
   // the street spots between the parks (pocketspots.js)
-  buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
+  buildPockets(geo) { const P = [...(this.world.pockets || []), ...(geo && geo.harbor ? [geo.harbor] : [])], mat = P.length && withAO(spotMaterial(), this.ao); for (const p of P) this.L.add(spotMesh(p, mat)); }
   // what people have built here (pieces.js Yard): one mesh, made again when one comes or goes
   setPieces(up) {                                  // (drawn before the ground, so the ground under them costs nothing)
     const was = this.pieces; this.pieces = null; if (was) { if (was.parent) was.parent.remove(was); was.geometry.dispose(); }
