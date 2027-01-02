@@ -249,17 +249,18 @@ const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--ena
   `--ignore-certificate-errors-spki-list=${spki}`, '--no-proxy-server'],
   // and never through a proxy from the environment (it would resolve the hosts itself)
   env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/proxy/i.test(k))) });
-const results = [];
+const results = [], FAST = 120;
 try {
   for (const mode of ['baked', 'cold']) {
-    let res = await run(browser, mode);
+    // (a machine faster than FAST ms a unit: what waits for a frame or a timer does not shrink with it, 919 ms were "9.1 units" there)
+    const timed = async () => { const x = await run(browser, mode); x.unit = Math.max(FAST, x.unit); return x; }; let res = await timed();
     // a shared CI runner's CPU drifts between the calibration loop and the load (seen: the same build
     // at 5.4 and 10.2 units): over budget, measure again; a real slowdown fails every time
     const over = (x) => Object.keys(BUDGET[mode]).some((k) => x[k] / x.unit > BUDGET[mode][k]);
     // (twice more at most: a crowded runner stays slow for a minute. Only the timings are taken from those: every other check stays on the first)
     for (let more = 0; more < 2 && over(res); more++) {
       console.log(`${mode}: over budget, measuring again`);
-      const again = await run(browser, mode), best = { ...res };
+      const again = await timed(), best = { ...res };
       for (const k of Object.keys(BUDGET[mode])) best[k] = Math.min(res[k] / res.unit, again[k] / again.unit) * res.unit;
       res = best;
     }

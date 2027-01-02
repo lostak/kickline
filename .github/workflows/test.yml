@@ -32,7 +32,8 @@ jobs:
       fail-fast: false
       matrix:
         smokes:
-          - boot load city sw shadows rows readable speck graphics locker realism facade
+          - boot load city sw shadows
+          - rows readable speck graphics locker realism facade
           - street phone cover
           - traffic regrind tricks teleport cloth path flick
           - build behind corners highwater lights river birds trains boats beach radio
