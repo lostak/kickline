@@ -1437,7 +1437,7 @@ function gatesShut() {      // (who stops for it, and the tracks nobody walks on
 let boatsHeard = null;      // (until when)
 function boatTick() {
   const B = scene.boats, t = trainClock(), was = boatsHeard; boatsHeard = B && settings.traffic !== false && g.view === 'play' ? t : null; if (boatsHeard === null || was === null) return;
-  const h = B.horn(was, t); if (h) sound.ship(h.hz, Math.max(0, 1 - Math.hypot(h.x - s.pos.x, h.z - s.pos.z) / 700));
+  const h = B.horn(was, t); if (h) sound.from(spotOf(h.x, h.z), () => sound.ship(h.hz, Math.max(0, 1 - Math.hypot(h.x - s.pos.x, h.z - s.pos.z) / 700)));
 }
 function trainTick() {
   const T = trainsHere(); if (!T) { if (ear) { ear = null; sound.train({ roll: 0, knocks: [], bell: 0, horn: 0 }); } return; }
@@ -1460,6 +1460,22 @@ function fansTick(dt) {
   return fans.step(dt, s.pos);
 }
 function wowed(points, line) { if (!fans) return; const k = fansMod.wow(points, line); if (k > 0.05 && fans.cheer(k, s.pos) > 1) sound.crowd(k); }
+// The sound of a place (soundscape.js, soundstage.js): where each thing you hear is. A moment after you are in it, and some fifteen times a second
+let scape = null, scapeMod = null, scapeT = 0; const SUN = { day: 45, dusk: 1, golden: 6, night: -25 };
+function earNow() { const c = scene.camera, d = c.getWorldDirection(hearTick.dir || (hearTick.dir = c.position.clone())), l = Math.hypot(d.x, d.z) || 1; return { x: c.position.x, y: c.position.y, z: c.position.z, fx: d.x / l, fz: d.z / l, vx: s.vel.x, vz: s.vel.z, x0: s.pos.x, y0: s.pos.y, z0: s.pos.z }; }
+const spotOf = (x, z) => scapeMod && !scapeMod.then && scapeMod.heard(earNow(), { x, z }, 8, 500);
+function hearTick(dt, riders) {
+  const L = level; if (!L || !settings.sound || !sound.live() || g.view !== 'play') { scape = null; return; } if (g.sessionT < 1.5 && !scape) return;
+  if (!scapeMod) { scapeMod = Promise.all([import('./soundscape.js'), import('./soundstage.js')]).then(([a, b]) => { scapeMod = { ...a, stage: new b.Stage(sound) }; }).catch(() => {}); return; } if (scapeMod.then || !scapeMod.stage) return;
+  const geo = L.geo || L.town || {}, W = L.world;
+  if (!scape || scape.level !== L) {
+    const wet = W.water ? (x, z) => W.water(x, z) > -1 : null, B = geo.buildings || [], mid = (b) => { const n = b.pts.length; return { x: b.pts.reduce((m, q) => m + q.x, 0) / n, z: b.pts.reduce((m, q) => m + q.z, 0) / n }; };
+    scape = new scapeMod.Soundscape({ lat: Number.isFinite(L.lat) ? L.lat : 38, lon: Number.isFinite(L.lon) ? L.lon : -100, trees: geo.trees || [], wet, churches: B.filter((b) => /^(church|cathedral|chapel)$/.test(b.kind || '')).map(mid), lanes: Math.min(1, (geo.roads || []).length / 60) }); scape.level = L; scapeT = scapeMod.SCAPE.step;
+  }
+  scapeT += dt; if (scapeT < scapeMod.SCAPE.step) return; const span = scapeT; scapeT = 0; const ear = earNow(), over = W.tops ? W.height(s.pos.x, s.pos.z, false, 1e4) - s.pos.y : 0;
+  scapeMod.stage.play(scape.step(span, { t: Date.now() / 1000, ear, cars: streetCars() || [], riders, sun: scene.skyLive ? scene.skyLive.elev : SUN[scene.mood] ?? 20, rain: scene.weather ? scene.weather.rain : 0, temp: scene.airTemp, wind: sky.live && sky.live.wind, height: (x, z) => W.height(x, z, false, s.pos.y + 1), over }));
+}
+const ridersHeard = (list) => list.filter((o) => o.s && o.s.pos).map(({ id, s: q }) => ({ id, x: q.pos.x, y: q.pos.y, z: q.pos.z, vx: q.vel ? q.vel.x : 0, vz: q.vel ? q.vel.z : 0, v: q.vel ? Math.hypot(q.vel.x, q.vel.z) : 0, up: !q.grounded && !q.grind && !q.lip, rail: !!q.grind, walk: !!q.walk }));
 // Draw the street, and what happens between it and you
 function meetStreet(dt, inp, C, F) {
   if (coach && !C.includes(coach)) C = [coach, ...C];
@@ -1470,7 +1486,7 @@ function meetStreet(dt, inp, C, F) {
   }
   const crowd = fansTick(dt); if (crowd) F = crowd.concat(F);
   scene.drawTraffic(C, dt); scene.drawPeople(F, hang ? hang.balls : []); street.push(g.time, Date.now(), C, F, hang ? hang.balls : []);
-  sound.cars(loudness(C, s.pos));
+  sound.cars(loudness(C, s.pos) * (scape ? 0.3 : 1));      // (the nearest ones have voices of their own: hearTick)
   horn -= dt;
   if (horn <= 0 && C.some((c) => c.blocked === 'rider' && (c.x - s.pos.x) ** 2 + (c.z - s.pos.z) ** 2 < 150)) { if (cars.wait > 0.9) { if (C.some((c) => c.blocked === 'rider' && !c.bike && (c.x - s.pos.x) ** 2 + (c.z - s.pos.z) ** 2 < 150)) sound.horn(); else sound.bell(); horn = 5; cars.wait = 0; } else cars.wait = (cars.wait || 0) + dt; } else if (horn > 0) cars.wait = 0;
   if (s.bail > 0 || g.view !== 'play' || (story && story.frozen)) return;
@@ -1532,7 +1548,7 @@ function birdTick(dt) {
     birds = new Birds(L.world, { blocked: (x, z) => solid(x, z) || (wet ? wet(x, z) > -1 : false), count: BIRDS.flocks[tier(settings, 'life')] || 2, seed: Math.floor(Math.random() * 1e6) + 1, focus: s.pos }); birds.level = L; scene.setBirds(birdMax(tier(settings, 'life'))); return;
   }
   const who = [{ x: s.pos.x, z: s.pos.z, v: Math.hypot(s.vel.x, s.vel.z) }]; for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) who.push({ x: o.s.pos.x, z: o.s.pos.z, v: o.s.vel ? Math.hypot(o.s.vel.x, o.s.vel.z) : 0 }); for (const c of streetCars() || []) who.push({ x: c.x, z: c.z, v: c.v, car: true });
-  for (const F of birds.step(dt, s.pos, who)) { const d = Math.hypot(F.x - s.pos.x, F.z - s.pos.z); if (d < 26) sound.flutter(1 - d / 26); }
+  for (const F of birds.step(dt, s.pos, who)) { const d = Math.hypot(F.x - s.pos.x, F.z - s.pos.z); if (d < 26) sound.from(spotOf(F.x, F.z), () => sound.flutter(1 - d / 26)); }
 }
 function startFolk(L, geo) {
   if (!geo.settled && g.sessionT <= 12) { folk = new People({ paths: [] }); folk.early = true; scene.setPeople(FOLK.high + HANG.most.high); return; }
@@ -2512,7 +2528,7 @@ function frame(now) {
     // (friends see you stand still, not coast on and snap back)
     crew.extra = duel ? duel.tick(still ? 0 : dt, s) : liner.tick(still ? 0 : dt, tState.push || tState.ollie || has('KeyW', 'ArrowUp', 'Space'));
     const also = crew.also = localsTick(still ? 0 : dt, view);
-    if (!crew.session && (crew.extra || also || liner.drawn)) scene.updateGhosts([...(crew.extra ? [crew.extra] : []), ...(also || [])], still ? 0 : dt, level.world); liner.drawn = !!(crew.extra || also);
+    if (!crew.session && (crew.extra || also || liner.drawn)) scene.updateGhosts([...(crew.extra ? [crew.extra] : []), ...(also || [])], still ? 0 : dt, level.world); liner.drawn = !!(crew.extra || also); if (!still) hearTick(dt, ridersHeard([...crew.liveGhosts(level.world), ...(crew.extra ? [crew.extra] : []), ...(also || [])]));
     if (crew.session && crew.session.friends && !liner.can()) crew.session.shareLine(liner.mine());
     crew.tick(still ? Object.assign(Object.create(s), { vel: { x: 0, y: 0, z: 0 }, pushPhase: 0 }) : s, dt, level.world);
     raceTick(); tagTick(); keepTick(); bingoTick(); if (river.tick(still ? 0 : dt, race.wet)) { race.out = race.id; toast('The river got you', 'bad', 2600); } riderEdges(now);
@@ -2555,4 +2571,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { linkFor, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

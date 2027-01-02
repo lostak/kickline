@@ -40,9 +40,10 @@ export class Sound {
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.noise = buf;
       this.master = ctx.createGain(); this.master.gain.value = 0.5; this.master.connect(ctx.destination);
-      [this.rollG, this.rollF] = this.loop(400, 'lowpass', 0, true);
-      [this.grindG, this.grindF] = this.loop(2600, 'bandpass', 0, true);
-      this.scrapeG = this.loop(900, 'bandpass', 0);       // powerslide: urethane scrubbing
+      this.you = ctx.createGain(); this.you.connect(this.master); this.out = null;      // (what you make yourself: soundstage.js lets it echo in a pool)
+      [this.rollG, this.rollF] = this.loop(400, 'lowpass', 0, true, this.you);
+      [this.grindG, this.grindF] = this.loop(2600, 'bandpass', 0, true, this.you);
+      this.scrapeG = this.loop(900, 'bandpass', 0, false, this.you);       // powerslide: urethane scrubbing
       [this.carsG, this.carsF] = this.loop(180, 'lowpass', 0, true);      // traffic going by
       [this.trainG, this.trainF] = this.loop(120, 'lowpass', 0, true);      // a train: lower than the cars, and much more of it
       this.windG = this.loop(700, 'highpass', 0);         // rushing air on big airs
@@ -81,7 +82,7 @@ export class Sound {
   rouse() { this.asleep = false; this.resumeCtx(); }
   shut() {
     this.asleep = true; this.idle();
-    const c = this.ctx; this.ctx = null; this.master = null;
+    const c = this.ctx; this.ctx = null; this.master = this.you = this.out = null;
     for (const k of LOOPS) this[k + 'G'] = null;
     if (c && c.state !== 'closed' && c.close) c.close().catch(() => {});
   }
@@ -98,10 +99,10 @@ export class Sound {
     return this;
   }
 
-  loop(freq, type, gain, withFilter = false) {
+  loop(freq, type, gain, withFilter = false, to = this.master) {
     const ctx = this.ctx, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = type === 'bandpass' ? 6 : 0.7;
-    g.gain.value = gain; src.connect(f); f.connect(g); g.connect(this.master); src.start();
+    g.gain.value = gain; src.connect(f); f.connect(g); g.connect(to); src.start();
     return withFilter ? [g, f] : g;
   }
 
@@ -110,7 +111,7 @@ export class Sound {
     const ctx = this.ctx, t = ctx.currentTime + delay, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; f.type = type; f.frequency.value = freq;
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    src.connect(f); f.connect(g); g.connect(this.master); src.start(t); src.stop(t + dur);
+    src.connect(f); f.connect(g); g.connect(this.out || this.master); src.start(t); src.stop(t + dur);
   }
 
   tone(freq, dur, vol, type = 'triangle', after = 0) {
@@ -118,8 +119,18 @@ export class Sound {
     const ctx = this.ctx, t = ctx.currentTime + after, o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur);
+    o.connect(g); g.connect(this.out || this.master); o.start(t); o.stop(t + dur);
   }
+
+  /** What fn plays comes from there: h { pan -1..1 }, as soundscape.js heard() says it */
+  from(h, fn) {
+    if (!this.live() || !h || !this.ctx.createStereoPanner) return fn(); const p = this.ctx.createStereoPanner(), was = this.out; p.pan.value = h.pan; p.connect(this.master); this.out = p; try { return fn(); } finally { this.out = was; }
+  }
+  /** ... comes from you, and echoes where you are */
+  mine(fn) { const was = this.out; this.out = this.you; try { return fn(); } finally { this.out = was; } }
+  // somebody else's board: a landing, a take-off
+  thud(k) { this.burst(320, 'lowpass', 0.16, 0.8 * k); this.burst(1500, 'bandpass', 0.05, 0.22 * k); }
+  snap(k) { this.burst(1900, 'highpass', 0.07, 0.5 * k); this.tone(165, 0.06, 0.22 * k, 'square'); }
 
   rain(k) { this.set('rain', 0.055 * k); }
   water(k) { this.set('water', 0.5 * k); }
@@ -150,34 +161,31 @@ export class Sound {
   horn() { for (const f of [415, 523]) this.tone(f, 0.42, 0.07, 'sawtooth'); }
   // the horn of a ship some way off (hz: its two notes): it swells, holds, and dies away over the water. near: 0..1
   ship(hz, near) {
-    if (!this.live() || !(near > 0)) return; const c = this.ctx, t = c.currentTime, f = c.createBiquadFilter(), g = c.createGain(); f.type = 'lowpass'; f.frequency.value = 300 + 700 * near; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.085 * near, t + 0.35); g.gain.setValueAtTime(0.085 * near, t + 2.3); g.gain.exponentialRampToValueAtTime(0.0004, t + 4.2); f.connect(g); g.connect(this.master);
+    if (!this.live() || !(near > 0)) return; const c = this.ctx, t = c.currentTime, f = c.createBiquadFilter(), g = c.createGain(); f.type = 'lowpass'; f.frequency.value = 300 + 700 * near; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.085 * near, t + 0.35); g.gain.setValueAtTime(0.085 * near, t + 2.3); g.gain.exponentialRampToValueAtTime(0.0004, t + 4.2); f.connect(g); g.connect(this.out || this.master);
     for (const [i, v] of hz.entries()) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(v * 0.97, t); o.frequency.linearRampToValueAtTime(v, t + 0.3); o.detune.value = i * 4; o.connect(f); o.start(t); o.stop(t + 4.3); }
   }
-  flick() { this.burst(3200, 'bandpass', 0.09, 0.25); this.tone(420, 0.05, 0.08, 'sawtooth'); }        // board flicked
-  clack() { this.burst(2400, 'highpass', 0.05, 0.5); this.tone(240, 0.06, 0.2, 'square'); }           // trucks on metal / coping
-  push() { this.burst(520, 'lowpass', 0.16, 0.22); this.burst(2600, 'bandpass', 0.05, 0.05); }   // shoe scuffing the ground
+  flick() { this.mine(() => { this.burst(3200, 'bandpass', 0.09, 0.25); this.tone(420, 0.05, 0.08, 'sawtooth'); }); }        // board flicked
+  clack() { this.mine(() => { this.burst(2400, 'highpass', 0.05, 0.5); this.tone(240, 0.06, 0.2, 'square'); }); }           // trucks on metal / coping
+  push() { this.mine(() => { this.burst(520, 'lowpass', 0.16, 0.22); this.burst(2600, 'bandpass', 0.05, 0.05); }); }   // shoe scuffing the ground
   // a concrete expansion joint under the wheels: front truck, then the back one a wheelbase later
   joint(speed, wheelbase = 0.54) {
     if (speed < 1.2) return;
     const v = Math.min(0.28, 0.07 + speed / 50), gap = Math.min(0.25, wheelbase / speed);
-    this.burst(900, 'bandpass', 0.035, v); this.burst(180, 'lowpass', 0.05, v * 0.8);
-    this.burst(900, 'bandpass', 0.035, v * 0.85, gap); this.burst(180, 'lowpass', 0.05, v * 0.7, gap);
+    this.mine(() => { this.burst(900, 'bandpass', 0.035, v); this.burst(180, 'lowpass', 0.05, v * 0.8); this.burst(900, 'bandpass', 0.035, v * 0.85, gap); this.burst(180, 'lowpass', 0.05, v * 0.7, gap); });
     return gap;
   }
-  pump() { this.burst(250, 'lowpass', 0.3, 0.18); }
-  stall() { this.burst(1400, 'bandpass', 0.12, 0.35); this.tone(180, 0.08, 0.15, 'square'); }
+  pump() { this.mine(() => { this.burst(250, 'lowpass', 0.3, 0.18); }); }
+  stall() { this.mine(() => { this.burst(1400, 'bandpass', 0.12, 0.35); this.tone(180, 0.08, 0.15, 'square'); }); }
   edge() { this.tone(520, 0.2, 0.08, 'sine'); setTimeout(() => this.tone(390, 0.25, 0.07, 'sine'), 120); }
-  pop() { this.burst(1800, 'highpass', 0.08, 0.6); this.tone(160, 0.07, 0.3, 'square'); }
+  pop() { this.mine(() => { this.burst(1800, 'highpass', 0.08, 0.6); this.tone(160, 0.07, 0.3, 'square'); }); }
   // landing: the deck slapping down (a woody thock that deepens with the drop), the trucks' clack,
   // and on a sloppy one the wheels skidding
   land(impact = 4, sloppy = false) {
     const k = Math.min(1, 0.3 + impact / 12);
-    this.burst(300, 'lowpass', 0.18, k);
-    this.tone(landThock(impact), 0.09, 0.22 * k, 'sine');
-    this.burst(sloppy ? 900 : 1600, 'bandpass', 0.06, sloppy ? 0.35 : 0.2);
+    this.mine(() => { this.burst(300, 'lowpass', 0.18, k); this.tone(landThock(impact), 0.09, 0.22 * k, 'sine'); this.burst(sloppy ? 900 : 1600, 'bandpass', 0.06, sloppy ? 0.35 : 0.2); });
   }
 
-  bail() { this.burst(200, 'lowpass', 0.4, 0.9); this.burst(1200, 'bandpass', 0.25, 0.3); }
+  bail() { this.mine(() => { this.burst(200, 'lowpass', 0.4, 0.9); this.burst(1200, 'bandpass', 0.25, 0.3); }); }
   splash() { this.burst(700, 'lowpass', 0.5, 0.8); this.burst(2600, 'bandpass', 0.45, 0.28, 0.04); this.burst(5200, 'highpass', 0.7, 0.1, 0.1); }
   bank() { this.tone(660, 0.12, 0.12); setTimeout(() => this.tone(990, 0.16, 0.1), 70); }
   flutter(k = 1) { for (let i = 0; i < 9; i++) this.burst(900 + 90 * (i % 3), 'bandpass', 0.05, k * 0.3 * (1 - i / 11), i * 0.052 + 0.012 * (i % 2)); }     // a flock goes up
