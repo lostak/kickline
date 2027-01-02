@@ -3,15 +3,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { betsOf, betStanding, nextBet, Bet, Bets, betCard, rowOf, betsHTML, betSlip, tries, TRIES, EACH, LONG } from '../src/bets.js';
+import { betsOf, betStanding, nextBet, Bet, Bets, betCard, rowOf, betsHTML, betSlip, tries, dayBet, daysOf, lend, DAY, TRIES, EACH, LONG } from '../src/bets.js';
 import { partsOfSticker, stickerSVG, paintSticker } from '../src/tourui.js';
-import { Progress, mergeProgress, joinedBets, ACHIEVEMENTS, GEAR } from '../src/progress.js';
+import { Progress, mergeProgress, joinedBets, joinedAgain, ACHIEVEMENTS, GEAR } from '../src/progress.js';
 import { STOPS } from '../src/tour.js';
 import { TRICKS } from '../src/everyday.js';
 import { clean, paint, stickers, SIZE } from '../src/owndeck.js';
 import { PATTERNS } from '../src/deckface.js';
 import { run } from './circuitbot.js';
 import { BET_RUNS } from './fixtures/betruns.js';
+import { DAY_RUNS } from './fixtures/daybets.js';
+lend(TRICKS);
 
 const line = (...names) => ({ names, count: names.length });
 test('every stop of the World Tour has three bets, in words a skater can read', () => {
@@ -42,14 +44,27 @@ test('a win counts once, two devices together have what either has', () => {
   const all = Object.fromEntries(STOPS.map((q) => [q.id, 7])); assert.equal(betStanding(all).next, null); assert.match(betCard(betStanding(all)), /All \d+ bets won/); const f = new Progress(); f.d.bets = all; assert.equal(f.stat('stickers'), ACHIEVEMENTS.find((q) => q.id === 'stickers-45').n ?? STOPS.length);
 });
 test('rolling slowly up to one who stands there takes the bet; "Not now" ends it; the next one follows a win', () => {
-  globalThis.document = { head: { append() {} }, createElement: () => ({}) }; const said = [], have = {}; let pop = ''; const B = new Bets({ have: () => have, win: (id, k) => { have[id] = (have[id] || 0) | 1 << k; }, pop: (h) => { pop = h; }, say: (t) => said.push(t), line() {}, page(h) { pop = h; }, nameOf: () => '', go() {}, deck() {} });
+  globalThis.document = { head: { append() {} }, createElement: () => ({}) }; const said = [], have = {}, again = {}; let today = 40; let pop = ''; const B = new Bets({ have: () => have, day: () => today, dayDone: (id) => (again[id] || 0) >= today, win: (id, k, n) => { if (k === DAY) again[id] = n; else have[id] = (have[id] || 0) | 1 << k; }, pop: (h) => { pop = h; }, say: (t) => said.push(t), line() {}, page(h) { pop = h; }, nameOf: () => '', go() {}, deck() {} });
   const s = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 1, y: 0, z: 0 }, grounded: true }, man = { name: 'Theo', s: { pos: { x: 3, y: 0, z: 2 }, walk: { v: 0 } } }, go = (t, id = 'venice', L = [man]) => { let q; for (let i = 0; i < t * 60; i++) q = B.tick(1 / 60, id, L, s) || q; return q; };
   s.vel.x = 7; go(2); assert.equal(B.on, null, 'riding past is not asking'); s.vel.x = 1; s.pos.x = -9; go(2); assert.equal(B.on, null, 'too far off'); man.s.walk.v = 1; s.pos.x = 0; go(2); assert.equal(B.on, null, 'on the walk back'); man.s.walk.v = 0;
   assert.equal(go(1), man); assert.match(pop, /Theo bets you can't land a Kickflip. 3 tries/); assert.equal(B.text, 'Bet: Kickflip, 3 tries'); B.tap('no', 'venice'); assert.equal(B.on, null); go(3); assert.equal(B.on, null, 'they let you be');
   go(0.1, ''); B.tap('venice', ''); go(0.5); assert.equal(B.on, null, 'a moment to look round'); go(1); assert.equal(B.on.k, 0, 'from the page it is on once you stand there'); B.bank(line('Heelflip')); assert.deepEqual(said, ['2 tries left']); B.bank(line('Kickflip')); assert.equal(have.venice, 1); assert.match(pop, /2 more for the Venice Beach sticker/); go(2); assert.equal(B.on, null); go(3); assert.equal(B.on.k, 1, 'the next one');
   for (let i = 0; i < 3; i++) B.fell([], true); assert.equal(B.on, null); assert.match(pop, /Bet again/); go(3); assert.equal(B.on, null); B.tap('again', 'venice'); assert.equal(B.on.k, 1); go(0.1, 'denver', null); assert.equal(B.on, null, 'left the park: no bet');
-  have.venice = 3; B.tap('venice', ''); go(1.4); B.bank(line(...'abcde')); assert.equal(have.venice, 7); assert.match(pop, /sticker is yours/); go(30); assert.equal(B.on, null, 'nothing left to bet');
+  have.venice = 3; B.tap('venice', ''); go(1.4); B.bank(line(...'abcde')); assert.equal(have.venice, 7); assert.match(pop, /sticker is yours/); go(15); assert.equal(B.on, null, 'time to look at it');
+  // the bet of the day: once a day, another one tomorrow, the day it was made on also past midnight
+  go(8); assert.equal(B.on.k, DAY); const a = dayBet('venice', 40); assert.ok(pop.includes(`bets you can't ${a.say}. 3 tries`)); assert.equal(B.text, `Bet: ${a.short}, 3 tries`); today = 41; B.bank(line(a.short)); assert.deepEqual(again, { venice: 40 }); assert.match(pop, /Bet won! Come back tomorrow/);
+  go(30); assert.equal(B.on.q.short, dayBet('venice', 41).short); assert.notEqual(B.on.q.short, a.short); B.bank(line(B.on.q.short)); go(60); assert.equal(B.on, null, 'nothing left to bet today');
   B.page(); assert.equal((pop.match(/<button /g) || []).length, STOPS.length); assert.equal((pop.match(/class="got"/g) || []).length, 1); assert.match(betSlip('on', 'venice', 0, ''), /The locals bet you/); delete globalThis.document;
+});
+for (let part = 0; part < 3; part++) test(`the bet of the day: every one of them was won at its park on the real physics (${part + 1} of 3)`, () => {
+  for (const { id } of STOPS.filter((q, i) => i % 3 === part)) { const L = daysOf(id); assert.ok(L.length >= 2, id); assert.deepEqual(L, TRICKS[id].filter((t, i) => DAY_RUNS[id][i]), id);
+    for (const t of L) { let won = false; const day = [0, 1, 2, 3, 4].find((n) => dayBet(id, n).short === t), b = dayBet(id, day); run(id, { goals: [{ id: 'score', type: 'score', n: 1e9 }, { id: 'trick', type: 'trick', name: t }, { id: 'combo', type: 'combo', n: 99 }] }, DAY_RUNS[id][TRICKS[id].indexOf(t)], { banked: (res) => { won ||= b.won(res); return won; } }); assert.ok(won, `${id}: ${t}`); } }
+});
+test('the bet of the day: another one than the day before, not the same everywhere, in words; kept once a day on all your devices', () => {
+  for (const { id } of STOPS) for (let n = 30; n < 60; n++) { const b = dayBet(id, n); assert.notEqual(b.short, dayBet(id, n + 1).short, id); assert.ok(!/\ba [AEIO]/.test(b.say) && !/\ban [^AEIO]/.test(b.say), b.say); } assert.ok(new Set(STOPS.map((q) => dayBet(q.id, 35).short)).size > 9);
+  const p = new Progress(), xp = p.xp; assert.equal(p.againWon('venice', 35), true); assert.equal(p.againWon('venice', 35), false); assert.equal(p.againWon('venice', 34), false); assert.equal(p.againWon('nowhere', 35), false); assert.equal(p.againWon('venice', 0), false); assert.equal(p.xp, xp + 60); assert.equal(p.againWon('venice', 36), true); assert.equal(p.stat('dayBets'), 2);
+  assert.deepEqual(mergeProgress(p.d, { again: { venice: 30, bondi: 31, x: 4, rom: 'a' } }).again, { venice: 36, bondi: 31 }); assert.deepEqual(joinedAgain(null, undefined), {});
+  const S = betStanding({ venice: 7 }), h = (done) => betsHTML(S, () => '', 35, done); assert.ok(h(() => false).includes(`Today: ${dayBet('venice', 35).short}<`)); assert.ok(h((id) => id === 'venice').includes("Today's bet won")); assert.equal((h(() => false).match(/Today: /g) || []).length, 1);
 });
 test('the row on the card: yours first, at least two you can still win, the one nearest to you next', () => {
   const ids = STOPS.map((q) => q.id), row = (n, o = {}) => rowOf(betStanding({ ...Object.fromEntries(ids.slice(0, n).map((id) => [id, 7])), ...o }));

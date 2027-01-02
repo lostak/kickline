@@ -93,6 +93,7 @@ export const ACHIEVEMENTS = [
   A('bets-1', 'You\'re On', 'Win a bet with the locals at a real park.', 'bets', 1, 150),
   A('stickers-10', 'Sticker Swap', 'Win the stickers of 10 cities.', 'stickers', 10, 1000),
   A('stickers-45', 'Sticker Bomb', 'Win every city\'s sticker.', 'stickers', STAMPS, 3000, 'deck-stickers'),
+  A('again-10', 'Back for More', 'With a city\'s sticker yours, win 10 of the locals\' bets of the day.', 'dayBets', 10, 700),
   A('open-1', 'On the Box', 'Win a medal at an Open.', 'medals', 1, 200),
   A('open-10', 'Crowd Favorite', 'Win medals at 10 Opens.', 'medals', 10, 1200, 'wheels-medal'),
   A('open-gold', 'Gold Everywhere', 'Win every Open of the World Tour.', 'golds', STAMPS, 4000, 'deck-open'),
@@ -216,14 +217,16 @@ export const SELF = [
 export const DEFAULT_LOOK = { deck: 'deck-lime', wheels: 'wheels-white', hoodie: 'hoodie-red', pants: 'pants-dark', hat: 'hat-beanie', shoes: 'shoes-white', skin: 'skin-4', hair: 'hair-short', dye: 'dye-black' };
 export const gearById = (id) => GEAR.find((g) => g.id === id) || SELF.find((g) => g.id === id);
 
-const COUNTERS = ['fives', 'doubles', 'flats', 'spotBeaten', 'lineBeaten', 'distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'built', 'combos', 'points', 'overs', 'cars', 'covers'];
+const COUNTERS = ['fives', 'doubles', 'flats', 'spotBeaten', 'lineBeaten', 'distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'built', 'combos', 'points', 'overs', 'cars', 'covers', 'dayBets'];
 const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive', 'hillDrop', 'hillTop', 'riverStage', 'coverMonth'];
 
 /** Bets won with the locals, { park: which of the three, as bits }: what either has */
 export function joinedBets(a, b) { const out = {}; for (const d of [a, b]) for (const [id, m] of Object.entries(d && typeof d === 'object' ? d : {})) if (Number.isInteger(m) && m & 7 && stopOf(id)) out[id] = (out[id] || 0) | (m & 7); return out; }
+/** The bet of the day, { park: the last day it was won there }: the later of both */
+export function joinedAgain(a, b) { const out = {}; for (const d of [a, b]) for (const [id, n] of Object.entries(d && typeof d === 'object' ? d : {})) if (Number.isInteger(n) && n > 0 && n < 1e6 && stopOf(id)) out[id] = Math.max(out[id] || 0, n); return out; }
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;
-  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, circuit: {}, rivals: {}, gaps: {}, tour: {}, bets: {}, overtime: {}, opens: {}, finals: {}, days: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, book: {}, updated: 0 };
+  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, circuit: {}, rivals: {}, gaps: {}, tour: {}, bets: {}, again: {}, overtime: {}, opens: {}, finals: {}, days: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, book: {}, updated: 0 };
 }
 
 // Two copies of progress (this device and the account) merge without losing anything:
@@ -238,7 +241,7 @@ export function mergeProgress(a, b) {
   for (const src of [a.stars || {}, b.stars || {}]) for (const [k, ids] of Object.entries(src)) out.stars[k] = [...new Set([...(out.stars[k] || []), ...ids])];
   for (const src of [a.circuit || {}, b.circuit || {}]) for (const [n, ids] of Object.entries(src)) { const c = stopAt(+n); if (c && Array.isArray(ids)) out.circuit[n] = c.goals.map((x) => x.id).filter((id) => ids.includes(id) || (out.circuit[n] || []).includes(id)); }
   for (const r of RIVALS) { const v = Math.max(...[a, b].map((d) => { const n = (d.rivals || {})[r.id]; return Number.isInteger(n) ? Math.min(3, n) : 0; })); if (v > 0) out.rivals[r.id] = v; }
-  out.gaps = joinedGaps(a.gaps || {}, b.gaps || {}); out.overtime = joinedRuns(a.overtime, b.overtime); out.tour = joinedStamps(a.tour, b.tour); out.bets = joinedBets(a.bets, b.bets); out.opens = joinedOpens(a.opens, b.opens); out.finals = joinedFinals(a.finals, b.finals); out.days = joinedDays(a.days, b.days);
+  out.gaps = joinedGaps(a.gaps || {}, b.gaps || {}); out.overtime = joinedRuns(a.overtime, b.overtime); out.tour = joinedStamps(a.tour, b.tour); out.bets = joinedBets(a.bets, b.bets); out.opens = joinedOpens(a.opens, b.opens); out.finals = joinedFinals(a.finals, b.finals); out.days = joinedDays(a.days, b.days); out.again = joinedAgain(a.again, b.again);
   for (const src of [a.pockets || {}, b.pockets || {}]) for (const [k, v] of Object.entries(src)) out.pockets[k] = Math.max(out.pockets[k] || 0, v === 2 ? 2 : 1);
   for (const src of [a.book || {}, b.book || {}]) for (const k of Object.keys(src)) out.book[k] = 1;
   const newer = (a.updated || 0) >= (b.updated || 0) ? a : b;
@@ -373,6 +376,8 @@ export class Progress {
   // the jump of a stop of the World Tour made, on that day (tour.js): true the first time
   /** The k-th bet with the locals of a park is won (bets.js); false when it was before */
   betWon(id, k) { const m = joinedBets(this.d.bets)[id] || 0; if (!stopOf(id) || !(k >= 0 && k < 3) || m >> k & 1) return false; this.d.bets = joinedBets(this.d.bets, { [id]: 1 << k }); this.addXp(100); return true; }
+  /** The bet of day n won at a park: once a day each */
+  againWon(id, n) { if (!stopOf(id) || !(n > 0) || (joinedAgain(this.d.again)[id] || 0) >= n) return false; this.d.again = joinedAgain(this.d.again, { [id]: n }); this.add('dayBets'); this.addXp(60); return true; }
   stamp(id, day) { if (!stopOf(id) || tourStanding(this.d.tour).day(id)) return false; this.d.tour = joinedStamps(this.d.tour, { [id]: day }); if (!this.d.tour[id]) return false; this.addXp(150); return true; }
   // a contest skated to the end (contest.js): true when that is a better place than you had there
   opened(id, place, score) {

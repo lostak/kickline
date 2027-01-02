@@ -309,7 +309,6 @@ export class Garage {
 
   // ---- public ----
   open(station = 'skater') {
-    this.lay = this.lay || layout();      // (what hangs where: the shelves are built to it)
     if (!this.built) this.build();
     this.refreshItems();
     if (!this.light) this.setLight('shop');
@@ -354,7 +353,7 @@ export class Garage {
 
   // ---- build the room once ----
   build() {
-    this.built = true;
+    this.built = true; this.lay = layout();      // (what hangs where: the shelves are built to it)
     const coarse = this.h.coarse;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.1;

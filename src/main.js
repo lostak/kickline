@@ -38,7 +38,7 @@ import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, d
 import { Flight } from './over.js';
 import { stopAt, standing as circuitStanding, offlineDaily } from './circuit.js';
 import { lightFor, pickLight } from './maplight.js';
-import { everyDaily } from './everyday.js';
+import { TRICKS, everyDaily } from './everyday.js';
 import { tourAt as tourJump, stopOf, standing as tourStanding } from './tour.js';
 import { GAPS, GAP_MAPS, CITY_GAPS, cleared as gapsOver, gapAt, standing as gapStanding } from './gaps.js';
 import { gapCard, gapList, gapSays, gapsOnMap } from './gapui.js';
@@ -51,7 +51,7 @@ import { cardHTML, listHTML, resultText, starRow, goalsHTML } from './circuitui.
 import { RIVALS, rivalAt, standing as rivalStanding } from './rivals.js';
 import { rivalCard, rivalList, rivalResult, rivalTitle, rivalScore, howTo } from './rivalui.js';
 import { skateBar } from './skatebar.js';
-import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, daysDone, weekHTML, SESSION_SECONDS } from './daily.js';
+import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, dayNumber, daysDone, weekHTML, SESSION_SECONDS } from './daily.js';
 import { Scene3D } from './render.js';
 import { Sound } from './sound.js';
 import { Globe } from './globe.js';
@@ -571,9 +571,10 @@ function stampPop(html) { const el = $('stampPop'); clearTimeout(slipT); slipUp 
 $('stampPop').onclick = () => setTimeout(stampPop, 0);
 // Bets with the locals (bets.js): roll up to them at a real park. Fetched when they stand there, or for its card and page
 let bets = null, betsAt = null;
-const betting = () => (betsAt = betsAt || import('./bets.js').then((m) => (bets = new m.Bets({
+const betting = () => (betsAt = betsAt || import('./bets.js').then((m) => (m.lend(TRICKS), bets = new m.Bets({
   have: () => prog.d.bets, pop: stampPop, say: (t) => toast(t, 'bad', 2200), line: () => { if (g.view === 'play') renderGoals(); }, nameOf: (id) => featured(id).name, deck: () => openLocker('deck'),
-  win: (id, k) => { if (prog.betWon(id, k)) { saveProgress(); syncProgress(); } sound.goal(); cg.happytime(); if (locals && locals.out) { const t = trainClock(); for (let i = 0; i < locals.n; i++) locals.says(i, 2, t + i * 0.35, id.length + k); sound.tails(locals.n); } },
+  day: () => dayNumber(dayKey()), dayDone: (id) => (prog.d.again[id] || 0) >= dayNumber(dayKey()),
+  win: (id, k, day) => { if (k === 3 ? prog.againWon(id, day) : prog.betWon(id, k)) { saveProgress(); syncProgress(); } sound.goal(); cg.happytime(); if (locals && locals.out) { const t = trainClock(); for (let i = 0; i < locals.n; i++) locals.says(i, 2, t + i * 0.35, id.length + k); sound.tails(locals.n); } },
   page: (html) => { $('betList').innerHTML = html; open('betPage'); }, go: (id) => { const no = g.view === 'play' && notNow(); if (no) return toast(no); closeAll(); if (betPlace() !== id) return skatePlace(trip(featured(id)), 'free'); },
 }))).catch((e) => { betsAt = null; throw e; }));
 function betPlace() { return g.view === 'play' && g.mode === 'free' && level && !byHand() && !tut && !duel && !maker.on && !g.hunt && !g.over && !g.open && !(story && story.on) && stopOf(level.key) ? level.key : ''; }
